@@ -116,7 +116,7 @@ too little, the longest children give way first and texts end with "…";
 | Purpose | Functions |
 |---|---|
 | Text | `text`, `rich_text` with `span`, `badge`, `icon` |
-| Actions | `button`, `icon_button`, `menu_button`, `pressable`, `.context_menu(…)`, `.shortcut(…)` |
+| Actions | `button`, `icon_button`, `menu_button`, `pressable`, `.context_menu(…)`, `.on_context_menu(…)` (another surface shows it), `.shortcut(…)` |
 | Values | `toggle`, `checkbox`, `radio`, `segmented`, `select`, `slider`, `text_field` |
 | Long texts | `editor` with a `TextBuffer` the application keeps |
 | Collections | `list`, `table`, `tree`, `field` (free placement, relations), `timeline` (versions) |
@@ -140,7 +140,8 @@ same name, which makes a debounced save one line:
 let save: Task<Message> = Task::after(SAVE_DELAY, Message::Save).keyed("save");
 ```
 
-Reversible actions report with a toast that offers "undo".
+Reversible actions report with a toast that offers "undo"; the next report of
+something done replaces it.
 
 ## Texts
 
@@ -171,8 +172,10 @@ and show it in the menu.
 
 ## Running and testing
 
-In the system: `run(Ui::new(app, fonts, surface, time), &mut platform).await`,
-where `platform` implements `Platform` for the compositor.
+In the system: `synordel_appkit::run`, which brings the window, fonts, services
+and shared parts such as object menus and prompts for actions
+(`lib/appkit/README.md`). Applications that show objects also take
+`lib/objects-ui`.
 
 On the host the feature `std` has a stage that plays the user. It repaints
 partially like the real system:

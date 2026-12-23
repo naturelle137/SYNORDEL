@@ -582,6 +582,47 @@ fn editor_selects_with_the_pointer() {
     assert_eq!(s.clipboard, "ein paar Wörter\n");
 }
 
+/// A press on the box of a task says where it is and leaves the caret alone.
+#[test]
+fn editor_boxes_can_be_pressed() {
+    let mut s = stage(|p| {
+        let style = |line: &str| {
+            let mark = |sign| Mark {
+                range: 0..2,
+                role: None,
+                tone: None,
+                sign: Some(sign),
+            };
+            match line.as_bytes().first() {
+                Some(b'o') => vec![mark(Sign::Box { ticked: false })],
+                Some(b'-') => vec![mark(Sign::Bullet)],
+                _ => Vec::new(),
+            }
+        };
+        editor(&p.buffer)
+            .label("text")
+            .on_change(Msg::Edited)
+            .on_sign(Msg::Choice)
+            .styled(style)
+            .margins(0, 0)
+            .into()
+    });
+    let text = "- eins\no zwei\n";
+    s.app().buffer.edit(|d| d.replace_all(text));
+    // Reading text: 15/22
+    let height = 22;
+    let caret = s.app().buffer.read().selection().caret;
+    s.click_at(5, height + height / 2);
+    assert_eq!(s.app().log.last(), Some(&Msg::Choice(7)));
+    assert_eq!(s.app().buffer.read().selection().caret, caret);
+    // Beside the box, and on other signs, it is an ordinary press.
+    s.click_at(5, height / 2);
+    s.click_at(60, height + height / 2);
+    let presses = s.app().log.iter().filter(|m| matches!(m, Msg::Choice(_)));
+    assert_eq!(presses.count(), 1);
+    assert!(s.repaint_error().0 <= 2);
+}
+
 /// Opening, typing and jumping in a megabyte shape only what is on screen.
 #[test]
 fn editor_handles_a_megabyte() {

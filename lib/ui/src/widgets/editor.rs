@@ -31,7 +31,24 @@ pub struct Mark {
     pub range: Range<usize>,
     pub role: Option<TextRole>,
     pub tone: Option<Tone>,
+    /// Drawn in place of the characters, which keep their room.
+    pub sign: Option<Sign>,
 }
+
+/// What stands for the beginning of a line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Sign {
+    Bullet,
+    /// A box; a press on it sends the message of [`EditorView::on_sign`].
+    Box {
+        ticked: bool,
+    },
+    /// Line beside the whole paragraph.
+    Bar,
+}
+
+/// Side of the box of a task, logical.
+const BOX: i32 = 14;
 
 pub struct EditorView<M> {
     buffer: TextBuffer,
@@ -45,6 +62,7 @@ pub struct EditorView<M> {
     #[allow(clippy::type_complexity)]
     style: Option<Rc<dyn Fn(&str) -> Vec<Mark>>>,
     on_change: Option<M>,
+    on_sign: Option<Rc<dyn Fn(usize) -> M>>,
 }
 
 /// Editor of a [`TextBuffer`] the application keeps. Fills the offered space.
@@ -60,6 +78,7 @@ pub fn editor<M>(buffer: &TextBuffer) -> EditorView<M> {
         search: Vec::new(),
         style: None,
         on_change: None,
+        on_sign: None,
     }
 }
 
@@ -127,6 +146,15 @@ impl<M> EditorView<M> {
             ..self
         }
     }
+
+    /// A press on the box of a task, with the place in the text where its
+    /// characters begin.
+    pub fn on_sign(self, message: impl Fn(usize) -> M + 'static) -> Self {
+        Self {
+            on_sign: Some(Rc::new(message)),
+            ..self
+        }
+    }
 }
 
 super::leaf!(EditorView<M>);
@@ -187,9 +215,10 @@ impl<M> EditorView<M> {
                     });
                     Span {
                         range: mark.range,
-                        style: match mark.tone {
-                            Some(tone) => own.color(theme.color(tone)),
-                            None => own,
+                        style: match (mark.sign, mark.tone) {
+                            (Some(_), _) => own.color(synordel_gfx::Color::TRANSPARENT),
+                            (None, Some(tone)) => own.color(theme.color(tone)),
+                            (None, None) => own,
                         },
                     }
                 })
@@ -198,6 +227,21 @@ impl<M> EditorView<M> {
         let options = LayoutOptions::paragraph(width as f32);
         core.text
             .get(&core.fonts.system, text, &base, &spans, &options)
+    }
+
+    /// Signs of a paragraph with the room of their characters.
+    fn signs(&self, text: &str, layout: &TextLayout) -> Vec<(Sign, usize, Rect)> {
+        let marks = self.style.as_ref().map(|style| style(text));
+        let signs = marks.into_iter().flatten().filter_map(|mark| {
+            let room = layout.selection(mark.range.clone()).first().copied()?;
+            Some((mark.sign?, mark.range.start, room))
+        });
+        signs.collect()
+    }
+
+    /// The box of a task in the room of its characters.
+    fn box_in(room: Rect, side: i32) -> Rect {
+        Rect::new(room.x, room.y + (room.h - side) / 2, side, side)
     }
 
     /// Everything the height of a paragraph depends on besides its text.
@@ -414,6 +458,26 @@ impl<M: 'static> View<'_, M> {
             layout.hit(x, y.max(0))
         };
         self.document.offset(Position { piece, byte })
+    }
+
+    /// The box of a task at a point of the widget, as a place in the text.
+    fn box_at(&mut self, x: i32, y: i32) -> Option<usize> {
+        self.editor.on_sign.as_ref()?;
+        let at = self.hit(x, y);
+        let p = self.document.position(at);
+        let top = self.top_of(p.piece)?;
+        let layout = self.layout(p.piece);
+        let text = &self.document.pieces()[p.piece].text;
+        let side = self.core.theme.px(BOX);
+        // A little around it counts, too.
+        let near = -self.core.theme.px(4);
+        let signs = self.editor.signs(text, &layout);
+        let found = signs.into_iter().find(|(sign, _, room)| {
+            let area = EditorView::<M>::box_in(*room, side).inset(near);
+            matches!(sign, Sign::Box { .. }) && area.contains(x - self.state.left, y - top)
+        });
+        let byte = found?.1;
+        Some(self.document.offset(Position { byte, ..p }))
     }
 
     /// Offset one line up or down in the column `x`.
@@ -749,6 +813,9 @@ impl<M: Clone + 'static> Widget<M> for EditorView<M> {
                 }
             }
             cx.draw_text(&layout, x, y, cx.color(Tone::Text));
+            for (sign, _, room) in self.signs(&piece.text, &layout) {
+                self.paint_sign(sign, room.translate(x, y), layout.height(), cx);
+            }
             if caret.piece == i {
                 let at = layout.caret(caret.byte);
                 let rect = Rect::new(x + at.x as i32, y + at.top, 1, at.height);
@@ -807,7 +874,11 @@ impl<M: Clone + 'static> Widget<M> for EditorView<M> {
                 match p.action {
                     PointerAction::Move => {
                         if !self.claims_pointer(state, p.x, p.y) {
-                            cx.set_cursor(Cursor::Text);
+                            let mut document = self.buffer.0.borrow_mut();
+                            let mut view = self.view(cx.core, &mut document, state);
+                            let over_box = view.box_at(p.x, p.y).is_some();
+                            drop(document);
+                            cx.set_cursor(if over_box { Cursor::Hand } else { Cursor::Text });
                         }
                         if state.cursor.dragging.is_some() {
                             self.drag(state, cx);
@@ -815,6 +886,11 @@ impl<M: Clone + 'static> Widget<M> for EditorView<M> {
                     }
                     PointerAction::Down(Button::Left, clicks) => {
                         let mut document = self.buffer.0.borrow_mut();
+                        let pressed = self.view(cx.core, &mut document, state).box_at(p.x, p.y);
+                        if let (Some(at), Some(message)) = (pressed, &self.on_sign) {
+                            cx.emit(message(at));
+                            return cx.handled();
+                        }
                         let at = self.view(cx.core, &mut document, state).hit(p.x, p.y);
                         let extend = p.modifiers.shift;
                         state.cursor.press(&mut document, at, clicks, extend);
@@ -901,6 +977,38 @@ impl<M: Clone + 'static> Widget<M> for EditorView<M> {
 }
 
 impl<M: Clone + 'static> EditorView<M> {
+    fn paint_sign(&self, sign: Sign, room: Rect, height: i32, cx: &mut PaintCx<'_>) {
+        match sign {
+            Sign::Bullet => {
+                let center = synordel_gfx::Point::new(
+                    (room.x + cx.px(5)) as f32,
+                    room.y as f32 + room.h as f32 / 2.0,
+                );
+                cx.diamond(center, cx.px(3) as f32, cx.color(Tone::AccentText));
+            }
+            Sign::Bar => {
+                let bar = Rect::new(room.x, room.y, cx.px(2), height);
+                cx.fill(bar, cx.color(Tone::Accent));
+            }
+            // As the widget of that name.
+            Sign::Box { ticked } => {
+                let area = Self::box_in(room, cx.px(BOX));
+                let cut = synordel_gfx::Chamfer::control(cx.px(3));
+                if !ticked {
+                    let edge = (cx.color(Tone::TextDisabled), cx.theme().scale.hairline());
+                    return cx.shape(area, cut, cx.color(Tone::Raised), Some(edge));
+                }
+                cx.shape(area, cut, cx.color(Tone::Accent), None);
+                if let Some(icon) = synordel_gfx::Icon::named("check") {
+                    let side = cx.px(10);
+                    let inset = (area.w - side) / 2;
+                    let color = cx.color(Tone::OnAccent);
+                    cx.icon(&icon, area.x + inset, area.y + inset, side, color, color);
+                }
+            }
+        }
+    }
+
     /// Selects up to the pointer and scrolls while it is outside.
     fn drag(&self, state: &mut EditorState, cx: &mut EventCx<'_, M>) {
         let (x, y) = state.pointer;

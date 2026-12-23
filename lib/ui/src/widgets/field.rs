@@ -307,6 +307,151 @@ fn ends(a: Rect, b: Rect, enough: i32) -> ((i32, i32), (i32, i32), bool) {
     }
 }
 
+/// Where the label of a line stands.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Label {
+    On(i32, i32),
+    LeftOf(i32, i32),
+    RightOf(i32, i32),
+}
+
+/// How a line runs from one tile to another.
+#[derive(Clone, Debug, PartialEq)]
+struct Way {
+    points: Vec<(f32, f32)>,
+    /// Middle of the mark at its end, in front of the tile.
+    end: (i32, i32),
+    label: Label,
+}
+
+/// Lengths for the lines, in device pixels.
+#[derive(Clone, Copy)]
+struct Measures {
+    /// Half the size of the mark.
+    mark: i32,
+    stub: i32,
+    /// Between a line and the tiles it goes around.
+    margin: i32,
+    corner: i32,
+    /// See [`ends`].
+    enough: i32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Side {
+    Left,
+    Right,
+    Above,
+    Below,
+}
+
+/// The shortest way between two tiles, or one around the tiles in between: a
+/// line through a third tile would say that it belongs to them.
+fn way(a: Rect, b: Rect, others: &[Rect], m: Measures) -> Way {
+    let (from, to, horizontal) = ends(a, b, m.enough);
+    let end = match horizontal {
+        true => (to.0 + m.mark * (from.0 - to.0).signum(), to.1),
+        false => (to.0, to.1 + m.mark * (from.1 - to.1).signum()),
+    };
+    let direct = Way {
+        points: route(from, end, horizontal, m.stub),
+        end,
+        label: Label::On((from.0 + end.0) / 2, (from.1 + end.1) / 2),
+    };
+    let is_free = |way: &Way| {
+        let pairs = || way.points.windows(2);
+        !others
+            .iter()
+            .any(|other| pairs().any(|pair| cuts(pair[0], pair[1], *other)))
+    };
+    if is_free(&direct) {
+        return direct;
+    }
+    let sides = match horizontal {
+        true => [Side::Below, Side::Above, Side::Right, Side::Left],
+        false => [Side::Right, Side::Left, Side::Below, Side::Above],
+    };
+    let mut around = sides.iter().map(|side| around(a, b, others, *side, m));
+    around.find(is_free).unwrap_or(direct)
+}
+
+/// Leaves `a` and reaches `b` on the same side, with corners cut at 45°.
+fn around(a: Rect, b: Rect, others: &[Rect], side: Side, m: Measures) -> Way {
+    // Written for the right side; the others mirror or exchange the axes.
+    let turn = |r: Rect| match side {
+        Side::Right => r,
+        Side::Left => Rect::new(-r.right(), r.y, r.w, r.h),
+        Side::Below => Rect::new(r.y, r.x, r.h, r.w),
+        Side::Above => Rect::new(-r.bottom(), r.x, r.h, r.w),
+    };
+    let back = |(x, y): (i32, i32)| match side {
+        Side::Right => (x, y),
+        Side::Left => (-x, y),
+        Side::Below => (y, x),
+        Side::Above => (y, -x),
+    };
+    let (a, b) = (turn(a), turn(b));
+    let (top, bottom) = (a.y + a.h / 2, b.y + b.h / 2);
+    let (low, high) = (top.min(bottom), top.max(bottom));
+    let mut x = a.right().max(b.right()) + m.margin;
+    let mut beside: Vec<Rect> = others
+        .iter()
+        .map(|other| turn(*other))
+        .filter(|other| other.y < high && other.bottom() > low)
+        .collect();
+    beside.sort_by_key(|other| other.x);
+    for other in beside {
+        if x > other.x - m.margin && x < other.right() + m.margin {
+            x = other.right() + m.margin;
+        }
+    }
+    let end = (b.right() + m.mark, bottom);
+    let down = (bottom - top).signum();
+    let corner = m.corner.min((high - low) / 2).min(x - end.0).max(0);
+    let points = [
+        (a.right(), top),
+        (x - corner, top),
+        (x, top + down * corner),
+        (x, bottom - down * corner),
+        (x - corner, bottom),
+        end,
+    ];
+    let mut points: Vec<(i32, i32)> = points.into_iter().map(back).collect();
+    points.dedup();
+    let (x, y) = back((x, (top + bottom) / 2));
+    Way {
+        points: points
+            .into_iter()
+            .map(|(x, y)| (x as f32, y as f32))
+            .collect(),
+        end: back(end),
+        label: match side {
+            Side::Right => Label::RightOf(x, y),
+            Side::Left => Label::LeftOf(x, y),
+            Side::Above | Side::Below => Label::On(x, y),
+        },
+    }
+}
+
+/// Whether a line crosses a box.
+fn cuts(p: (f32, f32), q: (f32, f32), r: Rect) -> bool {
+    let (left, top) = (r.x as f32, r.y as f32);
+    let (right, bottom) = (r.right() as f32, r.bottom() as f32);
+    let beside = p.0.max(q.0) <= left
+        || p.0.min(q.0) >= right
+        || p.1.max(q.1) <= top
+        || p.1.min(q.1) >= bottom;
+    if beside {
+        return false;
+    }
+    // Corners on both sides of the line.
+    let side = |x: f32, y: f32| (q.0 - p.0) * (y - p.1) - (q.1 - p.1) * (x - p.0);
+    let corners = [(left, top), (right, top), (left, bottom), (right, bottom)];
+    let above = corners.iter().any(|&(x, y)| side(x, y) > 0.0);
+    let below = corners.iter().any(|&(x, y)| side(x, y) < 0.0);
+    above && below
+}
+
 fn frame(a: (i32, i32), b: (i32, i32)) -> Rect {
     Rect::from_edges(a.0.min(b.0), a.1.min(b.1), a.0.max(b.0), a.1.max(b.1))
 }
@@ -541,6 +686,13 @@ impl<M: Clone + 'static> Widget<M> for Plane<M> {
             let place = self.places.iter().find(|p| p.id == id)?;
             Some(self.rect(place, state, scale))
         };
+        let measures = Measures {
+            mark: cx.px(4),
+            stub: cx.px(12),
+            margin: cx.px(14),
+            corner: cx.px(10),
+            enough: cx.px(48),
+        };
         let mut labels = Vec::new();
         let touched = |id| self.is_selected(id) || state.hovered == Some(id);
         let is_active = |edge: &&Edge| touched(edge.from) || touched(edge.to);
@@ -552,27 +704,27 @@ impl<M: Clone + 'static> Widget<M> for Plane<M> {
             };
             let active = is_active(&edge);
             let tone = if active { Tone::Accent } else { edge.tone };
-            let (from, to, horizontal) = ends(a, b, cx.px(48));
-            // The mark stands in front of the tile and touches it.
-            let mark = cx.px(4);
-            let to = match horizontal {
-                true => (to.0 + mark * (from.0 - to.0).signum(), to.1),
-                false => (to.0, to.1 + mark * (from.1 - to.1).signum()),
-            };
-            let points = route(from, to, horizontal, cx.px(12));
-            cx.polyline(&points, scale.pxf(1.5).max(1.0), cx.color(tone));
-            let end = Point::new(to.0 as f32, to.1 as f32);
-            cx.diamond(end, mark as f32, cx.color(tone));
+            let others = self.places.iter();
+            let others = others.filter(|p| p.id != edge.from && p.id != edge.to);
+            let others: Vec<Rect> = others.map(|p| self.rect(p, state, scale)).collect();
+            let way = way(a, b, &others, measures);
+            cx.polyline(&way.points, scale.pxf(1.5).max(1.0), cx.color(tone));
+            let end = Point::new(way.end.0 as f32, way.end.1 as f32);
+            cx.diamond(end, measures.mark as f32, cx.color(tone));
             if !edge.label.is_empty() {
-                let middle = ((from.0 + to.0) / 2, (from.1 + to.1) / 2);
-                labels.push((edge.label.as_str(), middle, active));
+                labels.push((edge.label.as_str(), way.label, active));
             }
         }
-        for (label, (x, y), active) in labels {
+        for (label, place, active) in labels {
             let style = cx.style(TextRole::Small);
             let layout = cx.text(label, &style, &LayoutOptions::label(cx.px(160) as f32));
             let (w, h) = (layout.width() + cx.px(8), layout.height());
-            let plate = Rect::new(x - w / 2, y - h / 2, w, h);
+            let (x, y) = match place {
+                Label::On(x, y) => (x - w / 2, y),
+                Label::RightOf(x, y) => (x + cx.px(4), y),
+                Label::LeftOf(x, y) => (x - cx.px(4) - w, y),
+            };
+            let plate = Rect::new(x, y - h / 2, w, h);
             cx.fill(plate, cx.color(self.ground));
             let tone = if active {
                 Tone::AccentText
@@ -807,6 +959,49 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn lines_go_around_other_tiles() {
+        let measures = Measures {
+            mark: 4,
+            stub: 12,
+            margin: 14,
+            corner: 10,
+            enough: 48,
+        };
+        let tile = |x, y| Rect::new(x, y, 100, 40);
+        let free = |way: &Way, others: &[Rect]| {
+            let mut pairs = way.points.windows(2);
+            pairs.all(|pair| {
+                let (dx, dy) = ((pair[1].0 - pair[0].0).abs(), (pair[1].1 - pair[0].1).abs());
+                assert!(dx == 0.0 || dy == 0.0 || dx == dy, "{way:?}");
+                !others.iter().any(|other| cuts(pair[0], pair[1], *other))
+            })
+        };
+        // Three below each other: beside the one in the middle.
+        let middle = [tile(0, 60)];
+        let way = super::way(tile(0, 0), tile(0, 120), &middle, measures);
+        assert!(free(&way, &middle));
+        assert_eq!((way.end, way.label), ((104, 140), Label::RightOf(114, 80)));
+        // Something is on the right, too.
+        let both = [tile(0, 60), tile(110, 0), tile(110, 60), tile(110, 120)];
+        let way = super::way(tile(0, 0), tile(0, 120), &both, measures);
+        assert!(free(&way, &both));
+        assert!(matches!(way.label, Label::LeftOf(..)));
+        // Beside each other: below the one in the middle.
+        let middle = [tile(150, 0)];
+        let way = super::way(tile(0, 0), tile(300, 0), &middle, measures);
+        assert!(free(&way, &middle));
+        assert_eq!(way.end, (350, 44));
+        // No way out: straight through.
+        let way = super::way(
+            tile(0, 0),
+            tile(300, 0),
+            &[Rect::new(-900, -900, 1800, 1800)],
+            measures,
+        );
+        assert_eq!(way.end, (296, 20));
     }
 
     #[test]

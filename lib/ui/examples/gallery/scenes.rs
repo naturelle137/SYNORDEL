@@ -849,6 +849,7 @@ fn style_note(line: &str) -> Vec<Mark> {
             range: 0..line.len(),
             role: Some(role),
             tone,
+            sign: None,
         }]
     };
     if line.starts_with("# ") {
@@ -869,6 +870,7 @@ fn style_note(line: &str) -> Vec<Mark> {
                 range: from..at + 1,
                 role: Some(TextRole::Mono),
                 tone: Some(Tone::AccentText),
+                sign: None,
             }),
         }
     }

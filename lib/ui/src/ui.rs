@@ -6,7 +6,7 @@ use crate::app::{App, Cx};
 use crate::context::{
     Core, Event, Outbox, Placement, Pointer, PointerAction, PopupRequest, Request,
 };
-use crate::element::{Element, ElementExt, Focus, Limits, Semantics};
+use crate::element::{ContextMenu, Element, ElementExt, Focus, Limits, Semantics};
 use crate::input::{
     Button, Cursor, Input, Key, KeyEvent, Modifiers, PointerEvent, PointerKind, Surface,
 };
@@ -53,6 +53,8 @@ struct ToastEntry<M> {
     /// Remaining time, `None` while the pointer rests on it.
     until: Duration,
     left: Option<Duration>,
+    /// Says that something was done.
+    done: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -469,6 +471,10 @@ impl<A: App> Ui<A> {
     fn show_toast(&mut self, toast: crate::task::Toast<A::Message>) {
         /// More would cover the content; the oldest leaves.
         const MOST: usize = 3;
+        // One report about what was done is enough, as on the desktop: the way
+        // back from earlier things is in the log.
+        let done = toast.tone == Tone::Success;
+        self.toasts.retain(|other| !(done && other.done));
         if self.toasts.len() == MOST {
             self.toasts.remove(0);
         }
@@ -481,6 +487,7 @@ impl<A: App> Ui<A> {
             appear,
             until,
             left: None,
+            done,
         });
         self.core.repaint = true;
     }
@@ -595,7 +602,10 @@ impl<A: App> Ui<A> {
             place_popup(tip, w, h, core);
         }
         let margin = core.theme.px(16);
-        let mut bottom = h - margin;
+        // Above a status line, and above a report of the desktop if the view
+        // reaches down there.
+        let above = if h > core.theme.px(320) { 64 } else { 16 };
+        let mut bottom = h - core.theme.px(above);
         for toast in self.toasts.iter_mut().rev() {
             let limits = Limits::up_to((w - 2 * margin).max(0), h);
             let size = toast.node.measure(limits, core);
@@ -1047,12 +1057,16 @@ impl<A: App> Ui<A> {
                 found = Some((node.id, menu.clone()));
             }
         }
-        if let Some((owner, menu)) = found {
-            self.open(PopupRequest {
+        match (found, placement) {
+            (Some((owner, ContextMenu::Here(menu))), placement) => self.open(PopupRequest {
                 content: menu::element(menu()),
                 placement,
                 owner,
-            });
+            }),
+            (Some((_, ContextMenu::Asked(message))), Placement::At(x, y)) => {
+                self.update(message(x, y));
+            }
+            _ => {}
         }
     }
 

@@ -189,17 +189,19 @@ impl<M: Clone + 'static> From<Timeline<M>> for Element<M> {
             } else {
                 TextRole::Body
             };
+            // The title says what the version is and has the whole width.
+            let detail = crate::text(entry.detail.as_str()).secondary();
+            // As high as a badge, so that all titles stand at the same height.
+            let second = crate::row([detail.element().grow(1)])
+                .push_some(badge)
+                .gap(8)
+                .height(20);
             crate::row([
                 Element::new(graph).fill_height(),
-                crate::column([
-                    crate::text(entry.title.as_str()).role(role).into(),
-                    crate::text(entry.detail.as_str()).secondary().into(),
-                ])
-                .element()
-                .grow(1)
-                .min_width(96),
+                crate::column([crate::text(entry.title.as_str()).role(role).into(), second])
+                    .element()
+                    .grow(1),
             ])
-            .push_some(badge)
             .gap(8)
             .padding_each(8, 0, 12, 0)
         });

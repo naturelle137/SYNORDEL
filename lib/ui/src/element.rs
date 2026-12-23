@@ -135,6 +135,21 @@ pub enum Cut {
     Window,
 }
 
+/// What the right button and the menu key do.
+pub(crate) enum ContextMenu<M> {
+    Here(Rc<dyn Fn() -> Menu<M>>),
+    Asked(Rc<dyn Fn(i32, i32) -> M>),
+}
+
+impl<M> Clone for ContextMenu<M> {
+    fn clone(&self) -> Self {
+        match self {
+            ContextMenu::Here(menu) => ContextMenu::Here(menu.clone()),
+            ContextMenu::Asked(message) => ContextMenu::Asked(message.clone()),
+        }
+    }
+}
+
 /// Layout, look and behaviour every element can have.
 pub(crate) struct Props<M> {
     pub key: Option<Key>,
@@ -152,7 +167,7 @@ pub(crate) struct Props<M> {
     pub border: Option<Tone>,
     pub cut: Cut,
     pub tooltip: Option<String>,
-    pub context: Option<Rc<dyn Fn() -> Menu<M>>>,
+    pub context: Option<ContextMenu<M>>,
     pub shortcuts: Vec<(Shortcut, M)>,
     pub autofocus: bool,
 }
@@ -638,7 +653,15 @@ pub trait ElementExt<M: 'static>: Into<Element<M>> {
 
     /// Menu for the right button and the menu key.
     fn context_menu(self, menu: impl Fn() -> Menu<M> + 'static) -> Element<M> {
-        with(self, |p| p.context = Some(Rc::new(menu)))
+        with(self, |p| p.context = Some(ContextMenu::Here(Rc::new(menu))))
+    }
+
+    /// Instead of a menu of its own: tells the application where one is wanted,
+    /// in device pixels of the surface. For surfaces that lie below others.
+    fn on_context_menu(self, message: impl Fn(i32, i32) -> M + 'static) -> Element<M> {
+        with(self, |p| {
+            p.context = Some(ContextMenu::Asked(Rc::new(message)));
+        })
     }
 
     /// Sends `message` when the keys are pressed and the focused widget has

@@ -39,7 +39,7 @@ pub use chart::{Chart, area_chart, bar_chart, sparkline};
 pub use choice::{Segmented, radio, segmented};
 pub use custom::{Custom, custom};
 pub use dialog::{Dialog, dialog};
-pub use editor::{EditorView, Mark, SAVE_DELAY, editor};
+pub use editor::{EditorView, Mark, SAVE_DELAY, Sign, editor};
 pub use empty::{EmptyState, empty_state};
 pub use field::{Edge, Field, Tile, field};
 pub use flex::{Flex, Justify, column, divider, row, spacer, vertical_divider};

@@ -528,7 +528,11 @@ impl<M: Clone + 'static> Widget<M> for RichText<M> {
             } else {
                 Tone::LineStrong
             });
-            for r in layout.selection(range.clone()) {
+            // A link that begins with a new line touches the end of the one
+            // before it, too.
+            let narrow = cx.px(3);
+            let parts = layout.selection(range.clone()).into_iter();
+            for r in parts.filter(|r| r.w > narrow) {
                 cx.fill(Rect::new(r.x, r.bottom() - 2 * line, r.w, line), color);
                 if state.current == Some(i) && cx.is_focus_visible() {
                     cx.focus_inside(r.inset(-cx.px(2)), synordel_gfx::Chamfer::NONE);

@@ -92,6 +92,30 @@ impl<M> Menu<M> {
         self
     }
 
+    /// The same menu with other messages, for a menu shown by another part.
+    pub fn map<N>(self, message: &dyn Fn(M) -> N) -> Menu<N> {
+        let entries = self.entries.into_iter().map(|entry| Entry {
+            label: entry.label,
+            icon: entry.icon,
+            checked: entry.checked,
+            shortcut: entry.shortcut,
+            danger: entry.danger,
+            enabled: entry.enabled,
+            action: match entry.action {
+                Action::Send(own) => Action::Send(message(own)),
+                Action::Edit(command) => Action::Edit(command),
+                Action::Open(menu) => Action::Open(menu.map(message)),
+                Action::Heading => Action::Heading,
+                Action::Separator => Action::Separator,
+            },
+        });
+        Menu {
+            entries: entries.collect(),
+            choices: self.choices,
+            embedded: self.embedded,
+        }
+    }
+
     pub(crate) fn choices(self) -> Self {
         Self {
             choices: true,
