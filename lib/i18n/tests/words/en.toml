@@ -1,0 +1,8 @@
+title = "Notes"
+type = "Type"
+greeting = "Hello {name}, {{ok}}"
+used = "{free:size} of {total:size} free ({share:percent})"
+objects = { one = "{count} object in {place}", other = "{count} objects in {place}" }
+
+[menu]
+copy = "Copy"

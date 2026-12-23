@@ -496,6 +496,7 @@ name = "synordel-contracts"
 version = "0.1.0"
 dependencies = [
  "synordel-idl",
+ "synordel-sys",
 ]
 
 [[package]]
@@ -522,6 +523,17 @@ dependencies = [
  "synordel-contracts",
  "synordel-rt",
 ]
+
+[[package]]
+name = "synordel-i18n"
+version = "0.1.0"
+dependencies = [
+ "synordel-i18n-macros",
+]
+
+[[package]]
+name = "synordel-i18n-macros"
+version = "0.1.0"
 
 [[package]]
 name = "synordel-idl"
@@ -551,6 +563,14 @@ dependencies = [
  "synordel-idl",
  "synordel-idl-macros",
  "synordel-sys",
+]
+
+[[package]]
+name = "synordel-rt-test"
+version = "0.1.0"
+dependencies = [
+ "synordel-contracts",
+ "synordel-rt",
 ]
 
 [[package]]
@@ -738,6 +758,8 @@ dependencies = [
  "serde_json",
  "synordel-abi",
  "synordel-boot",
+ "synordel-contracts",
+ "synordel-idl",
  "toml",
 ]
 
