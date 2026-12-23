@@ -28,7 +28,8 @@ contract synordel.device.PciBus version 1 {
     /// Exclusive: a function belongs to one driver at a time. The capability
     /// ends with its channel: register memory and interrupts are revoked, bus
     /// mastering stops and the function is reset if it supports that. Opening
-    /// waits for the end of an earlier owner that is gone. Bridges and unknown
+    /// waits for the end of an earlier owner that is gone, and resets a device
+    /// that was at work when the bus service started. Bridges and unknown
     /// addresses are `NoSuchFunction`.
     method open(address: PciAddress) -> client<PciFunction> ! PciError;
 }

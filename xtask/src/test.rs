@@ -34,7 +34,7 @@ const INIT_TESTS: [(&str, &str); 2] = [
     ("runtime", "synordel-rt-test"),
 ];
 /// Devices for the drivers in `system/test.toml`.
-const TEST_DEVICES: [&str; 2] = ["edu,dma_mask=0xffffffffffffffff", "e1000e,romfile="];
+const TEST_DEVICES: [&str; 2] = ["edu,dma_mask=0xffffffffffffffff", "igb,romfile="];
 /// `components/testsuite` shows its picture; see `check_test_picture`.
 const TEST_PICTURE: &str = "synordel: test picture";
 /// The component manager's last words.

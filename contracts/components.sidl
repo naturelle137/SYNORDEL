@@ -30,6 +30,7 @@ contract synordel.system.Components version 1 {
     /// a failure. `Failed` if it did not become ready.
     method restart(id: string) ! ComponentError;
     /// Ends a component as if it had crashed; supervised ones come back.
+    /// Answers when it has ended.
     method terminate(id: string) ! ComponentError;
     /// The newest lines of the system log, oldest first.
     method log(lines: u32) -> list<string>;

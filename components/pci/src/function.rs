@@ -94,6 +94,12 @@ impl Space {
         None
     }
 
+    /// The device may read and write memory. True at the start of this service
+    /// means that somebody has left it at work.
+    pub fn is_bus_master(&self) -> bool {
+        self.read_u16(COMMAND) & command::BUS_MASTER != 0
+    }
+
     /// No access to memory and no interrupts by the device from now on.
     pub fn quiet(&self) {
         self.change(COMMAND, command::BUS_MASTER, command::NO_LINE_INTERRUPT);
@@ -146,15 +152,17 @@ impl Space {
         bars
     }
 
-    fn can_reset(&self) -> Option<u16> {
-        let at = self.capability(capability::PCI_EXPRESS)?;
-        let capabilities = self.read(at + express::DEVICE_CAPABILITIES, 4);
-        (capabilities & express::FUNCTION_RESET != 0).then_some(at)
-    }
-
-    /// Function level reset: afterwards the device has forgotten all
-    /// addresses. False if it does not come back.
-    async fn reset(&self, express: u16) -> bool {
+    /// Function level reset of a device that is quiet: afterwards it has
+    /// forgotten all addresses. False if it has no such reset or does not come
+    /// back.
+    pub async fn reset(&self) -> bool {
+        let Some(express) = self.capability(capability::PCI_EXPRESS) else {
+            return false;
+        };
+        let capabilities = self.read(express + express::DEVICE_CAPABILITIES, 4);
+        if capabilities & express::FUNCTION_RESET == 0 {
+            return false;
+        }
         let start = time::Instant::now();
         while self.read_u16(express + express::DEVICE_STATUS) & express::TRANSACTIONS_PENDING != 0
             && start.elapsed() < DRAIN_LIMIT
@@ -177,6 +185,7 @@ impl Space {
         let start = time::Instant::now();
         while self.read_u16(VENDOR) == 0xffff {
             if start.elapsed() > RESET_LIMIT {
+                warn!("a device does not answer after its reset");
                 return false;
             }
             time::sleep(DRAIN_STEP).await;
@@ -409,19 +418,10 @@ impl Loan {
             let _ = lease.revoke();
         }
         self.interrupts.clear();
-        if !self.used_dma {
+        if !self.used_dma || self.space.reset().await {
             return Vec::new();
         }
-        match self.space.can_reset() {
-            Some(express) => {
-                if self.space.reset(express).await {
-                    return Vec::new();
-                }
-                warn!("a device does not answer after its reset");
-                self.dma
-            }
-            None => self.dma,
-        }
+        self.dma
     }
 }
 

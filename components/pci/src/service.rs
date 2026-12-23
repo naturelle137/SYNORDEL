@@ -2,7 +2,7 @@
 
 use alloc::rc::Rc;
 use alloc::vec::Vec;
-use core::cell::RefCell;
+use core::cell::{Cell, RefCell};
 use core::fmt;
 
 use synordel_contracts::pci::{
@@ -28,6 +28,9 @@ struct Slot {
     found: Found,
     owner: RefCell<Owner>,
     changed: Notify,
+    /// Was at work when this service started: it may still have addresses from
+    /// the firmware or from a driver of an earlier start.
+    used_before: Cell<bool>,
     /// Memory of an earlier owner that the device may still know, see
     /// [`Loan::end`].
     suspect: RefCell<Vec<Memory>>,
@@ -71,19 +74,18 @@ pub async fn run(startup: Startup, machine: impl Machine + 'static) {
     for functions in found.chunks(4) {
         info!("{}", Listed(functions));
     }
-    for function in &found {
-        let (at, class) = (function.info.address, function.info.class);
-        // The firmware, or drivers of an earlier start of this service, may
-        // have left devices at work. The picture has to stay.
-        if function.usable && class != class::DISPLAY {
-            Space::new(&machine, at).quiet();
+    let slot = |found: Found| {
+        let space = Space::new(&machine, found.info.address);
+        let used_before = found.usable && space.is_bus_master();
+        // The picture has to stay.
+        if found.usable && found.info.class != class::DISPLAY {
+            space.quiet();
         }
-    }
-    let slot = |found| {
         Rc::new(Slot {
             found,
             owner: RefCell::new(Owner::Nobody),
             changed: Notify::new(),
+            used_before: Cell::new(used_before),
             suspect: RefCell::default(),
         })
     };
@@ -131,6 +133,12 @@ impl pci_bus::Server for Bus {
         let (client, server) = pair::<PciFunction>().map_err(|_| PciError::NoMemory)?;
         let connection: Connection<PciFunction> = server.into();
         slot.owner.replace(Owner::Driver(connection.clone()));
+        if slot.used_before.take() {
+            let space = Space::new(&self.machine, address);
+            space.quiet();
+            // Without such a reset the driver has to do it, see the contract.
+            space.reset().await;
+        }
         let lent = Rc::new(Lent {
             slot: slot.clone(),
             loan: RefCell::new(Some(Loan::begin(&self.machine, address))),

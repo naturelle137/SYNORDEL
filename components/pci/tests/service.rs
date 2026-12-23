@@ -163,6 +163,10 @@ impl Machine for Shared {
 fn machine() -> Shared {
     // 8 vectors, table in BAR 0.
     let msi_x = [7, 0, TABLE as u8, (TABLE >> 8) as u8, 0, 0];
+    let mut left = Device::new(0x1b36, [2, 8, 1], 0)
+        .bar(0, REGISTERS + 0x8000, 0x1000)
+        .resettable();
+    left.bytes[4] = 6;
     let disk = Device::new(0x1b36, [2, 8, 1], 0)
         .bar(0, REGISTERS, 0x4000)
         .capability(0x40, 0x11, &msi_x)
@@ -194,6 +198,7 @@ fn machine() -> Shared {
             ((3, 1, 0), network),
             ((3, 1, 1), Device::new(0x8086, [0, 0, 2], 0)),
             ((3, 2, 0), bridge(0)),
+            ((3, 3, 0), left),
         ])),
         memory: Memory::create(0x10000).unwrap(),
         authority: Handle::from_raw(authority).into(),
@@ -224,6 +229,8 @@ fn refused<T>(error: PciError) -> std::result::Result<T, CallError<PciError>> {
 
 const DISK: PciAddress = at(3, 0, 0);
 const NETWORK: PciAddress = at(3, 1, 0);
+/// Still at work when the service starts.
+const LEFT: PciAddress = at(3, 3, 0);
 
 #[test]
 fn functions_behind_bridges_are_found_once() {
@@ -241,7 +248,8 @@ fn functions_behind_bridges_are_found_once() {
                 at(0, 2, 0),
                 DISK,
                 NETWORK,
-                at(3, 2, 0)
+                at(3, 2, 0),
+                LEFT
             ]
         );
         let disk = functions[4];
@@ -301,6 +309,29 @@ fn a_function_has_one_owner_and_ends_with_it() {
         dma.memory.write(0, b"x").unwrap();
         // The address was restored after the reset.
         assert_eq!(disk.map_bar(0).await.unwrap().size, 0x4000);
+    });
+}
+
+#[test]
+fn a_device_left_at_work_is_reset_before_its_first_driver() {
+    with_bus(|machine, _, bus| async move {
+        let state = || {
+            let functions = machine.0.functions.borrow();
+            let device = &functions[&(3, 3, 0)];
+            (device.command() & 4, device.resets)
+        };
+        // Quiet at once; the reset takes time and waits until it is needed.
+        assert_eq!(state(), (0, 0));
+        let device = open(&bus, LEFT).await;
+        assert_eq!(state(), (0, 1));
+        assert_eq!(device.map_bar(0).await.unwrap().size, 0x1000);
+        drop(device);
+        // It has not used memory since.
+        open(&bus, LEFT).await;
+        assert_eq!(state(), (0, 1));
+        // One that was not at work is not reset.
+        open(&bus, DISK).await;
+        assert_eq!(machine.0.functions.borrow()[&(3, 0, 0)].resets, 0);
     });
 }
 

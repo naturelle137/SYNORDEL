@@ -61,7 +61,7 @@ impl Server for Control {
     }
 
     async fn terminate(&self, _: &Context, id: String) -> Result<(), ComponentError> {
-        self.manager.terminate(&id)
+        self.manager.terminate(&id).await
     }
 
     async fn log(&self, _: &Context, lines: u32) -> Vec<String> {

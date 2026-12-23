@@ -412,12 +412,28 @@ impl Manager {
         }
     }
 
-    pub(crate) fn terminate(&self, id: &str) -> Result<(), ComponentError> {
+    /// Answers when the processes have ended, so that the caller does not see
+    /// an old state.
+    pub(crate) async fn terminate(&self, id: &str) -> Result<(), ComponentError> {
+        let mut ending = Vec::new();
         for instance in self.controlled(id)?.instances() {
-            if instance.accepts_clients() {
+            let process = instance.process.borrow().clone();
+            if let Some(process) = process
+                && instance.accepts_clients()
+            {
                 info!("{} is ended on request", instance.name());
                 instance.ended_on_request.set(true);
-                instance.kill();
+                process.kill();
+                ending.push((instance, process));
+            }
+        }
+        for (instance, process) in ending {
+            let is_there = || {
+                let current = instance.process.borrow();
+                current.as_ref().is_some_and(|p| Rc::ptr_eq(p, &process))
+            };
+            while is_there() {
+                self.changed.notified().await;
             }
         }
         Ok(())

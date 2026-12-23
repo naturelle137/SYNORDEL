@@ -152,46 +152,43 @@ impl Checks for Edu {
     }
 }
 
-/// `test-network`: an Intel 82574 that raises its interrupts on request.
+/// `test-network`: an Intel 82576, whose vectors can be raised one by one.
+/// It supports function level reset.
 pub async fn network(startup: Startup) {
-    let device = Device::open(&startup, 3).await;
-    serve_device(startup, device.map(|device| Network(Rc::new(device)))).await;
+    let device = Device::open(&startup, Network::COUNT).await;
+    let network = device.map(|device| Network(Rc::new(device)));
+    serve_device(startup, network.and_then(Network::check_reset)).await;
 }
 
 #[derive(Clone)]
 struct Network(Rc<Device>);
 
-/// Interrupt causes with a vector of their own: bit in `ICS` and position in
-/// `IVAR`.
-const CAUSES: [(u32, u32); 3] = [
-    // Receive queue 0, transmit queue 0, everything else
-    (1 << 20, 0),
-    (1 << 22, 8),
-    (1 << 24, 16),
-];
-
 impl Network {
-    const CAUSE: usize = 0x00c0;
-    const RAISE: usize = 0x00c8;
-    const ENABLE: usize = 0x00d0;
-    const VECTORS: usize = 0x00e4;
+    const COUNT: u32 = 3;
+    const MODE: usize = 0x1514;
+    const RAISE: usize = 0x1520;
+    const ENABLE: usize = 0x1524;
+    const CAUSE: usize = 0x1580;
+    /// One vector for each cause.
+    const SEPARATE_VECTORS: u32 = 1 << 4;
+
+    /// The bus service resets the device between two drivers, so what
+    /// `vectors` has set must be gone.
+    fn check_reset(self) -> Outcome<Self> {
+        let mode = self.0.read(Self::MODE);
+        check!(mode == 0, "mode {mode:#x} is left from an earlier driver");
+        Ok(self)
+    }
 
     /// Every cause arrives at its own vector.
     async fn vectors(&self) -> Outcome {
         let device = &self.0;
-        let vectors = CAUSES.iter().enumerate();
-        let vectors = vectors.fold(0, |all, (index, (_, position))| {
-            all | (8 | index as u32) << position
-        });
-        device.write(Self::VECTORS, vectors);
-        device.write(
-            Self::ENABLE,
-            CAUSES.iter().fold(0, |all, (cause, _)| all | cause),
-        );
-        for (index, (cause, _)) in CAUSES.iter().enumerate() {
-            device.write(Self::RAISE, *cause);
+        device.write(Self::MODE, Self::SEPARATE_VECTORS);
+        device.write(Self::ENABLE, (1 << Self::COUNT) - 1);
+        for index in 0..device.interrupts.len() {
+            device.write(Self::RAISE, 1 << index);
             device.interrupt(index).await?;
-            device.write(Self::CAUSE, *cause);
+            device.write(Self::CAUSE, 1 << index);
             // QEMU repeats an interrupt once after the shortest pause between
             // two, so nothing can be said about those that came already.
             for (other, interrupt) in device.interrupts.iter().enumerate().skip(index + 1) {

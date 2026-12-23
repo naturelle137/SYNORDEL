@@ -16,7 +16,7 @@ use synordel_contracts::example::Counter;
 use synordel_contracts::example::counter::{self, CounterError, Reading};
 use synordel_contracts::pci::{PciBus, PciError};
 use synordel_contracts::startup::host::HostError;
-use synordel_contracts::test::Probe;
+use synordel_contracts::test::{Probe, probe};
 use synordel_rt::abi::authority;
 use synordel_rt::exec::{join, join_all};
 use synordel_rt::time::{Instant, sleep, timeout};
@@ -473,7 +473,7 @@ impl Suite {
     /// A driver ends, then the bus service with all drivers.
     async fn drivers_restart(&self) -> Outcome {
         let edu = self.startup.service::<Probe>("edu");
-        let test = async |probe: synordel_contracts::test::probe::Client| probe.run("dma").await;
+        let test = async |probe: probe::Client| probe.run("dma").await;
         for victim in ["test-edu", "test-edu", "pci", "test-edu", "pci"] {
             let connected = edu.client().await.map_err(text)?;
             self.control.terminate(victim).await.map_err(text)?;
@@ -485,6 +485,18 @@ impl Suite {
         }
         let info = self.wait_state("test-network", State::Running).await?;
         check!(info.instances == 1, "{info:?}");
+        // The bus service resets this one between two drivers; its registers
+        // have to be where they were.
+        let network = self.startup.service::<Probe>("network");
+        let before = self.info("test-network").await?.restarts;
+        for round in 0..3 {
+            let test = async |probe: probe::Client| probe.run("vectors").await;
+            let result = timeout(PATIENCE, network.call(test)).await.map_err(text)?;
+            check!(result == Ok(None), "round {round}: {result:?}");
+            self.control.terminate("test-network").await.map_err(text)?;
+        }
+        let info = self.wait_state("test-network", State::Running).await?;
+        check!(info.restarts == before + 3, "failed on its own: {info:?}");
         Ok(())
     }
 
