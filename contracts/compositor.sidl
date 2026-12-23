@@ -1,0 +1,107 @@
+use "common.sidl";
+
+enum Theme { Light, Dark }
+enum CursorShape { Default, Text, Hand, Move, ResizeHorizontal, ResizeVertical, ResizeDiagonalDown, ResizeDiagonalUp, Wait, Hidden }
+
+enum SurfaceRole {
+    /// Ordinary movable, resizable window with system decoration.
+    Window,
+    /// Window without resize.
+    Dialog,
+    /// Menu or tooltip, placed relative to its parent.
+    Popup,
+}
+
+/// Given to every graphical component.
+contract synordel.desktop.Compositor version 1 {
+    struct Options {
+        title: string, role: SurfaceRole, size: Size, min_size: Size,
+        /// Icon name from the system icon set.
+        icon: string,
+        /// Object shown in this view, for contexts and relations.
+        object: option<ObjectId>,
+    }
+    error SurfaceError { TooMany, BadSize }
+
+    method create_surface(options: Options) -> client<Surface> ! SurfaceError;
+}
+
+/// One surface. A component sees neither other surfaces nor the screen, and
+/// receives keys only while the user has focused it.
+contract synordel.desktop.Surface version 1 {
+    struct KeyEvent {
+        usage: u16, down: bool, repeat: bool,
+        /// Text produced with the active layout, empty for control keys.
+        text: string,
+        shift: bool, control: bool, alt: bool, super_key: bool,
+    }
+    enum PointerKind { Enter, Leave, Move, Down, Up, Wheel }
+    struct PointerEvent { kind: PointerKind, x: i32, y: i32, button: u32, clicks: u32, wheel_x: i32, wheel_y: i32 }
+    struct State {
+        size: Size,
+        /// Percent; 100 = one logical pixel per device pixel.
+        scale: u32,
+        theme: Theme, focused: bool, maximized: bool,
+        /// BCP 47, e.g. `de-DE`.
+        locale: string,
+    }
+    error SurfaceError { BadBuffer, BadState }
+
+    method state() -> State;
+    /// Shares a premultiplied B8G8R8A8 buffer of device pixels.
+    method attach_buffer(buffer: memory, width: u32, height: u32, stride: u32) -> u32 ! SurfaceError;
+    method detach_buffer(buffer: u32) ! SurfaceError;
+    /// Shows the buffer. The component must not draw into it again before
+    /// the reply, which arrives when another buffer may be drawn.
+    method commit(buffer: u32, damage: list<Rect>) ! SurfaceError;
+    oneway set_title(title: string);
+    oneway set_cursor(shape: CursorShape);
+    method create_popup(anchor: Rect, size: Size) -> client<Surface> ! SurfaceError;
+    /// The user pasted: content is granted by that gesture only.
+    method copy(text: string);
+    method paste() -> option<string>;
+
+    event configure(state: State);
+    event key(event: KeyEvent);
+    event pointer(event: PointerEvent);
+    event close_requested();
+}
+
+/// Held only by the desktop shell.
+contract synordel.desktop.ShellControl version 1 {
+    enum Layer {
+        /// Desktop background, below all windows.
+        Background,
+        /// Bars at a screen edge; reserves space for windows.
+        Panel,
+        /// Above everything, takes the keyboard while visible.
+        Overlay,
+    }
+    enum Edge { Top, Bottom, Left, Right, Fill, Center }
+    struct Window {
+        id: u64, title: string, icon: string, component: string,
+        object: option<ObjectId>, context: u32,
+        focused: bool, minimized: bool, maximized: bool, frame: Rect,
+    }
+    error ShellError { NoSuchWindow, BadSize }
+
+    /// `thickness` in logical pixels for edges; size for `Center`.
+    method create_layer(layer: Layer, edge: Edge, size: Size) -> client<Surface> ! ShellError;
+    method set_layer_visible(layer_surface: u32, visible: bool) ! ShellError;
+    method windows() -> list<Window>;
+    method focus(id: u64) ! ShellError;
+    method minimize(id: u64, minimized: bool) ! ShellError;
+    method maximize(id: u64, maximized: bool) ! ShellError;
+    method close(id: u64) ! ShellError;
+    /// Contexts are the user's work areas; windows belong to one.
+    method set_context(context: u32) ! ShellError;
+    method move_to_context(id: u64, context: u32) ! ShellError;
+    method set_theme(theme: Theme);
+    method set_locale(locale: string, keymap: string);
+    method screenshot() -> (image: memory, size: Size, stride: u32);
+
+    event windows_changed();
+    /// Global shortcuts the compositor reserves: `intent`, `overview`,
+    /// `next-window`, `lock`.
+    event shortcut(name: string);
+}

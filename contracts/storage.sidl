@@ -1,0 +1,130 @@
+use "common.sidl";
+
+struct VersionId { hash: ContentHash }
+
+struct VersionInfo {
+    id: VersionId,
+    parents: list<VersionId>,
+    /// Nanoseconds since 1970-01-01 UTC.
+    time: i64,
+    origin: Origin,
+    /// Component or agent that wrote it.
+    author: string,
+    /// Why, in the user's words or the action's.
+    message: string,
+    size: u64,
+    /// Named branch this version was written on; `main` by default.
+    branch: string,
+}
+
+struct ObjectInfo {
+    id: ObjectId,
+    /// Type such as `text/note`, `image/png`, `system/collection`.
+    kind: string,
+    name: string,
+    size: u64,
+    created: i64,
+    modified: i64,
+    head: VersionId,
+    versions: u32,
+    branch: string,
+    properties: list<Property>,
+    /// In Recovery: hidden from views, restorable.
+    recovery: bool,
+}
+
+struct Relation {
+    source: ObjectId,
+    target: ObjectId,
+    /// `contains`, `about`, `derived-from`, …
+    kind: string,
+    origin: Origin,
+    /// 0..=100; 100 = stated by the user.
+    confidence: u32,
+    time: i64,
+}
+
+struct Query {
+    /// Matches name, properties and indexed text; empty = all.
+    text: string,
+    kinds: list<string>,
+    /// Members of this collection only.
+    collection: option<ObjectId>,
+    /// Related to this object in any direction.
+    related_to: option<ObjectId>,
+    include_recovery: bool,
+    limit: u32,
+}
+
+error StoreError { NotFound, Conflict, Denied, NoSpace, Corrupt, Invalid, Device }
+
+/// The whole store. Held by the desktop's object browser, the action service
+/// and system services, never by ordinary applications.
+contract synordel.storage.ObjectStore version 1 {
+    struct Access { read: bool, write: bool, delegate: bool }
+    struct Stats {
+        objects: u64, versions: u64, chunks: u64, capacity: u64, used: u64,
+        /// Bytes saved because identical content is stored once.
+        deduplicated: u64, generation: u64,
+    }
+
+    method create(kind: string, name: string, content: bytes, properties: list<Property>, origin: Origin, author: string) -> ObjectInfo ! StoreError;
+    method info(id: ObjectId) -> ObjectInfo ! StoreError;
+    method query(query: Query) -> list<ObjectInfo> ! StoreError;
+    /// A capability on exactly this object. Hand this to applications.
+    method open(id: ObjectId, access: Access, author: string) -> client<DataObject> ! StoreError;
+    method relate(relation: Relation) ! StoreError;
+    method unrelate(source: ObjectId, target: ObjectId, kind: string) ! StoreError;
+    method relations(id: ObjectId) -> list<Relation> ! StoreError;
+    /// Moves an object to Recovery or back.
+    method set_recovery(id: ObjectId, recovery: bool) ! StoreError;
+    /// Erases permanently. Only objects in Recovery.
+    method erase(id: ObjectId) ! StoreError;
+    /// Several changes that become visible and durable together or not at all.
+    method begin(origin: Origin, author: string, message: string) -> client<Transaction> ! StoreError;
+    /// Names the current state of the whole store.
+    method snapshot(name: string) -> u64 ! StoreError;
+    method snapshots() -> list<(generation: u64, name: string, time: i64)> ! StoreError;
+    method stats() -> Stats ! StoreError;
+    /// Reads every chunk and checks its hash; returns damaged chunks.
+    method verify() -> u64 ! StoreError;
+
+    event changed(id: ObjectId, generation: u64);
+}
+
+/// Capability on one object with the access chosen at `open`.
+contract synordel.storage.DataObject version 1 {
+    method info() -> ObjectInfo ! StoreError;
+    method read(offset: u64, length: u32) -> bytes ! StoreError;
+    /// Version `id`, or the head when absent.
+    method content(version: option<VersionId>) -> (data: memory, size: u64) ! StoreError;
+    /// Commits a new version. Fails with `Conflict` if `base` is not the
+    /// head, so no edit is lost silently.
+    method commit(base: VersionId, data: bytes, message: string) -> VersionInfo ! StoreError;
+    method commit_memory(base: VersionId, data: memory, size: u64, message: string) -> VersionInfo ! StoreError;
+    method rename(name: string) ! StoreError;
+    method set_property(property: Property) ! StoreError;
+    method history() -> list<VersionInfo> ! StoreError;
+    /// Commits the content of an old version as the new head.
+    method restore(version: VersionId) -> VersionInfo ! StoreError;
+    /// Starts a named branch at a version and makes it current.
+    method branch(name: string, version: VersionId) ! StoreError;
+    method switch_branch(name: string) ! StoreError;
+    method branches() -> list<string> ! StoreError;
+
+    event changed(head: VersionId);
+}
+
+contract synordel.storage.Transaction version 1 {
+    method create(kind: string, name: string, content: bytes, properties: list<Property>) -> ObjectId ! StoreError;
+    method commit_object(id: ObjectId, base: VersionId, content: bytes) ! StoreError;
+    method rename(id: ObjectId, name: string) ! StoreError;
+    method set_property(id: ObjectId, property: Property) ! StoreError;
+    method relate(relation: Relation) ! StoreError;
+    method unrelate(source: ObjectId, target: ObjectId, kind: string) ! StoreError;
+    method set_recovery(id: ObjectId, recovery: bool) ! StoreError;
+    /// Applies everything atomically; returns the new store generation and
+    /// a token for `undo`.
+    method commit() -> (generation: u64, undo: u64) ! StoreError;
+    method abort();
+}

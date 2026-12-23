@@ -1,0 +1,22 @@
+use "common.sidl";
+
+/// Declarative user configuration. Stored as a versioned object, so every
+/// change can be seen in its history and undone.
+contract synordel.system.Settings version 1 {
+    enum Group { General, Appearance, Input, Intelligence, System }
+    struct Setting {
+        /// `appearance.theme`, `general.locale`, `input.keymap`, …
+        key: string,
+        group: Group, label: string, description: string,
+        value: Value, default: Value,
+        /// Allowed values, empty = free.
+        choices: list<(value: Value, label: string)>,
+    }
+    error SettingsError { UnknownKey, BadValue, Storage }
+
+    method all() -> list<Setting>;
+    method get(key: string) -> Value ! SettingsError;
+    method set(key: string, value: Value) ! SettingsError;
+
+    event changed(key: string, value: Value);
+}

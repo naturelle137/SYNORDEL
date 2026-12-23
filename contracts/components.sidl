@@ -1,0 +1,32 @@
+use "common.sidl";
+
+/// Starts, supervises and describes components according to the declared
+/// system state (`system/system.toml`).
+contract synordel.system.Components version 1 {
+    enum State { Stopped, Starting, Running, Restarting, Failed }
+    struct GrantInfo { name: string, description: string }
+    struct Info {
+        id: string, label: string, icon: string,
+        /// Started by the user, listed in the launcher.
+        application: bool,
+        state: State, instances: u32, restarts: u32,
+        memory: u64, memory_limit: u64, cpu_ns: u64,
+        /// What it may access, for display.
+        grants: list<GrantInfo>,
+    }
+    struct System { generation: u32, uptime_ns: u64, processors: u32, cpu_busy_ns: list<u64>, memory_total: u64, memory_free: u64, version: string, commit: string }
+    error ComponentError { Unknown, AlreadyRunning, Failed, Denied }
+
+    method list() -> list<Info>;
+    method system() -> System;
+    /// Starts an application. The given object becomes its `document` grant:
+    /// it can open this one object and nothing else.
+    method launch(id: string, object: option<ObjectId>, arguments: list<Property>) -> u64 ! ComponentError;
+    method restart(id: string) ! ComponentError;
+    /// Ends a component as if it had crashed; supervised ones come back.
+    method terminate(id: string) ! ComponentError;
+    method log(lines: u32) -> list<string>;
+    method shutdown(reboot: bool) ! ComponentError;
+
+    event changed(id: string);
+}

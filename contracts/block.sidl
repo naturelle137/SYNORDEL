@@ -1,0 +1,17 @@
+/// A block device. Data moves through memory shared once with the driver.
+contract synordel.device.Block version 1 {
+    struct Info { model: string, serial: string, block_size: u32, blocks: u64, max_transfer: u32 }
+    error BlockError { OutOfRange, BadBuffer, Device, NotReady }
+
+    method info() -> Info;
+    /// Registers a transfer buffer for this client. The memory must be DMA
+    /// memory when the driver says so in `attach_dma`; the driver may offer
+    /// its own buffer instead.
+    method allocate_buffer(size: u64) -> (id: u32, buffer: memory) ! BlockError;
+    method release_buffer(id: u32) ! BlockError;
+    /// `blocks` blocks from `lba` into `buffer` at byte `offset`.
+    method read(buffer: u32, offset: u64, lba: u64, blocks: u32) ! BlockError;
+    method write(buffer: u32, offset: u64, lba: u64, blocks: u32) ! BlockError;
+    /// Returns once everything written before is durable.
+    method flush() ! BlockError;
+}

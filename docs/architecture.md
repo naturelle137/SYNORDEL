@@ -1,0 +1,75 @@
+# Architecture
+
+Binding technical decisions. Source of the vision: `docs/concept/` (German
+founding documents). Interfaces: `abi/` (kernel) and `contracts/` (services).
+
+> Everything is an explicitly authorized, typed, owned and isolated resource.
+
+## Principles and where they live
+
+| Principle | Mechanism |
+|---|---|
+| Typed objects, capabilities, no ambient authority | kernel handle = object + type + rights; `Authority` objects instead of a root account; no global namespace, a component owns only its startup grants |
+| Ownership, revocation | handles move through channels; `Lease` revokes a whole derivation tree including mappings |
+| Isolation by default | every driver, service, application is its own domain with a memory limit |
+| Memory safety by construction | Rust everywhere; `unsafe` only in `core/arch`, `core/mm`, `lib/rt`, drivers' register access, each block with a `SAFETY` comment; W^X, NX, SMEP, SMAP, guard pages, ASLR |
+| Contract-based IPC | `contracts/*.sidl`, code generated at compile time |
+| Asynchronous, queue based | channels and ports; one executor per component; block and display protocols are submission/completion |
+| Zero copy | bulk data in `Memory` objects; programs, fonts mapped from the bundle |
+| Latency first | scheduling classes with budgets, priority inheritance over `channel_call` |
+| Data objects, versioned, transactional | `lib/store` + `storage` service; no paths, no folders as foundation |
+| User intent is authority | choosing an object grants exactly that object (`document` grant) |
+| Everything actionable is an API | `Actions`: desktop, console and agents call the same typed actions |
+| Intelligence is not authority | interpreter proposes a plan, `actions` checks the mandate deterministically |
+| Immutable, declarative system | one bundle per generation, `system/system.toml` is the desired state |
+| Crash containment | `init` supervises; a driver or service restarts, clients reconnect |
+
+## Layers
+
+```text
+applications   object-space · note · console · monitor · settings · …
+desktop        shell (bars, intent overlay) · compositor (windows, input, cursor)
+system         actions · intent · settings · storage
+drivers        pci · nvme · xhci (keyboard, pointer) · display
+init           component manager: manifest → domains, grants, supervision
+Synordel Core  objects · capabilities · memory · scheduling · IPC · interrupts
+loader         UEFI: verifies the bundle, picks the generation, enters Core
+```
+
+Kernel mode contains only Synordel Core. The system works completely without
+any model; intelligence is an additional layer.
+
+## Hardware baseline
+
+x86-64-v3 with NX, SMEP, SMAP, x2APIC or xAPIC, UEFI, ACPI, PCI Express, TSC
+with invariant rate. NVMe for storage, xHCI for input. No BIOS, no 32 bit.
+Reference machine: QEMU q35 + OVMF + KVM (`scripts/vm`).
+
+## Toolchain
+
+- Pinned nightly in `rust-toolchain.toml` (needed for `build-std`).
+- Loader `x86_64-unknown-uefi`; kernel `x86_64-unknown-none` (soft float,
+  code model kernel); components `targets/x86_64-synordel.json` (x86-64-v3
+  incl. AVX2, static PIE, `build-std=core,alloc`). The kernel saves the full
+  extended state of threads with XSAVE.
+- `lib/*` crates are `no_std` + `alloc` and run their tests on the host.
+- Third-party crates: only `no_std`, licence compatible with EUPL-1.2
+  (MIT, Apache-2.0, BSD, ISC, Zlib, MPL-2.0, Unlicense, CC0), listed in
+  `docs/dependencies.md` with the reason. None inside `core/` except
+  small, widely used ones.
+- `cargo xtask <build|image|run|test|shot>`; everything a contributor or CI
+  needs goes through it. `scripts/check.sh` is the gate.
+
+## Disk layout
+
+System disk (replaced as a whole on update): GPT, EFI system partition with
+`/EFI/BOOT/BOOTX64.EFI` and `/synordel/gen-<n>/{core.elf,system.bundle}`.
+Data disk: GPT partition of type `SYNORDEL_STORE`
+(`7d1f7a5e-5e0c-4d6b-9c57-53594e4f5244`), object store only. Losing the
+system disk never loses user data.
+
+## Languages
+
+Code, comments, docs, commits: English. User interface: German and English
+from the first day, every string through the catalogue; German is the
+default of the reference VM. Brand names stay English.

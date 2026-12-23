@@ -1,0 +1,36 @@
+use "common.sidl";
+
+/// First and only message on the startup channel of every component except
+/// `init`. A component owns nothing but what it finds here.
+struct Grant {
+    /// Name from the manifest, e.g. `storage`, `log`, `irq`.
+    name: string,
+    capability: handle,
+}
+
+struct Startup {
+    component: string,
+    arguments: list<Property>,
+    grants: list<Grant>,
+}
+
+/// Grant `host`: the component's line to the component manager.
+contract synordel.system.Host version 1 {
+    error HostError {
+        /// The manifest does not list this grant.
+        NotGranted,
+        /// The provider is stopped or has failed.
+        Unavailable,
+    }
+
+    /// Opens a new connection to a service named in the manifest. Waits while
+    /// the provider starts; call again after a provider restarted.
+    method connect(grant: string) -> channel ! HostError;
+    /// Startup finished; dependants may run.
+    oneway ready();
+
+    /// To providers: a client connected to a contract they provide.
+    event incoming(contract: string, component: string, instance: u64, channel: channel);
+    /// Finish work and exit; ended by force after two seconds.
+    event terminate();
+}

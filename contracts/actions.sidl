@@ -1,0 +1,86 @@
+use "common.sidl";
+
+/// What an action does to the world; drives preview, consent and undo.
+enum Effect {
+    /// Changes nothing.
+    Observe,
+    /// Undone by the system (`undo` token returned).
+    Reversible,
+    /// Leaves the machine or destroys something. Always needs the user.
+    Irreversible,
+}
+
+struct Parameter {
+    name: string,
+    /// Label in the user's language.
+    label: string,
+    type: ValueType,
+    /// For `Object`: accepted kinds, empty = any.
+    kinds: list<string>,
+    required: bool,
+}
+
+struct ActionDescriptor {
+    /// Stable identifier `noun.verb`, e.g. `object.rename`.
+    id: string,
+    label: string,
+    description: string,
+    icon: string,
+    parameters: list<Parameter>,
+    returns: ValueType,
+    effect: Effect,
+    /// Object kinds this action is offered on in the desktop.
+    applies_to: list<string>,
+}
+
+error ActionError { UnknownAction, BadArguments, Denied, NeedsConsent, Failed, Expired }
+
+struct Outcome {
+    value: Value,
+    /// One sentence for the user.
+    summary: string,
+    /// 0 = nothing to undo.
+    undo: u64,
+}
+
+/// Limits of a delegated task. A mandate can only be narrowed.
+struct Mandate {
+    /// Shown to the user and written to the audit log.
+    holder: string,
+    /// Allowed action ids; `object.*` allows a group.
+    actions: list<string>,
+    /// Restricts objects to members of this collection.
+    scope: option<ObjectId>,
+    max_effect: Effect,
+    /// Monotonic nanoseconds; 0 = until revoked.
+    expires: u64,
+    /// Remaining invocations, 0 = unlimited.
+    budget: u32,
+}
+
+/// Every function of the system and its applications, callable the same way
+/// from the desktop, the console and by agents. Each client is bound to one
+/// mandate; the service checks it deterministically on every call.
+contract synordel.system.Actions version 1 {
+    struct AuditEntry { time: i64, holder: string, origin: Origin, action: string, summary: string, allowed: bool, undo: u64, undone: bool }
+
+    method list() -> list<ActionDescriptor>;
+    /// Checks arguments and mandate and says what would happen.
+    method preview(action: string, arguments: list<Property>) -> string ! ActionError;
+    method invoke(action: string, arguments: list<Property>) -> Outcome ! ActionError;
+    method undo(token: u64) -> string ! ActionError;
+    method delegate(mandate: Mandate) -> (actions: client<Actions>, lease: u64) ! ActionError;
+    method revoke(lease: u64) ! ActionError;
+    method audit(limit: u32) -> list<AuditEntry> ! ActionError;
+    /// Registers a provider; its actions disappear when it ends.
+    method register(provider: client<ActionProvider>, actions: list<ActionDescriptor>) ! ActionError;
+
+    event changed();
+}
+
+/// Implemented by components that offer actions.
+contract synordel.system.ActionProvider version 1 {
+    method preview(action: string, arguments: list<Property>) -> string ! ActionError;
+    method invoke(action: string, arguments: list<Property>, origin: Origin, author: string) -> Outcome ! ActionError;
+    method undo(token: u64) -> string ! ActionError;
+}

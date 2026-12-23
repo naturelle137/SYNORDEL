@@ -1,0 +1,31 @@
+/// Types shared by several contracts.
+
+/// Identity of a data object: random 128 bit, never reused.
+struct ObjectId { bytes: [u8; 16] }
+
+/// BLAKE3 hash of immutable content.
+struct ContentHash { bytes: [u8; 32] }
+
+struct Size { width: u32, height: u32 }
+struct Rect { x: i32, y: i32, width: u32, height: u32 }
+
+/// Dynamically typed value of properties and action parameters.
+union Value {
+    None,
+    Bool(bool),
+    Int(i64),
+    Float(f64),
+    Text(string),
+    /// Nanoseconds since 1970-01-01 UTC.
+    Time(i64),
+    Object(ObjectId),
+    Bytes(bytes),
+    List(list<Value>),
+}
+
+enum ValueType { None, Bool, Int, Float, Text, Time, Object, Bytes, List }
+
+struct Property { name: string, value: Value }
+
+/// Who caused something. Shown to the user, recorded in versions and audit.
+enum Origin { User, System, Agent, Application }

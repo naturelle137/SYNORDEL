@@ -1,0 +1,29 @@
+use "common.sidl";
+use "actions.sidl";
+
+/// Turns a goal in the user's words into a plan of typed actions. The
+/// interpreter proposes, the action service decides, the user confirms.
+contract synordel.system.Intent version 1 {
+    struct Step { action: string, arguments: list<Property>, description: string, effect: Effect }
+    struct Plan {
+        id: u64,
+        /// The goal as understood, in the user's language.
+        understanding: string,
+        steps: list<Step>,
+        max_effect: Effect,
+        /// 0..=100.
+        confidence: u32,
+        /// `rules` or the model that proposed it.
+        interpreter: string,
+    }
+    struct Suggestion { title: string, detail: string, icon: string, completion: string }
+    struct Result { completed: u32, summary: string, undo: u64, failed: option<string>, value: Value }
+    error IntentError { NotUnderstood, Ambiguous, Denied, Failed, Expired }
+
+    /// `focus`: the object the user is looking at ("this").
+    method interpret(text: string, focus: option<ObjectId>) -> list<Plan> ! IntentError;
+    method suggest(text: string, focus: option<ObjectId>) -> list<Suggestion>;
+    /// Runs the plan; if a step fails all earlier ones are undone.
+    method execute(plan: u64) -> Result ! IntentError;
+    method undo(token: u64) -> string ! IntentError;
+}

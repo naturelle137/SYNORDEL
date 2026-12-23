@@ -1,0 +1,31 @@
+[workspace]
+resolver = "3"
+members = ["abi", "boot", "core", "xtask", "lib/idl", "lib/idl-macros", "lib/rt", "lib/store", "lib/gfx", "lib/ui"]
+# Crates that build and test on the host. Loader, kernel and components are
+# built for their own targets by `cargo xtask build`.
+default-members = ["abi", "xtask", "lib/idl", "lib/idl-macros", "lib/store", "lib/gfx", "lib/ui"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "EUPL-1.2"
+repository = "https://github.com/naturelle137/SYNORDEL"
+
+[workspace.dependencies]
+synordel-abi = { path = "abi" }
+synordel-idl = { path = "lib/idl" }
+synordel-idl-macros = { path = "lib/idl-macros" }
+synordel-rt = { path = "lib/rt" }
+synordel-store = { path = "lib/store" }
+synordel-gfx = { path = "lib/gfx" }
+synordel-ui = { path = "lib/ui" }
+
+[profile.dev]
+panic = "abort"
+opt-level = 1
+
+[profile.release]
+panic = "abort"
+opt-level = 3
+lto = "thin"
+debug = "line-tables-only"

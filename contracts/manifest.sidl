@@ -1,0 +1,53 @@
+/// Compiled form of `system/system.toml`, stored in the bundle as
+/// `system/manifest`. `init` turns it into running components.
+
+enum GrantKind {
+    /// Bits of `abi::authority`, `mask` applies.
+    Authority,
+    /// Connection to `contract` of component `provider` through `Host`.
+    Service,
+    Framebuffer,
+    /// Read-only memory of bundle entry `provider`.
+    Bundle,
+    /// The PCI function this driver was started for.
+    Device,
+    /// The object chosen by the user at launch.
+    Document,
+    /// Boot information (ACPI, PCIe configuration space address).
+    BootInfo,
+}
+
+struct GrantSpec {
+    name: string, kind: GrantKind,
+    provider: string, contract: string, mask: u32,
+    /// For the desktop: what this allows, in German and English.
+    description_de: string, description_en: string,
+}
+
+enum Restart { Never, Always }
+
+struct PciMatch { class: u8, subclass: u8, interface: u8 }
+
+struct ComponentSpec {
+    id: string,
+    /// Bundle entry of the program.
+    program: string,
+    label_de: string, label_en: string, icon: string,
+    application: bool,
+    /// Several instances at once (one per document).
+    multiple: bool,
+    /// Object kinds the application opens.
+    opens: list<string>,
+    provides: list<string>,
+    grants: list<GrantSpec>,
+    /// Driver: one instance per matching PCI function.
+    pci: option<PciMatch>,
+    /// `deadline`, `interactive`, `normal`, `background`.
+    class: string,
+    memory_limit: u64,
+    restart: Restart,
+    /// Started at boot; otherwise on first connection or launch.
+    autostart: bool,
+}
+
+struct Manifest { version: string, commit: string, components: list<ComponentSpec> }
