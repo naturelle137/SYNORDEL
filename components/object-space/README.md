@@ -9,9 +9,9 @@ action service trusts this id with the mandate of the user.
 - **Changes** go through the action service, with undo (Ctrl+Z, also several
   times). It has no action for places in a field and for contexts; those are
   transactions of the store in the name of the user, undone with their token.
-- **Erasing** needs `NeedsConsent` answered in the dialog of the desktop. This
-  component does not hold `Consent` and must not: it says what to do and repeats
-  the call when the user presses the button again.
+- **Erasing** is a call of `Actions.invoke_when_agreed`: the desktop asks the
+  user, and it happens when they agree. This component does not hold `Consent`
+  and must not.
 - **Places:** `lib/objects-ui`, `places`. Outside of collections and contexts
   objects arrange themselves.
 - **Internal objects** (`system/…` except collections and contexts, `console/…`)

@@ -100,10 +100,14 @@ fn page(
     scroll(col![content.align(Align::Start).fill_width()].padding_xy(24, 20)).into()
 }
 
+/// There is no model in this version, so a switch for it would do nothing.
+const MODELS: &str = "intelligence.enabled";
+
 fn settings(app: &Configuration, group: Group, cx: &Cx) -> Element<Message> {
     let t = Texts::new(cx.locale);
     let all = app.settings.as_deref().cloned().unwrap_or_default();
-    let own: Vec<Setting> = all.into_iter().filter(|s| s.group == group).collect();
+    let shown = |setting: &Setting| setting.group == group && setting.key != MODELS;
+    let own: Vec<Setting> = all.into_iter().filter(shown).collect();
     let mut rows: Vec<Element<Message>> = Vec::new();
     for setting in &own {
         if !rows.is_empty() {
@@ -111,7 +115,7 @@ fn settings(app: &Configuration, group: Group, cx: &Cx) -> Element<Message> {
         }
         rows.push(line(app, setting, cx));
     }
-    let list = col![].extend(rows).gap(16).into();
+    let list = (!rows.is_empty()).then(|| col![].extend(rows).gap(16).into());
     let (hint, more): (&str, Vec<Element<Message>>) = match group {
         Group::General => (t.hint_general(), Vec::new()),
         Group::Appearance => (t.hint_appearance(), Vec::new()),
@@ -120,7 +124,7 @@ fn settings(app: &Configuration, group: Group, cx: &Cx) -> Element<Message> {
         Group::System => (t.hint_system(), Vec::from([now(cx)])),
     };
     let (_, title) = name(Page::Group(group), &t);
-    page(title, hint, [list].into_iter().chain(more))
+    page(title, hint, list.into_iter().chain(more))
 }
 
 /// One setting: what it is, and the control for its value.

@@ -109,6 +109,10 @@ contract synordel.system.Actions version 1 {
     /// Why the last request of this connection failed: one sentence for the
     /// user, empty if none did.
     method reason() -> string;
+    /// Like `invoke`, but an irreversible action waits until the user has
+    /// agreed and is carried out then. `Denied`: the user has refused, or has
+    /// not answered for ten minutes.
+    method invoke_when_agreed(action: string, arguments: list<Property>) -> Outcome ! ActionError;
 
     event changed();
 }
@@ -135,6 +139,8 @@ contract synordel.system.Consent version 1 {
         /// What would happen, one sentence.
         preview: string,
         time: i64,
+        /// The caller waits for the answer and goes on by itself.
+        waits: bool,
     }
 
     /// The user has seen the preview and agreed. The token works once, for this
@@ -142,7 +148,8 @@ contract synordel.system.Consent version 1 {
     method grant(action: string, arguments: list<Property>) -> u64 ! ActionError;
     /// Open requests, oldest first. They expire after ten minutes.
     method requests() -> list<Request>;
-    /// Lets the caller repeat this one call within two minutes, or not.
+    /// Lets the caller repeat this one call within two minutes, or not. A call
+    /// that waits goes on at once.
     /// `Expired`: the request is no longer open.
     method answer(request: u64, allow: bool) ! ActionError;
     oneway set_locale(locale: string);

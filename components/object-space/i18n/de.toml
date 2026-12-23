@@ -202,10 +202,3 @@ relation = "Art der Beziehung (optional)"
 gather = "Hineinlegen"
 create = "Anlegen und hineinlegen"
 relate = "Verbinden"
-
-[consent]
-title = { one = "Endgültig löschen?", other = "{count} Objekte endgültig löschen?" }
-effect = "Alle Versionen gehen verloren. Das lässt sich nicht rückgängig machen."
-text = "Synordel fragt dich dazu in einem eigenen Dialog. Stimme dort zu und wähle dann „Jetzt löschen“."
-again = "Deine Zustimmung fehlt noch. Synordel hat dich gerade noch einmal gefragt: Stimme dort zu und wähle dann „Jetzt löschen“."
-run = "Jetzt löschen"

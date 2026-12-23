@@ -5,7 +5,8 @@ Component `configuration`. Settings, their groups, texts and choices come from
 Values are set through `Settings.set`, versions of the configuration are
 restored through the action `object.restore_version`, both with undo.
 
-The page about intelligence states what is true of this version (no model, no
+`intelligence.enabled` is not shown, because this version has no model that it
+could switch off. The page about intelligence states what is true of this version (no model, no
 network, mandates) and lists from the audit log what others than the user have
 done. Change its texts when a model, or a network driver, is added.
 

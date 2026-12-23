@@ -49,7 +49,7 @@ fn arguments_are_checked() {
                 vec![("object", Value::List(vec![text("A")]))],
             ),
             ("system.theme", vec![("theme", text("pink"))]),
-            ("system.scale", vec![("scale", Value::Int(1))]),
+            ("system.scale", vec![("scale", Value::Int(110))]),
             ("component.open", vec![("component", text("init"))]),
         ];
         for (action, all) in bad {
@@ -89,6 +89,23 @@ fn system_actions() {
             .await
             .unwrap();
         assert!(user.undo(scale.undo).await.is_err());
+        // One step, and nothing beyond the last one.
+        let step = async |step| {
+            run(&user, "system.scale", &[("scale", Value::Int(step))]).await;
+            settings.get("appearance.scale").await.unwrap()
+        };
+        assert_eq!(step(-1).await, Value::Int(175));
+        assert_eq!(step(1).await, Value::Int(200));
+        assert_eq!(step(1).await, Value::Int(225));
+        settings
+            .set("appearance.scale", &Value::Int(100))
+            .await
+            .unwrap();
+        assert_eq!(step(-1).await, Value::Int(100));
+        settings
+            .set("appearance.scale", &Value::Int(200))
+            .await
+            .unwrap();
         assert_eq!(settings.get("appearance.scale").await, Ok(Value::Int(200)));
 
         run(&user, "component.open", &[("component", text("viewer"))]).await;
@@ -141,7 +158,12 @@ fn system_actions() {
         );
         assert!(status.ends_with("alle Komponenten in Ordnung."), "{status}");
         let time = run(&user, "system.time", &[]).await;
-        assert!(matches!(time.value, Value::Time(_)) && time.summary.ends_with(" Uhr"));
+        assert!(time.summary.ends_with(" Uhr"));
+        assert!(matches!(&time.value, Value::Text(time) if time.contains(':')));
+        let date = run(&user, "system.time", &[("about", text("date"))]).await;
+        assert!(matches!(&date.value, Value::Text(date) if date.contains(", ")));
+        let free = run(&user, "system.status", &[("about", text("memory"))]).await;
+        assert!(matches!(&free.value, Value::Text(free) if free.starts_with("2,0")));
         let sum = run(&user, "system.calculate", &[("expression", text("3 * 14"))]).await;
         assert_eq!(
             (sum.value, sum.summary.as_str()),

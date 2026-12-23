@@ -1,5 +1,4 @@
-//! Dialogs: what an action still needs, a collection or object to choose, and
-//! erasing.
+//! Dialogs: what an action still needs, a collection or object to choose.
 
 use alloc::rc::Rc;
 
@@ -10,11 +9,7 @@ use synordel_appkit::{glyph, object_row};
 use crate::space::{Message, ObjectSpace, Picker, Purpose, Question};
 use crate::texts::Texts;
 
-/// Names of objects that are listed before erasing.
-const LISTED: usize = 5;
-
 pub fn view(space: &ObjectSpace, cx: &Cx) -> Option<Element<Message>> {
-    let t = Texts::new(cx.locale);
     Some(match space.question.as_ref()? {
         Question::Prompt(prompt) => prompt.view(
             cx,
@@ -23,29 +18,6 @@ pub fn view(space: &ObjectSpace, cx: &Cx) -> Option<Element<Message>> {
             Message::CloseQuestion,
         ),
         Question::Picker(picker) => pick(picker, cx),
-        Question::Consent(_, names, again) => {
-            let mut listed = col![];
-            for name in names.iter().take(LISTED) {
-                listed = listed.push(text(t.quoted(name)).role(TextRole::Label));
-            }
-            let more = names.len().saturating_sub(LISTED);
-            if more > 0 {
-                listed = listed.push(text(t.and_more(more as i64)).secondary());
-            }
-            let sentence = if *again {
-                t.consent_again()
-            } else {
-                t.consent_text()
-            };
-            dialog(t.consent_title(names.len() as i64))
-                .icon("warning", Tone::Danger)
-                .content(listed.gap(4))
-                .text(t.consent_effect())
-                .text(sentence)
-                .cancel(t.cancel(), Message::CloseQuestion)
-                .confirm_danger(t.consent_run(), Message::Consented)
-                .into()
-        }
     })
 }
 

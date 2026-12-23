@@ -63,6 +63,8 @@ pub struct Audit {
     last: Cell<u64>,
     changed: Notify,
     writing: Mutex<()>,
+    /// Name of new objects of the log.
+    name: Cell<&'static str>,
 }
 
 fn origin_text(origin: Origin) -> &'static str {
@@ -176,7 +178,13 @@ impl Audit {
             last: Cell::new(0),
             changed: Notify::new(),
             writing: Mutex::new(()),
+            name: Cell::new("Audit"),
         }
+    }
+
+    /// In the language of the user.
+    pub fn name(&self, name: &'static str) {
+        self.name.set(name);
     }
 
     /// Adds an entry and gives it its token.
@@ -338,7 +346,7 @@ impl Audit {
             let Some((first, object, text)) = next else {
                 break;
             };
-            let result = save(store, object, &text).await;
+            let result = save(store, object, &text, self.name.get()).await;
             // Segments only move; the first entry names one.
             let mut segments = self.segments.borrow_mut();
             let segment = segments
@@ -412,11 +420,12 @@ async fn save(
     store: &object_store::Client,
     object: Option<(ObjectId, VersionId)>,
     text: &str,
+    name: &str,
 ) -> Result<(ObjectId, VersionId), CallError<StoreError>> {
     let create = async || {
         let origin = Origin::System;
         let made = store
-            .create(KIND, "Audit", text.as_bytes(), &[], origin, "actions")
+            .create(KIND, name, text.as_bytes(), &[], origin, "actions")
             .await?;
         Ok((made.id, made.head))
     };

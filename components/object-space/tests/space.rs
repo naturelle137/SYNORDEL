@@ -477,16 +477,18 @@ fn recovery_and_erasing_with_consent() {
             app.expect("Einkaufsliste Balkon").await;
             // Erasing needs the word of the user, given to the desktop.
             app.press("Alles endgültig löschen …").await;
-            app.expect("Endgültig löschen?").await;
-            app.save("object-space", "consent");
-            app.press("Jetzt löschen").await;
-            app.expect("Deine Zustimmung fehlt noch.").await;
-            assert!(info(&inner, example.shopping).await.recovery);
+            app.settle().await;
             let open = consent.requests().await.unwrap();
             assert_eq!(open.len(), 1);
-            assert!(open[0].preview.contains("Einkaufsliste Balkon"));
+            assert!(open[0].waits && open[0].preview.contains("Einkaufsliste Balkon"));
+            consent.answer(open[0].id, false).await.unwrap();
+            app.settle().await;
+            assert!(info(&inner, example.shopping).await.recovery);
+            // Agreed, it happens at once.
+            app.press("Alles endgültig löschen …").await;
+            app.settle().await;
+            let open = consent.requests().await.unwrap();
             consent.answer(open[0].id, true).await.unwrap();
-            app.press("Jetzt löschen").await;
             app.expect("Die Wiederherstellung ist leer").await;
             assert!(inner.store.client().info(example.shopping).await.is_err());
         })

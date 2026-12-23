@@ -202,10 +202,3 @@ relation = "Kind of relation (optional)"
 gather = "Add"
 create = "Create and add"
 relate = "Relate"
-
-[consent]
-title = { one = "Erase for good?", other = "Erase {count} objects for good?" }
-effect = "All versions are lost. This cannot be undone."
-text = "Synordel asks you about this in a dialog of its own. Agree there, then choose “Erase now”."
-again = "Your consent is still missing. Synordel has just asked you again: agree there, then choose “Erase now”."
-run = "Erase now"

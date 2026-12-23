@@ -16,6 +16,7 @@ use synordel_rt::info;
 use crate::library::CONTAINS;
 
 const AUTHOR: &str = "object-space";
+pub const ERASE: &str = "object.erase";
 
 pub fn property(name: &str, value: Value) -> Property {
     Property {
@@ -76,8 +77,8 @@ pub enum Done {
         /// The user sees what has happened without a report.
         quiet: bool,
     },
-    /// The user has to agree in the dialog of the desktop first.
-    NeedsConsent(Call),
+    /// The user did not agree.
+    Refused,
     /// A sentence for the user.
     Failed(String),
 }
@@ -88,7 +89,9 @@ pub async fn call(link: &Link<Actions>, call: Call, locale: Locale) -> Done {
         return Done::Failed(gone());
     };
     let _ = actions.set_locale(locale.language.code());
-    match actions.invoke(&call.action, &call.arguments).await {
+    // The desktop asks for what cannot be undone, and it happens at once then.
+    let invoked = actions.invoke_when_agreed(&call.action, &call.arguments);
+    match invoked.await {
         Ok(Outcome {
             value,
             summary,
@@ -110,7 +113,8 @@ pub async fn call(link: &Link<Actions>, call: Call, locale: Locale) -> Done {
                 quiet: call.action == "object.open",
             }
         }
-        Err(CallError::Service(ActionError::NeedsConsent)) => Done::NeedsConsent(call),
+        // The user has just said no, and knows it.
+        Err(CallError::Service(ActionError::Denied)) if call.action == ERASE => Done::Refused,
         Err(error @ CallError::Service(_)) => {
             let reason = actions.reason().await.unwrap_or_default();
             Done::Failed(match reason.is_empty() {

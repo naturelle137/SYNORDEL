@@ -16,6 +16,7 @@ use synordel_interpreter::calc;
 use synordel_rt::{Service, time};
 
 use crate::call::{Call, Done};
+use crate::catalogue::{LARGER, SCALES, SMALLER};
 use crate::undo::Undo;
 
 pub struct System {
@@ -65,24 +66,29 @@ impl System {
     async fn set(&self, call: &Call, key: &str, parameter: &str) -> Result<Done, Failure> {
         let texts = call.texts();
         let failed = || Failure::failed(texts.setting_failed());
-        let value = call.arguments.get(parameter).ok_or_else(failed)?;
+        let mut value = call.arguments.get(parameter).ok_or_else(failed)?.clone();
         let settings = self.settings(call).await?;
         // Answered in the order they are sent.
         let _ = settings.set_locale(call.locale.language.code());
         let all = settings.all().await.map_err(|_| failed())?;
         let setting = all.into_iter().find(|setting| setting.key == key);
         let setting = setting.ok_or_else(failed)?;
-        let choice = setting.choices.iter().find(|choice| choice.value == *value);
+        if let ("system.scale", Value::Int(step @ (LARGER | SMALLER)), Value::Int(now)) =
+            (call.action.as_str(), &value, &setting.value)
+        {
+            value = Value::Int(next_scale(*now, *step));
+        }
+        let choice = setting.choices.iter().find(|choice| choice.value == value);
         let label = choice.map_or_else(String::new, |choice| choice.label.clone());
-        if setting.value == *value {
+        if setting.value == value {
             return Ok(Done::new(texts.setting_same(&setting.label, &label)));
         }
-        settings.set(key, value).await.map_err(|_| failed())?;
+        settings.set(key, &value).await.map_err(|_| failed())?;
         Ok(Done {
             undo: Some(Undo::Setting {
                 key: key.into(),
                 old: setting.value,
-                new: value.clone(),
+                new: value,
             }),
             ..Done::new(texts.setting_done(&setting.label, &label))
         })
@@ -179,15 +185,27 @@ impl System {
         let _ = components.set_locale(call.locale.language.code());
         let system = components.system().await.map_err(|_| unavailable())?;
         let all = components.list().await.map_err(|_| unavailable())?;
+        let about = call.arguments.text("about").unwrap_or("");
+        let uptime = call.locale.duration(system.uptime_ns);
+        let free = call.locale.memory(system.memory_free);
+        let mut headline = match about {
+            "memory" => free.clone(),
+            "uptime" => uptime.clone(),
+            _ => String::new(),
+        };
         let mut parts = Vec::from([texts.status_running(
-            call.locale.duration(system.uptime_ns),
-            call.locale.memory(system.memory_free),
+            uptime,
+            free,
             call.locale.memory(system.memory_total),
         )]);
         // The question is answered even if the store is not there.
         let stats = async { self.storage.client().await.ok()?.stats().await.ok() };
         if let Ok(Some(stats)) = time::timeout(Duration::from_secs(1), stats).await {
-            parts.push(texts.status_storage(stats.capacity.saturating_sub(stats.used)));
+            let free = stats.capacity.saturating_sub(stats.used);
+            if about == "storage" {
+                headline = call.locale.size(free);
+            }
+            parts.push(texts.status_storage(free));
         }
         let failed: Vec<String> = all
             .iter()
@@ -198,9 +216,15 @@ impl System {
             0 => texts.status_healthy().into(),
             count => texts.status_failed(count as i64, join(&failed, call.locale)),
         });
+        if headline.is_empty() {
+            headline = capital(parts.last().map_or("", String::as_str));
+        }
         let mut summary = parts.join(", ");
         summary.push('.');
-        Ok(Done::new(summary))
+        Ok(Done {
+            value: Value::Text(headline),
+            ..Done::new(summary)
+        })
     }
 }
 
@@ -211,10 +235,28 @@ fn clock(call: &Call) -> Done {
         locale.date(call.now),
         locale.time(call.now),
     );
+    let value = match call.arguments.text("about") {
+        Some("date") => alloc::format!("{}, {}", locale.weekday(call.now), locale.date(call.now)),
+        _ => locale.time(call.now),
+    };
     Done {
-        value: Value::Time(call.now),
+        value: Value::Text(value),
         ..Done::new(summary)
     }
+}
+
+/// The next larger or smaller scale; the last one stays.
+fn next_scale(now: i64, step: i64) -> i64 {
+    let larger = SCALES.iter().find(|scale| **scale > now);
+    let smaller = SCALES.iter().rev().find(|scale| **scale < now);
+    let next = if step == LARGER { larger } else { smaller };
+    next.copied().unwrap_or(now)
+}
+
+fn capital(text: &str) -> String {
+    let mut chars = text.chars();
+    let first = chars.next().into_iter().flat_map(char::to_uppercase);
+    first.chain(chars).collect()
 }
 
 fn calculate(call: &Call) -> Result<Done, Failure> {

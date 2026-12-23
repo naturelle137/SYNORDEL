@@ -27,6 +27,11 @@ const TAGS: &str = "tags";
 const RELATED: &str = "related";
 /// Content that is copied inside of a message.
 const SMALL: u64 = 16 << 10;
+/// Longest text that lines can be added to: a transaction takes it as part of a
+/// message.
+const EDITABLE: usize = 48 << 10;
+/// Attempts to add a line while somebody else writes.
+const ATTEMPTS: usize = 3;
 /// Objects a search returns.
 const MOST_FOUND: usize = 500;
 /// Collections in collections that are followed.
@@ -133,6 +138,7 @@ impl Objects {
     pub async fn invoke(&self, call: &Call) -> Result<Done, Failure> {
         match call.action.as_str() {
             "object.create_note" => self.create_note(call).await,
+            "object.append" => self.append(call).await,
             "object.open" => self.open_object(call).await,
             "object.rename" => self.rename(call).await,
             "object.set_property" => self.set_property(call).await,
@@ -272,6 +278,50 @@ impl Objects {
     }
 
     // ---- one object ---------------------------------------------------------
+
+    /// Adds a line at the end of a text.
+    async fn append(&self, call: &Call) -> Result<Done, Failure> {
+        let id = call.object("object")?;
+        let texts = call.texts();
+        let line = call.arguments.text("text").unwrap_or("").trim();
+        if line.is_empty() {
+            return Err(Failure::arguments(texts.append_empty()));
+        }
+        let store = self.store(call).await?;
+        let object = self.open(call, id).await?;
+        let summary = texts.append_done(call.name(id), call.quote(&shortened(line)));
+        let mut attempt = 1;
+        loop {
+            let head = object.info().await.map_err(|e| call.failure(e))?.head;
+            let content = object.content(Some(head)).await;
+            let content = content.map_err(|error| call.failure(error))?;
+            if content.size as usize + line.len() > EDITABLE {
+                return Err(Failure::failed(texts.append_long(call.name(id))));
+            }
+            let mut bytes = alloc::vec![0; content.size as usize];
+            let read = content.data.read(0, &mut bytes);
+            read.map_err(|_| Failure::failed(texts.problem_storage()))?;
+            let text = String::from_utf8(bytes);
+            let mut text = text.map_err(|_| Failure::failed(texts.problem_kind(call.name(id))))?;
+            add_line(&mut text, line);
+            let written = async {
+                let transaction = self.begin(&store, call, &summary).await?;
+                let content = text.as_bytes();
+                transaction.commit_object(id, head, content).await?;
+                transaction.commit().await
+            };
+            match written.await {
+                Ok(done) => {
+                    return Ok(Done {
+                        undo: (done.undo != 0).then_some(Undo::Store(done.undo)),
+                        ..Done::new(summary)
+                    });
+                }
+                Err(CallError::Service(StoreError::Conflict)) if attempt < ATTEMPTS => attempt += 1,
+                Err(error) => return Err(call.failure(error)),
+            }
+        }
+    }
 
     async fn open_object(&self, call: &Call) -> Result<Done, Failure> {
         let id = call.object("object")?;
@@ -787,6 +837,38 @@ async fn place(
     Ok(())
 }
 
+/// Puts `line` below the last one. In a list it becomes an entry like the
+/// others.
+fn add_line(text: &mut String, line: &str) {
+    text.truncate(text.trim_end().len());
+    let last = text.lines().next_back().unwrap_or("");
+    let entry = last.trim_start();
+    let indent = &last[..last.len() - entry.len()];
+    let marks = ["- [ ] ", "- [x] ", "- ", "* "];
+    let found = marks.iter().find(|mark| entry.starts_with(**mark));
+    let mark = match found {
+        // New tasks are open.
+        Some(&"- [x] ") => "- [ ] ",
+        Some(mark) => mark,
+        None => "",
+    };
+    let own = marks.iter().any(|mark| line.starts_with(mark));
+    let start = match (text.is_empty(), mark) {
+        (true, _) => String::new(),
+        (false, "") => "\n".into(),
+        (false, _) if own => "\n".into(),
+        (false, mark) => alloc::format!("\n{indent}{mark}"),
+    };
+    text.push_str(&start);
+    text.push_str(line);
+    text.push('\n');
+}
+
+/// The beginning of a text for a sentence about it.
+fn shortened(text: &str) -> String {
+    title(text).unwrap_or_default()
+}
+
 /// The first line of a text as a name.
 fn title(text: &str) -> Option<String> {
     let line = text.lines().map(str::trim).find(|line| !line.is_empty())?;
@@ -818,6 +900,26 @@ fn version_argument(call: &Call) -> Option<VersionId> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lines_continue_what_is_there() {
+        let add = |text: &str, line: &str| {
+            let mut text = String::from(text);
+            add_line(&mut text, line);
+            text
+        };
+        assert_eq!(add("", "Milch"), "Milch\n");
+        assert_eq!(add("Brot\n\n", "Milch"), "Brot\nMilch\n");
+        assert_eq!(
+            add("# Einkauf\n- Brot", "Milch"),
+            "# Einkauf\n- Brot\n- Milch\n"
+        );
+        assert_eq!(
+            add("  - [x] Brot\n", "Milch"),
+            "  - [x] Brot\n  - [ ] Milch\n"
+        );
+        assert_eq!(add("- Brot\n", "- Milch"), "- Brot\n- Milch\n");
+    }
 
     #[test]
     fn titles() {

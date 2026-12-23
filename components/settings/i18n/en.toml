@@ -9,7 +9,7 @@ label = "Language"
 description = "Language of all texts of the system, and how numbers and dates are written."
 [name]
 label = "Your name"
-description = "How the system addresses you. Can stay empty."
+description = "How Synordel addresses you when you want to do something. Can stay empty."
 [theme]
 label = "Theme"
 description = "Colours of the interface."
@@ -46,7 +46,7 @@ context = "Object field of the context"
 object_space = "Object Space"
 [intelligence]
 label = "Use language models"
-description = "This version has no language model. Goals are always interpreted by fixed rules on this device, even when this is on. The switch is for later versions: off means that a model is never asked."
+description = "For later versions; this one has no language model. Off means that a model is never asked."
 [zone]
 label = "Time zone"
 description = "For the clock, dates and words such as “today”."

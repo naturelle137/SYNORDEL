@@ -47,6 +47,12 @@ fn word(value: &str, label: &str, words: &[&str]) -> ParameterChoice {
     choice(Value::Text(value.into()), label, words)
 }
 
+/// Values of `appearance.scale` in per cent.
+pub const SCALES: [i64; 9] = [100, 125, 150, 175, 200, 225, 250, 275, 300];
+/// One step from the current one.
+pub const LARGER: i64 = 1;
+pub const SMALLER: i64 = -1;
+
 /// Prefixes of ids that no other component may use.
 pub const RESERVED: &[&str] = &["object.", "collection.", "store.", "system.", "component."];
 
@@ -65,8 +71,22 @@ pub fn describe(locale: Locale, components: &[Info]) -> Vec<ActionDescriptor> {
         .filter(|info| !info.application && info.id != "init")
         .map(|info| word(&info.id, &info.label, &names(info)))
         .collect();
-    let percent = [100, 125, 150, 175, 200, 225, 250, 275, 300]
-        .map(|value| choice(Value::Int(value), &t.scale_percent(value), &[]));
+    let mut scales: Vec<ParameterChoice> = SCALES
+        .iter()
+        .map(|value| choice(Value::Int(*value), &t.scale_percent(*value), &[]))
+        .collect();
+    scales.extend([
+        choice(
+            Value::Int(LARGER),
+            t.scale_larger(),
+            &["größer", "larger", "bigger"],
+        ),
+        choice(
+            Value::Int(SMALLER),
+            t.scale_smaller(),
+            &["kleiner", "smaller"],
+        ),
+    ]);
     out.extend([
         Describe::new("system.theme", t.theme_label(), Effect::Reversible)
             .description(t.theme_description())
@@ -98,7 +118,8 @@ pub fn describe(locale: Locale, components: &[Info]) -> Vec<ActionDescriptor> {
             .phrases(&[
                 "de: (schalte|schalt|wechsle|wechsel|stelle|stell|ändere) [das] [Design|Theme|Farbschema] (auf|zu|zum|in|ins|in den|in das|auf das|auf den) {theme} [um|ein]",
                 "de: (aktiviere|verwende|nimm|wähle|benutze|nutze|setze) [das|den] {theme}",
-                "de: (mach|mache) (es|alles|den Bildschirm|die Oberfläche|das Design|das System) {theme}",
+                "de: (mach|mache) [es|alles|den Bildschirm|die Oberfläche|das Design|das System] [wieder] {theme}",
+                "de: wieder {theme}",
                 "de: (schalte|schalt|mach|mache) [das|den] {theme} (ein|an)",
                 "de: {theme} (aktivieren|einschalten|verwenden|benutzen|anschalten)",
                 "de: [das] Design [auf|in] {theme} (ändern|umschalten|umstellen|stellen)",
@@ -109,7 +130,7 @@ pub fn describe(locale: Locale, components: &[Info]) -> Vec<ActionDescriptor> {
                 "en: (use|enable|activate|choose) [the] {theme}",
                 "en: (turn|switch) on [the] {theme}",
                 "en: (turn|switch) [the] {theme} on",
-                "en: make (it|everything|the screen|the interface) {theme}",
+                "en: make (it|everything|the screen|the interface) {theme} [again]",
                 "en: theme : {theme}",
                 "en: (turn off|switch off|disable|leave) [the] dark (mode|theme) {theme=light}",
                 "en: (turn off|switch off|disable|leave) [the] light (mode|theme) {theme=dark}",
@@ -139,6 +160,7 @@ pub fn describe(locale: Locale, components: &[Info]) -> Vec<ActionDescriptor> {
                 "en: (speak|talk|use|answer) [in] {language}",
                 "en: language : {language}",
                 "en: language {language}",
+                "{language}",
             ])
             .build(),
         Describe::new("system.keymap", t.keymap_label(), Effect::Reversible)
@@ -177,13 +199,25 @@ pub fn describe(locale: Locale, components: &[Info]) -> Vec<ActionDescriptor> {
                 "scale",
                 t.parameter_scale(),
                 ValueType::Int,
-                percent.into(),
+                scales,
             ))
             .phrases(&[
                 "de: (stelle|stell|setze|ändere) [die] (Skalierung|Größe|Anzeigegröße|Schriftgröße) auf {scale} [%|Prozent] [ein|um]",
-                "de: Skalierung [auf] {scale} [%|Prozent] [stellen|setzen|ändern]",
+                "de: [die] (Skalierung|Größe|Anzeigegröße|Schriftgröße|Zoom) [auf] {scale} [%|Prozent] [stellen|setzen|ändern]",
+                "de: (mach|mache|stelle|stell) [es|alles|die Schrift|den Text|die Anzeige|die Symbole] [etwas|ein bisschen|ein wenig|wieder] größer {scale=1}",
+                "de: (mach|mache|stelle|stell) [es|alles|die Schrift|den Text|die Anzeige|die Symbole] [etwas|ein bisschen|ein wenig|wieder] kleiner {scale=-1}",
+                "de: [alles|die Schrift|Schrift|Text|der Text] [etwas|ein bisschen|ein wenig|wieder] größer [machen|stellen] {scale=1}",
+                "de: [alles|die Schrift|Schrift|Text|der Text] [etwas|ein bisschen|ein wenig|wieder] kleiner [machen|stellen] {scale=-1}",
+                "de: (alles|die Schrift|der Text|das) ist [mir|viel] zu klein {scale=1}",
+                "de: (alles|die Schrift|der Text|das) ist [mir|viel] zu groß {scale=-1}",
                 "en: (set|change) [the] [display] (scale|scaling|size|zoom) to {scale} [%|percent]",
-                "en: scale [to] {scale} [%|percent]",
+                "en: (scale|size|zoom) [to] {scale} [%|percent]",
+                "en: (make|set) [it|everything|the text|the font|the screen] [a bit|a little] (bigger|larger) {scale=1}",
+                "en: (make|set) [it|everything|the text|the font|the screen] [a bit|a little] smaller {scale=-1}",
+                "en: [everything|text|font] (bigger|larger) {scale=1}",
+                "en: [everything|text|font] smaller {scale=-1}",
+                "en: zoom in {scale=1}",
+                "en: zoom out {scale=-1}",
             ])
             .build(),
         Describe::new("component.open", t.component_open_label(), Effect::Observe)
@@ -251,19 +285,33 @@ pub fn describe(locale: Locale, components: &[Info]) -> Vec<ActionDescriptor> {
             .description(t.status_description())
             .sentence(t.status_sentence())
             .icon("monitor")
-            .returns(ValueType::List)
+            .returns(ValueType::Text)
+            .parameter(optional(chosen(
+                "about",
+                t.parameter_about(),
+                ValueType::Text,
+                Vec::from([
+                    word("memory", t.status_memory(), &[]),
+                    word("storage", t.status_objects(), &[]),
+                    word("uptime", t.status_uptime(), &[]),
+                ]),
+            )))
             .phrases(&[
                 "de: wie geht es (dir|dem System|dem Rechner|dem Computer)",
                 "de: (zeige|zeig) [den] (Status|Systemstatus|Systemzustand|Zustand des Systems)",
                 "de: (Status|Systemstatus|Systemzustand) [anzeigen|zeigen]",
-                "de: (wie viel|wieviel) (Speicher|Speicherplatz|Platz|Arbeitsspeicher) (ist|habe ich|gibt es) [noch] [frei|übrig]",
-                "de: (wie viel|wieviel) freien (Speicher|Speicherplatz|Platz|Arbeitsspeicher) (habe ich|gibt es) [noch]",
+                "de: (wie viel|wieviel) Arbeitsspeicher (ist|habe ich|gibt es) [noch] [frei|übrig] {about=memory}",
+                "de: (wie viel|wieviel) freien Arbeitsspeicher (habe ich|gibt es) [noch] {about=memory}",
+                "de: (wie viel|wieviel) (Speicher|Speicherplatz|Platz) (ist|habe ich|gibt es) [noch] [frei|übrig] {about=storage}",
+                "de: (wie viel|wieviel) freien (Speicher|Speicherplatz|Platz) (habe ich|gibt es) [noch] {about=storage}",
                 "de: läuft (alles|das System) [gut|richtig]",
-                "de: wie lange läuft (das System|der Rechner|der Computer) [schon]",
+                "de: (wie lange|seit wann) läuft (das System|der Rechner|der Computer) [schon] {about=uptime}",
                 "en: [show] [the] (status|system status|system state)",
                 "en: how is the (system|computer) [doing]",
                 "en: how are you",
-                "en: how much [free] (memory|space|storage|disk space|room) (is|do i have|is there) [left|free|available]",
+                "en: how much [free] memory (is|do i have|is there) [left|free|available] {about=memory}",
+                "en: how much [free] (space|storage|disk space|room) (is|do i have|is there) [left|free|available] {about=storage}",
+                "en: how long has (it|the system|the computer) been (running|on) {about=uptime}",
                 "en: is everything (ok|okay|fine|running)",
             ])
             .build(),
@@ -271,18 +319,28 @@ pub fn describe(locale: Locale, components: &[Info]) -> Vec<ActionDescriptor> {
             .description(t.time_description())
             .sentence(t.time_sentence())
             .icon("clock")
-            .returns(ValueType::Time)
+            .returns(ValueType::Text)
+            .parameter(optional(chosen(
+                "about",
+                t.parameter_about(),
+                ValueType::Text,
+                Vec::from([word("date", t.time_date(), &[]), word("time", t.time_time(), &[])]),
+            )))
             .phrases(&[
                 "de: wie spät (ist|haben) (es|wir)",
                 "de: (wie viel|wieviel) Uhr (ist|haben) (es|wir)",
-                "de: (welcher|welchen|welches|was für ein|was für einen) (Tag|Datum|Wochentag) (ist|haben) [wir] heute",
-                "de: (welchen|welches|was für einen) (Tag|Datum) haben wir",
-                "de: der wievielte ist heute",
-                "de: (Uhrzeit|Datum)",
+                "de: (welcher|welchen|welches|was für ein|was für einen) (Tag|Datum|Wochentag) (ist|haben) [wir] heute {about=date}",
+                "de: (welchen|welches|was für einen) (Tag|Datum) haben wir {about=date}",
+                "de: der (wievielte|wievielten) ist heute {about=date}",
+                "de: den wievielten haben wir [heute] {about=date}",
+                "de: Uhrzeit",
+                "de: Datum {about=date}",
                 "en: what time is it",
-                "en: (what is|what's) (the|today's) (time|date) [today]",
-                "en: what (day|date) is (it|today) [today]",
-                "en: (time|date)",
+                "en: (what is|what's) the time",
+                "en: (what is|what's) (the|today's) date [today] {about=date}",
+                "en: what (day|date) is (it|today) [today] {about=date}",
+                "en: time",
+                "en: date {about=date}",
             ])
             .build(),
         // The rules recognise calculations by themselves.
@@ -654,6 +712,24 @@ fn objects(t: &Texts) -> Vec<ActionDescriptor> {
                 "en: (bring|get) {object^} back",
             ])
             .build(),
+        Describe::new("object.append", t.append_label(), Effect::Reversible)
+            .description(t.append_description())
+            .sentence(t.append_sentence())
+            .icon("edit")
+            .on(&["text/*"])
+            .parameter(object("object", t.parameter_object(), &["text/*"]))
+            .parameter(text("text", t.parameter_text()))
+            .phrases(&[
+                "de: (schreib|schreibe|notiere|notier|setze|setz|trage|trag|pack|packe) {text} (auf|in|unter) {object!} [ein|dazu|drauf]",
+                "de: (füge|füg|ergänze|ergänz|schreib|schreibe) {text} (zu|zur|zum|in|auf|bei) {object!} (hinzu|an|ein|dazu)",
+                "de: (füge|füg) (zu|zur|zum|bei) {object!} den Text {text} (hinzu|an|ein)",
+                "de: (schreib|schreibe|ergänze|ergänz) (in|auf|unter|bei) {object!} : {text*}",
+                "de: (ergänze|ergänz) {object!} um {text}",
+                "de: {text} (auf|in) {object!} (schreiben|setzen)",
+                "en: (add|append|write|put) {text} (to|on|in|into) {object!}",
+                "en: (add|append|write) (to|on|in) {object!} : {text*}",
+            ])
+            .build(),
         Describe::new("object.duplicate", t.duplicate_label(), Effect::Reversible)
             .description(t.duplicate_description())
             .sentence(t.duplicate_sentence())
@@ -763,6 +839,8 @@ fn objects(t: &Texts) -> Vec<ActionDescriptor> {
                 "de: (zeige|zeig|liste) {?} [auf|an]",
                 "de: (welche|was für) {?} (gibt es|habe ich|sind da)",
                 "de: was habe ich {?!}",
+                "de: was habe ich {?!} (gemacht|getan|bearbeitet|geschrieben|angelegt|erstellt)",
+                "de: woran habe ich {?!} gearbeitet",
                 "de: welche {kind} (gibt es|habe ich|liegen|sind) in {collection!}",
                 "de: welche {kind} habe ich {?!}",
                 "en: (which|what) {kind} (are|do i have) in {collection!}",

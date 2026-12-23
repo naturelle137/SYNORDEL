@@ -25,14 +25,16 @@ collection, results contain only members, and new objects are put into it.
 
 Irreversible actions need the user each time. The shell shows the preview, gets
 a token from `Consent.grant` and passes it to `invoke_with_consent`; the token
-works once, for this call, for two minutes. If anybody else is refused with
-`NeedsConsent`, the console as well as a delegate, the shell gets `requested`
-and answers it; the caller then repeats the call.
+works once, for this call, for two minutes. Everybody else calls
+`invoke_when_agreed`: the shell gets `requested`, the call waits for the answer
+(ten minutes at most) and is carried out at once. Plain `invoke` is refused with
+`NeedsConsent` instead, and repeated after the answer.
 
 ## Undo and log
 
 Each reversible action is one transaction of the store; its token is part of
-the log, so undo works after a restart too, but not over later changes. Only
+the log, so undo works after a restart too. Several changes of one object are
+taken back one after the other, newest first; not over later changes. Only
 undo of other components' actions ends with them. `system.undo` takes back the
 newest action, or all steps of a plan.
 

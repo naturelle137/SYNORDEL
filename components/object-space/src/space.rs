@@ -15,7 +15,8 @@ use synordel_appkit::contracts::storage::{
 };
 use synordel_appkit::ui::*;
 use synordel_appkit::{
-    ActionList, ActionPrompt, Connections, Explain, Kit, Link, PromptInput, follow_actions, values,
+    ActionList, ActionPrompt, Connections, Explain, Kit, Link, PromptInput, WindowHandle,
+    follow_actions, values,
 };
 use synordel_i18n::{Language, Locale};
 use synordel_idl::CallError;
@@ -124,9 +125,6 @@ pub enum Message {
     Undone(Undo, Result<String, String>),
     Discard,
     AskErase(Vec<ObjectId>),
-    Consented,
-    /// The call still needs the word of the user.
-    Refused(Call),
 
     Prompt(PromptInput),
     PromptObjects(usize, Rc<Vec<ObjectInfo>>),
@@ -193,8 +191,6 @@ pub struct Picker {
 pub enum Question {
     Prompt(ActionPrompt),
     Picker(Picker),
-    /// Erasing: waits for the word given in the dialog of the desktop.
-    Consent(Call, Vec<String>, bool),
 }
 
 /// Property or name being edited.
@@ -207,6 +203,7 @@ pub struct Editing {
 
 pub struct ObjectSpace {
     pub(crate) connections: Connections,
+    window: WindowHandle,
     store: Link<ObjectStore>,
     actions: Link<Actions>,
     decoder: Link<ImageDecoder>,
@@ -259,6 +256,7 @@ impl ObjectSpace {
     pub fn new(kit: &Kit) -> ObjectSpace {
         ObjectSpace {
             connections: kit.connections().clone(),
+            window: kit.window().clone(),
             store: kit.link("storage"),
             actions: kit.link("actions"),
             decoder: kit.link("decoder"),
@@ -361,13 +359,12 @@ impl ObjectSpace {
         self.selection = selection;
     }
 
-    /// Fills the rows again and keeps the selection on its objects.
+    /// Fills the rows again and keeps the selection on its objects. If they are
+    /// gone it goes on to the next one, so that Delete works again and again.
     fn arrange_rows(&mut self) {
         let selected = self.selected_ids();
-        let caret = self
-            .selection
-            .caret()
-            .and_then(|at| self.shown().get(at).map(|i| i.id));
+        let row = self.selection.caret();
+        let caret = row.and_then(|at| self.shown().get(at).map(|i| i.id));
         if let Some(library) = &self.library {
             self.rows = Rc::new(self.place.objects(library, self.sort));
             if self.look() == Look::Days {
@@ -382,12 +379,24 @@ impl ObjectSpace {
         {
             self.selection.set_caret(at);
         }
+        let in_rows = matches!(self.look(), Look::List | Look::Days);
+        if let Some(row) = row.filter(|_| in_rows && self.selection.is_empty())
+            && let Some(last) = self.shown().len().checked_sub(1)
+        {
+            self.selection = Selection::single(row.min(last));
+        }
     }
 
     // ---- moving around ------------------------------------------------------
 
     fn enter(&mut self, place: Place) -> Task<Message> {
         self.place = place;
+        // The desktop finds this window again by the collection it shows.
+        let shown = match place {
+            Place::In(id) => Some(id),
+            _ => None,
+        };
+        self.window.set_object(shown, "object-space");
         self.query.clear();
         self.found = None;
         self.here = false;
@@ -708,11 +717,7 @@ impl ObjectSpace {
         let t = Texts::new(cx.locale);
         match done {
             Done::Failed(problem) => Task::toast(Toast::problem(problem.as_str())),
-            Done::NeedsConsent(call) => {
-                let names = self.names_in(call);
-                self.question = Some(Question::Consent(call.clone(), names, false));
-                Task::none()
-            }
+            Done::Refused => Task::none(),
             Done::Outcome {
                 summary,
                 undo,
@@ -749,23 +754,6 @@ impl ObjectSpace {
                 }
                 task.and(Task::toast(toast))
             }
-        }
-    }
-
-    fn names_in(&self, call: &Call) -> Vec<String> {
-        let library = self.library.as_deref();
-        let name = |id: &ObjectId| library?.get(id).map(|info| info.name.clone());
-        let argument = call.arguments.iter().find(|p| p.name == "object");
-        match argument.map(|p| &p.value) {
-            Some(Value::Object(id)) => name(id).into_iter().collect(),
-            Some(Value::List(ids)) => ids
-                .iter()
-                .filter_map(|id| match id {
-                    Value::Object(id) => name(id),
-                    _ => None,
-                })
-                .collect(),
-            _ => Vec::new(),
         }
     }
 
@@ -1321,25 +1309,9 @@ impl ObjectSpace {
                 }
             }
             Message::AskErase(ids) => {
-                let call = Call::new("object.erase", [objects(&ids)]);
+                let call = Call::new(act::ERASE, [objects(&ids)]);
                 return self.run(call, After::Nothing);
             }
-            Message::Consented => {
-                if let Some(Question::Consent(call, ..)) = self.question.take() {
-                    let (link, locale) = (self.actions.clone(), cx.locale);
-                    let work = async move { act::call(&link, call, locale).await };
-                    return Task::perform(work, |done| match done {
-                        // The desktop asks again now.
-                        Done::NeedsConsent(call) => Message::Refused(call),
-                        done => Message::Done(Rc::new(done), After::Nothing),
-                    });
-                }
-            }
-            Message::Refused(call) => {
-                let names = self.names_in(&call);
-                self.question = Some(Question::Consent(call, names, true));
-            }
-
             Message::Prompt(input) => {
                 if let Some(Question::Prompt(prompt)) = &mut self.question {
                     prompt.input(input);

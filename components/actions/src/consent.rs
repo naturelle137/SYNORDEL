@@ -5,10 +5,13 @@ use alloc::rc::{Rc, Weak};
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::cell::RefCell;
+use core::time::Duration;
 
 use synordel_action_kit::Arguments;
 use synordel_contracts::actions::consent::Request;
-use synordel_rt::random;
+use synordel_rt::exec::select;
+use synordel_rt::sync::Notify;
+use synordel_rt::{random, time};
 
 use crate::mandate::Node;
 
@@ -17,6 +20,10 @@ const SECOND: u64 = 1_000_000_000;
 const VALID: u64 = 120 * SECOND;
 /// How long a request waits for an answer.
 const PATIENCE: u64 = 600 * SECOND;
+/// How often somebody who waits looks whether the request is still open.
+const LOOK: Duration = Duration::from_secs(5);
+/// The same question is not asked again before.
+const AGAIN: u64 = SECOND;
 const MAX_TOKENS: usize = 256;
 const MAX_REQUESTS: usize = 64;
 /// Of one delegate, so that it cannot crowd out others.
@@ -34,14 +41,27 @@ struct Pending {
     arguments: Arguments,
     node: Weak<Node>,
     expires: u64,
+    /// When the user was asked last.
+    asked: u64,
     /// The user agreed; the delegate can repeat the call.
     allowed: bool,
+}
+
+/// What the user has said to a request.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Verdict {
+    /// Nothing yet.
+    Open,
+    Allowed,
+    /// Refused, or no longer open.
+    Refused,
 }
 
 #[derive(Default)]
 pub struct Consents {
     tokens: RefCell<Vec<Token>>,
     pending: RefCell<Vec<Pending>>,
+    answered: Notify,
 }
 
 impl Consents {
@@ -97,27 +117,68 @@ impl Consents {
         found.map(|index| pending.remove(index)).is_some()
     }
 
-    /// Asks the user; `None` if the same question is open already or there are
-    /// too many.
+    /// Waits until the user has answered what `ask` has asked for this call.
+    /// Allowed, it still has to be made.
+    pub async fn wait(&self, node: &Rc<Node>, action: &str, arguments: &Arguments) -> bool {
+        loop {
+            match self.verdict(node, action, arguments, time::Instant::now().0) {
+                Verdict::Open => {}
+                Verdict::Allowed => return true,
+                Verdict::Refused => return false,
+            }
+            // Requests also end by themselves.
+            select(self.answered.notified(), time::sleep(LOOK)).await;
+        }
+    }
+
+    fn verdict(&self, node: &Rc<Node>, action: &str, arguments: &Arguments, now: u64) -> Verdict {
+        self.tidy(now);
+        let pending = self.pending.borrow();
+        let own = pending.iter().find(|pending| {
+            pending.node.as_ptr() == Rc::as_ptr(node)
+                && pending.request.action == action
+                && pending.arguments == *arguments
+        });
+        match own {
+            None => Verdict::Refused,
+            Some(pending) if pending.allowed => Verdict::Allowed,
+            Some(_) => Verdict::Open,
+        }
+    }
+
+    /// The caller does not wait any more.
+    pub fn withdraw(&self, node: &Rc<Node>, action: &str, arguments: &Arguments) {
+        self.pending.borrow_mut().retain(|pending| {
+            pending.node.as_ptr() != Rc::as_ptr(node)
+                || pending.request.action != action
+                || pending.arguments != *arguments
+        });
+    }
+
+    /// Asks the user; `None` if the same question has been asked just now or
+    /// there are too many. `waits`: see `Consent.Request`.
     pub fn ask(
         &self,
         node: &Rc<Node>,
-        action: &str,
-        arguments: &Arguments,
+        (action, arguments): (&str, &Arguments),
         preview: &str,
+        waits: bool,
         now: u64,
         time: i64,
     ) -> Option<Request> {
         self.tidy(now);
         let mut pending = self.pending.borrow_mut();
         let own = pending
-            .iter()
+            .iter_mut()
             .filter(|pending| pending.node.as_ptr() == Rc::as_ptr(node));
         let mut count = 0;
         for open in own {
             count += 1;
             if open.request.action == action && open.arguments == *arguments {
-                return None;
+                // The user has put it off and wants it after all.
+                let again = now > open.asked.saturating_add(AGAIN);
+                open.asked = now;
+                return again.then(|| open.request.clone());
             }
         }
         if count >= MAX_OF_ONE || pending.len() >= MAX_REQUESTS {
@@ -130,12 +191,14 @@ impl Consents {
             arguments: arguments.as_slice().to_vec(),
             preview: preview.into(),
             time,
+            waits,
         };
         pending.push(Pending {
             request: request.clone(),
             arguments: arguments.clone(),
             node: Rc::downgrade(node),
             expires: now.saturating_add(PATIENCE),
+            asked: now,
             allowed: false,
         });
         Some(request)
@@ -164,6 +227,8 @@ impl Consents {
         } else {
             pending.remove(index);
         }
+        drop(pending);
+        self.answered.notify_all();
         true
     }
 }

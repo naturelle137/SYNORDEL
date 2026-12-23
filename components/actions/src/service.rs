@@ -26,6 +26,7 @@ use synordel_contracts::settings::Settings;
 use synordel_contracts::storage::{ObjectInfo, ObjectStore, StoreError};
 use synordel_contracts::{CallError, ClientEnd, Connection, Contract, ServeError, Subscribers};
 use synordel_i18n::Locale;
+use synordel_rt::exec::Either;
 use synordel_rt::time::Instant;
 use synordel_rt::{Incoming, Service, Startup, exec, info, time, warn};
 
@@ -119,6 +120,7 @@ impl Hub {
     /// Language and time zone follow the settings.
     pub async fn follow_settings(&self) {
         let changed = |locale: Locale| {
+            self.audit.name(Texts::new(locale).audit_name());
             if self.locale.replace(locale) != locale {
                 self.registry.set_locale(locale);
                 self.changed();
@@ -233,6 +235,16 @@ struct Checked {
 
 fn now() -> u64 {
     Instant::now().0
+}
+
+/// The user's word on a call that nothing can take back.
+enum Word<'a> {
+    /// The user is asked, and the caller is told to come again.
+    None,
+    /// The user is asked, and the call waits as long as its caller is there.
+    Wait(&'a actions::Context),
+    /// It was given before.
+    Token(u64),
 }
 
 impl Client {
@@ -443,7 +455,7 @@ impl Client {
         &self,
         action: &str,
         arguments: Vec<Property>,
-        token: Option<u64>,
+        word: Word<'_>,
     ) -> Result<Outcome, Failure> {
         let checked = match self.check(action, arguments).await {
             Ok(checked) => checked,
@@ -458,7 +470,7 @@ impl Client {
         };
         let texts = Texts::new(checked.call.locale);
         if checked.descriptor.effect == Effect::Irreversible {
-            self.consent(&checked, token, &texts).await?;
+            self.consent(&checked, word, &texts).await?;
         }
         // Nothing has been awaited since for a mandate that is still good.
         let spent = self.node.spend(now());
@@ -482,7 +494,8 @@ impl Client {
         }
         // What the user looks at is nobody's business; what others look at is
         // the user's.
-        let observed = checked.descriptor.effect == Effect::Observe && self.node.is_root();
+        let observes = checked.descriptor.effect == Effect::Observe;
+        let observed = observes && (self.node.is_root() || self.is_user());
         let undo = if ends || observed || matches!(checked.source, Source::Undo) {
             0
         } else {
@@ -501,12 +514,12 @@ impl Client {
     async fn consent(
         &self,
         checked: &Checked,
-        token: Option<u64>,
+        word: Word<'_>,
         texts: &Texts,
     ) -> Result<(), Failure> {
         let consents = &self.hub.consents;
         let (action, arguments) = (&checked.call.action, &checked.call.arguments);
-        if let Some(token) = token {
+        if let Word::Token(token) = word {
             return match consents.redeem(token, action, arguments, now()) {
                 true => Ok(()),
                 false => Err(Failure::new(
@@ -523,10 +536,28 @@ impl Client {
         // else has no other way to the user's word.
         let shell = self.node.is_root() && policy::may_consent(&self.component);
         if !shell && !policy::plans_for_user(&self.component) {
+            let waits = matches!(word, Word::Wait(_));
+            let call = (action.as_str(), arguments);
             let time = checked.call.now;
-            let request = consents.ask(&self.node, action, arguments, &preview, now(), time);
+            let request = consents.ask(&self.node, call, &preview, waits, now(), time);
             if let Some(request) = request {
                 self.hub.desktop.emit(|desktop| desktop.requested(&request));
+            }
+            if let Word::Wait(caller) = word {
+                let answer = consents.wait(&self.node, action, arguments);
+                match exec::select(answer, caller.closed()).await {
+                    Either::First(true)
+                        if consents.answered(&self.node, action, arguments, now()) =>
+                    {
+                        return Ok(());
+                    }
+                    Either::First(_) => {}
+                    Either::Second(_) => consents.withdraw(&self.node, action, arguments),
+                }
+                return Err(Failure::new(
+                    ActionError::Denied,
+                    texts.denied_refused(&preview),
+                ));
             }
         }
         let reason = texts.denied_consent(&preview);
@@ -656,7 +687,17 @@ impl actions::Server for Shared {
         action: String,
         arguments: Vec<Property>,
     ) -> Result<Outcome, ActionError> {
-        let result = self.0.call(&action, arguments, None).await;
+        let result = self.0.call(&action, arguments, Word::None).await;
+        result.map_err(|failure| self.0.fail(failure))
+    }
+
+    async fn invoke_when_agreed(
+        &self,
+        cx: &actions::Context,
+        action: String,
+        arguments: Vec<Property>,
+    ) -> Result<Outcome, ActionError> {
+        let result = self.0.call(&action, arguments, Word::Wait(cx)).await;
         result.map_err(|failure| self.0.fail(failure))
     }
 
@@ -795,7 +836,7 @@ impl actions::Server for Shared {
         arguments: Vec<Property>,
         consent: u64,
     ) -> Result<Outcome, ActionError> {
-        let result = self.0.call(&action, arguments, Some(consent)).await;
+        let result = self.0.call(&action, arguments, Word::Token(consent)).await;
         result.map_err(|failure| self.0.fail(failure))
     }
 
