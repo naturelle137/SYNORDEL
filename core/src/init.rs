@@ -54,6 +54,14 @@ pub fn has_word(word: &str) -> bool {
         .is_some_and(|b| b.command_line.split_whitespace().any(|w| w == word))
 }
 
+/// Value of `name=value` on the command line.
+pub fn value_of(name: &str) -> Option<&'static str> {
+    BOOT.get()?
+        .command_line
+        .split_whitespace()
+        .find_map(|w| w.strip_prefix(name)?.strip_prefix('='))
+}
+
 /// The machine is there for a test and must not wait for a person.
 pub fn is_test() -> bool {
     BOOT.get().is_some_and(|b| b.command_line.contains("test"))

@@ -91,16 +91,23 @@ fn return_addresses(rsp: u64, mut report: impl FnMut(u64)) {
         // `call rel32`, or `call r/m64` with its possible lengths.
         before[2] == 0xe8 || (1..=5).any(|i| before[i] == 0xff && before[i + 1] >> 3 & 7 == 2)
     };
+    let is_mapped = |address: u64| crate::mm::paging::translate(cpu::read_cr3(), address).is_some();
+    let mut at = rsp & !7;
+    if !is_mapped(at) {
+        // The stack has overflowed: its last page follows.
+        at = at.next_multiple_of(4096);
+    }
     // Kernel stacks are at most 64 KiB and end at such a border or earlier;
     // stop at the first page that is not mapped.
-    let mut at = rsp & !7;
     let limit = at + 64 * 1024;
     let mut found = 0;
+    let mut mapped = at..at;
     while at < limit && found < LIMIT {
-        if (at == rsp & !7 || at.is_multiple_of(4096))
-            && crate::mm::paging::translate(cpu::read_cr3(), at).is_none()
-        {
-            return;
+        if !mapped.contains(&at) {
+            if !is_mapped(at) {
+                return;
+            }
+            mapped = at..(at + 1).next_multiple_of(4096);
         }
         // SAFETY: the page is mapped, `at` is aligned.
         let word = unsafe { (at as *const u64).read_volatile() };

@@ -57,6 +57,7 @@ machine with a warning; on real hardware it refuses to start.
 | Word | Effect |
 |---|---|
 | `core-selftest` | run the in-kernel tests, one serial line each, then exit |
+| `core-crash=stack\|read\|write\|panic` | fail on purpose, to look at the report |
 | contains `test` | when `init` ends or the kernel panics, leave QEMU |
 
 Exit value written to port `0xf4`: `0x10` success (QEMU exit status 33),
@@ -68,7 +69,7 @@ The report goes to the serial port and the screen. `calls:` lists words on the
 stack that point behind call instructions (some may be stale):
 
 ```sh
-llvm-addr2line -fipe target/x86_64-unknown-none/release/synordel-core 0xffffffff80012345
+llvm-addr2line -Cfipe target/x86_64-unknown-none/release/synordel-core 0xffffffff80012345
 ```
 
 ## Rights

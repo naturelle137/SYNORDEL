@@ -178,6 +178,9 @@ fn main(_: usize) {
         usage.free >> 20,
         heap::held() >> 10
     );
+    if let Some(kind) = init::value_of("core-crash") {
+        selftest::crash(kind);
+    }
     if init::has_word("core-selftest") {
         power::exit_test(selftest::run());
     }

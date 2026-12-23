@@ -111,6 +111,25 @@ pub fn run() -> bool {
     failed == 0
 }
 
+/// Fails on purpose, to see what the report looks like: `core-crash=<kind>`.
+pub fn crash(kind: &str) {
+    #[expect(unconditional_recursion)]
+    #[inline(never)]
+    fn descend(depth: u64) -> u64 {
+        let frame = core::hint::black_box([depth; 32]);
+        descend(depth + 1) + frame[5]
+    }
+    match kind {
+        // Runs into the guard area and from there into a double fault.
+        "stack" => _ = descend(0),
+        // SAFETY: nothing is mapped at the start of the kernel half.
+        "read" => _ = unsafe { (0xffff_9000_0000_0000 as *const u64).read_volatile() },
+        // SAFETY: the kernel's code is not writable, which is the point.
+        "write" => unsafe { (run as *const () as *mut u8).write_volatile(0) },
+        _ => panic!("asked for by the command line"),
+    }
+}
+
 fn settles(objects: u32) -> bool {
     (0..200).any(|_| {
         let done = object::count() <= objects;
