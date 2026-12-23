@@ -67,7 +67,11 @@ fn bytes(value: Option<&Value>) -> &[u8] {
 /// tab.
 fn short_name(name: &str) -> String {
     let part = name.rsplit(": ").next().unwrap_or(name).trim();
-    if part.is_empty() { name } else { part }.into()
+    let mut letters = part.chars();
+    match letters.next() {
+        Some(first) => first.to_uppercase().chain(letters).collect(),
+        None => name.into(),
+    }
 }
 
 /// How a relation is read on the plane: from where something comes to what
@@ -702,5 +706,22 @@ impl Shell {
         let store = store.ok_or(CallError::Disconnected)?;
         let undone = store.undo(token, Origin::User, AUTHOR, "").await;
         undone.map(drop)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_for_tabs() {
+        assert_eq!(
+            short_name("Beispiel: Balkon bepflanzen"),
+            "Balkon bepflanzen"
+        );
+        assert_eq!(short_name("Example: planting"), "Planting");
+        assert_eq!(short_name("Erste Schritte"), "Erste Schritte");
+        assert_eq!(short_name("Offen: "), "Offen: ");
+        assert_eq!(short_name(""), "");
     }
 }

@@ -200,7 +200,7 @@ objects_text = "A double click opens it. Lines show what belongs together."
 goal = "Say what you have in mind"
 goal_text = "Press {keys}, type, done. You see beforehand what will happen."
 safe = "Nothing gets lost"
-safe_text = "Saving happens by itself, and every version is kept. Ctrl+Z takes back."
+safe_text = "Saving happens by itself, and every version is kept. Ctrl+Z takes it back."
 try = "Try it now"
 start = "Let’s go"
 
