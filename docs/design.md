@@ -97,7 +97,7 @@ antialiasing, kerning on, tabular figures in tables and the clock.
   pictures of its views; arrows choose, Enter shows. After Ctrl+Tab letting go
   of Ctrl shows the chosen one.
 - **Consent:** somebody else wants something irreversible: a dialog with who and
-  what; the first button and Enter refuse. Agreed, it happens at once; an
+  what; the first button, Enter and Esc refuse, a click beside it puts it off. Agreed, it happens at once; an
   application does not ask a second time.
 - **First start:** one card with three points, gone with Enter or Esc.
 - **Start:** what was open is back in its context and place.

@@ -855,6 +855,15 @@ impl World {
         self.settings.connect::<Settings>().unwrap()
     }
 
+    /// What waits for the user's word.
+    pub async fn requests(&self) -> usize {
+        let (client, server) = Channel::create().unwrap();
+        // Only the shell may ask.
+        self.actions.deliver(Consent::NAME, "shell", server);
+        let consent = synordel_contracts::actions::consent::Client::from(client);
+        consent.requests().await.unwrap().len()
+    }
+
     /// Everybody else than the shell.
     pub fn actions_of(&self, component: &str) -> synordel_contracts::actions::actions::Client {
         let (client, server) = Channel::create().unwrap();

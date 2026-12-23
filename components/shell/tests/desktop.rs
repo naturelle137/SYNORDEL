@@ -130,8 +130,10 @@ fn a_goal_from_the_first_letter_to_undo() {
                 world.object("text/note", "Einkauf").await.is_some()
             })
             .await;
+        // Its tile is on the plane, and the way back in the report, which stays
+        // while the pointer is there.
+        world.move_to(836, 762).await;
         world.shot("goal-done").await;
-        // Its tile is on the plane, and the way back in the report.
         world.click(836, 762).await;
         world
             .until("no note", async || {
@@ -450,6 +452,13 @@ fn news_and_problems() {
         world.shot("consent").await;
         world.key("enter").await;
         world.shot("consent-refused").await;
+        // Esc refuses as well: nothing waits any more.
+        assert!(console.invoke("system.restart", &[]).await.is_err());
+        world.settle().await;
+        world.key("esc").await;
+        world
+            .until("no request", async || world.requests().await == 0)
+            .await;
         assert!(console.invoke("system.restart", &[]).await.is_err());
         world.settle().await;
         world.key("right").await;

@@ -396,7 +396,7 @@ fn view_consent(request: &Request, state: &State, cx: &Cx, t: &Texts) -> Element
         .content(what)
         .content(text(t.consent_text()).tone(Tone::TextSecondary).wrap())
         .content(synordel_appkit::effect_badge(Effect::Irreversible, cx.locale).align(Align::Start))
-        .action(button(t.consent_refuse()).on_press(Message::Answer(id, false)))
+        .cancel(t.consent_refuse(), Message::Answer(id, false))
         .action(
             button(t.consent_allow())
                 .danger()
@@ -404,7 +404,7 @@ fn view_consent(request: &Request, state: &State, cx: &Cx, t: &Texts) -> Element
         )
         .width(460)
         .into();
-    stack![view].shortcut(Shortcut::key(Key::Escape), Message::Close)
+    stack![view].into()
 }
 
 fn view_end(reboot: bool, state: &State, t: &Texts) -> Element<Message> {
