@@ -2,13 +2,15 @@ use "common.sidl";
 
 /// A scan-out device. The compositor is its only client.
 contract synordel.device.Display version 1 {
+    /// `refresh_millihertz` 0: unknown.
     struct Mode { width: u32, height: u32, refresh_millihertz: u32 }
     error DisplayError { BadBuffer, BadMode, Device }
 
     method mode() -> Mode;
     method modes() -> list<Mode>;
     method set_mode(mode: Mode) ! DisplayError;
-    /// Hands over a B8G8R8X8 buffer, rows of `stride` bytes.
+    /// Hands over a B8G8R8X8 buffer of the size of the mode, rows of `stride`
+    /// bytes. It is released with the connection.
     method attach_buffer(buffer: memory, width: u32, height: u32, stride: u32) -> u32 ! DisplayError;
     /// Makes the damaged areas visible; replies when they are on screen.
     method present(buffer: u32, damage: list<Rect>) ! DisplayError;

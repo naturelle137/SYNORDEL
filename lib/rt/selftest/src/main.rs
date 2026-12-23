@@ -286,6 +286,19 @@ impl host::Server for Manager {
     async fn ready(&self, _: &host::Context) {
         info!("{} is ready", self.id);
     }
+
+    async fn instances(&self, _: &host::Context, _: String) -> Result<Vec<u64>, host::HostError> {
+        Err(host::HostError::NotGranted)
+    }
+
+    async fn connect_instance(
+        &self,
+        _: &host::Context,
+        _: String,
+        _: u64,
+    ) -> Result<Channel, host::HostError> {
+        Err(host::HostError::NotGranted)
+    }
 }
 
 impl System {

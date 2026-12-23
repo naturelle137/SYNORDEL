@@ -32,8 +32,13 @@ use crate::startup::{Environment, Startup};
 
 type Connect = Box<dyn Fn(Channel)>;
 
-/// Provider and contract by grant name.
-type Services = BTreeMap<String, (Component, &'static str)>;
+/// Instances behind a `Service` grant.
+enum Provider {
+    Component(Component, &'static str),
+    Test(Connect),
+}
+
+type Providers = BTreeMap<String, Vec<Provider>>;
 
 /// A component running in the test.
 #[derive(Clone)]
@@ -55,9 +60,8 @@ struct ComponentInner {
 #[derive(Default)]
 pub struct Builder {
     arguments: Vec<Property>,
-    services: Services,
+    providers: Providers,
     capabilities: Vec<(String, Handle)>,
-    connections: BTreeMap<String, Connect>,
 }
 
 impl Builder {
@@ -73,18 +77,25 @@ impl Builder {
         self
     }
 
-    /// `Service` grant: connections to contract `C` of another component.
-    pub fn service<C: Contract>(mut self, grant: &str, provider: &Component) -> Self {
-        self.services
-            .insert(grant.into(), (provider.clone(), C::NAME));
+    fn provider(mut self, grant: &str, provider: Provider) -> Self {
+        self.providers
+            .entry(grant.into())
+            .or_default()
+            .push(provider);
         self
     }
 
+    /// `Service` grant: connections to contract `C` of another component.
+    /// Called again for the same grant it adds an instance, as of a driver
+    /// with several devices; they are numbered from 1.
+    pub fn service<C: Contract>(self, grant: &str, provider: &Component) -> Self {
+        self.provider(grant, Provider::Component(provider.clone(), C::NAME))
+    }
+
     /// `Service` grant answered by the test: `serve` gets the channel of each
-    /// new connection.
-    pub fn connection(mut self, grant: &str, serve: impl Fn(Channel) + 'static) -> Self {
-        self.connections.insert(grant.into(), Box::new(serve));
-        self
+    /// new connection. Adds an instance like [`Builder::service`].
+    pub fn connection(self, grant: &str, serve: impl Fn(Channel) + 'static) -> Self {
+        self.provider(grant, Provider::Test(Box::new(serve)))
     }
 
     /// Any other grant.
@@ -114,8 +125,7 @@ impl Builder {
         };
         let manager = Manager {
             component: component.clone(),
-            services: self.services,
-            connections: self.connections,
+            providers: self.providers,
         };
         exec::spawn(async move {
             // Ends with the component.
@@ -220,8 +230,28 @@ impl Component {
 
 struct Manager {
     component: Component,
-    services: Services,
-    connections: BTreeMap<String, Connect>,
+    providers: Providers,
+}
+
+impl Manager {
+    fn connect(&self, grant: &str, index: usize) -> core::result::Result<Channel, host::HostError> {
+        let providers = self
+            .providers
+            .get(grant)
+            .ok_or(host::HostError::NotGranted)?;
+        let provider = providers.get(index).ok_or(host::HostError::Unavailable)?;
+        let (client, server) = Channel::create().map_err(|_| host::HostError::Unavailable)?;
+        match provider {
+            Provider::Test(serve) => serve(server),
+            Provider::Component(provider, _) if provider.inner.exit.get().is_some() => {
+                return Err(host::HostError::Unavailable);
+            }
+            Provider::Component(provider, contract) => {
+                provider.deliver(contract, self.component.name(), server);
+            }
+        }
+        Ok(client)
+    }
 }
 
 impl host::Server for Manager {
@@ -230,22 +260,31 @@ impl host::Server for Manager {
         _: &host::Context,
         grant: String,
     ) -> core::result::Result<Channel, host::HostError> {
-        let (client, server) = Channel::create().map_err(|_| host::HostError::Unavailable)?;
-        if let Some(serve) = self.connections.get(&grant) {
-            serve(server);
-            return Ok(client);
-        }
-        let service = self.services.get(&grant).cloned();
-        let (provider, contract) = service.ok_or(host::HostError::NotGranted)?;
-        if provider.inner.exit.get().is_some() {
-            return Err(host::HostError::Unavailable);
-        }
-        provider.deliver(contract, self.component.name(), server);
-        Ok(client)
+        Manager::connect(self, &grant, 0)
     }
 
     async fn ready(&self, _: &host::Context) {
         self.component.inner.ready.set(true);
         self.component.inner.changed.notify_all();
+    }
+
+    async fn instances(
+        &self,
+        _: &host::Context,
+        grant: String,
+    ) -> core::result::Result<Vec<u64>, host::HostError> {
+        let providers = self.providers.get(&grant);
+        let providers = providers.ok_or(host::HostError::NotGranted)?;
+        Ok((1..=providers.len() as u64).collect())
+    }
+
+    async fn connect_instance(
+        &self,
+        _: &host::Context,
+        grant: String,
+        instance: u64,
+    ) -> core::result::Result<Channel, host::HostError> {
+        let index = usize::try_from(instance.wrapping_sub(1)).unwrap_or(usize::MAX);
+        Manager::connect(self, &grant, index)
     }
 }

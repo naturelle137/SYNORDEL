@@ -41,4 +41,5 @@ contracts! {
     settings "settings.sidl",
     startup "startup.sidl",
     storage "storage.sidl",
+    test "test.sidl",
 }

@@ -964,8 +964,12 @@ pub mod calls {
         Ok(())
     }
 
-    pub fn log_read(_: RawHandle, _: &mut [u8], _: u64) -> Result<usize> {
-        Err(Error::Unsupported)
+    pub fn log_read(
+        _: RawHandle,
+        _: &mut [u8],
+        _: u64,
+    ) -> core::result::Result<usize, (Error, u64)> {
+        Err((Error::Unsupported, 0))
     }
 
     pub fn system_power(_: RawHandle, _: PowerAction) -> Result<()> {

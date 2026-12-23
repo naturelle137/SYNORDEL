@@ -13,6 +13,20 @@ use synordel_abi::{
 /// still uses.
 #[inline(always)]
 unsafe fn syscall(number: Syscall, arguments: [u64; 6]) -> Result<u64> {
+    // SAFETY: passed on to the caller.
+    unsafe { syscall_with_value(number, arguments) }.map_err(|(error, _)| error)
+}
+
+/// Like [`syscall`]; a failed call also returns its value, which a few of
+/// them use.
+///
+/// # Safety
+/// As for [`syscall`].
+#[inline(always)]
+unsafe fn syscall_with_value(
+    number: Syscall,
+    arguments: [u64; 6],
+) -> core::result::Result<u64, (Error, u64)> {
     let status: u64;
     let value: u64;
     // SAFETY: the kernel preserves everything except rax, rdx, rcx and r11;
@@ -35,7 +49,8 @@ unsafe fn syscall(number: Syscall, arguments: [u64; 6]) -> Result<u64> {
     if status == 0 {
         Ok(value)
     } else {
-        Err(Error::from_code(status as u32).unwrap_or(Error::Internal))
+        let error = Error::from_code(status as u32).unwrap_or(Error::Internal);
+        Err((error, value))
     }
 }
 
@@ -484,15 +499,21 @@ pub fn log_write(authority: RawHandle, line: &[u8]) -> Result<()> {
     call!(LogWrite, authority.0, line.as_ptr(), line.len()).map(drop)
 }
 
-pub fn log_read(authority: RawHandle, buffer: &mut [u8], offset: u64) -> Result<usize> {
-    call!(
-        LogRead,
-        authority.0,
-        buffer.as_mut_ptr(),
-        buffer.len(),
-        offset
-    )
-    .map(|count| (count as usize).min(buffer.len()))
+/// With `NotFound` comes the oldest offset that is still available.
+pub fn log_read(
+    authority: RawHandle,
+    buffer: &mut [u8],
+    offset: u64,
+) -> core::result::Result<usize, (Error, u64)> {
+    let arguments = [
+        u64::from(authority.0),
+        buffer.as_mut_ptr() as u64,
+        buffer.len() as u64,
+        offset,
+    ];
+    // SAFETY: the kernel writes at most `buffer.len()` bytes to the buffer.
+    unsafe { syscall_with_value(Syscall::LogRead, pad(arguments)) }
+        .map(|count| (count as usize).min(buffer.len()))
 }
 
 pub fn system_power(authority: RawHandle, action: PowerAction) -> Result<()> {

@@ -90,9 +90,21 @@ pub fn log_write(authority: &Authority, line: &[u8]) -> Result<()> {
     raw::log_write(authority.raw(), line)
 }
 
-/// Kernel log from byte `offset`. Needs `LOG_READ`.
-pub fn log_read(authority: &Authority, buffer: &mut [u8], offset: u64) -> Result<usize> {
-    raw::log_read(authority.raw(), buffer, offset)
+/// Copies the kernel log from byte `offset` on and moves `offset` behind it; 0
+/// means that nothing is new. If that part was overwritten already, reading
+/// goes on with the oldest one available. Needs `LOG_READ`.
+pub fn log_read(authority: &Authority, buffer: &mut [u8], offset: &mut u64) -> Result<usize> {
+    loop {
+        match raw::log_read(authority.raw(), buffer, *offset) {
+            Ok(count) => {
+                *offset += count as u64;
+                return Ok(count);
+            }
+            // Under a flood of lines this part may be gone again.
+            Err((Error::NotFound, oldest)) if oldest > *offset => *offset = oldest,
+            Err((error, _)) => return Err(error),
+        }
+    }
 }
 
 /// Needs `POWER`.

@@ -13,20 +13,31 @@ contract synordel.system.Components version 1 {
         memory: u64, memory_limit: u64, cpu_ns: u64,
         /// What it may access, for display.
         grants: list<GrantInfo>,
+        /// Object kinds the application opens; `image/*` stands for a group.
+        opens: list<string>,
     }
     struct System { generation: u32, uptime_ns: u64, processors: u32, cpu_busy_ns: list<u64>, memory_total: u64, memory_free: u64, version: string, commit: string }
     error ComponentError { Unknown, AlreadyRunning, Failed, Denied }
 
     method list() -> list<Info>;
     method system() -> System;
-    /// Starts an application. The given object becomes its `document` grant:
-    /// it can open this one object and nothing else.
+    /// Starts an application and returns the number of the instance. The given
+    /// object becomes its `document` grant: it can open this one object and
+    /// nothing else. `Denied`: not an application, or it does not open objects
+    /// of this kind.
     method launch(id: string, object: option<ObjectId>, arguments: list<Property>) -> u64 ! ComponentError;
+    /// Ends all instances in an orderly way and starts them again, also after
+    /// a failure. `Failed` if it did not become ready.
     method restart(id: string) ! ComponentError;
     /// Ends a component as if it had crashed; supervised ones come back.
     method terminate(id: string) ! ComponentError;
+    /// The newest lines of the system log, oldest first.
     method log(lines: u32) -> list<string>;
+    /// Asks every component to finish, dependants before the services they
+    /// use, each with the limit of two seconds; then switches off.
     method shutdown(reboot: bool) ! ComponentError;
+    /// Language of the texts this connection gets, BCP 47; German by default.
+    oneway set_locale(locale: string);
 
     event changed(id: string);
 }

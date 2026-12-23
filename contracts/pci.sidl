@@ -6,12 +6,18 @@ error PciError { NoSuchFunction, InUse, NoSuchBar, NoInterrupts, NoMemory, Devic
 /// configuration space; the driver sees only its own function.
 contract synordel.device.PciFunction version 1 {
     method info() -> PciInfo;
-    /// Register memory of a BAR.
+    /// Register memory of a BAR, uncached. `index` 0 to 5; a 64-bit BAR has the
+    /// index of its lower half.
     method map_bar(index: u8) -> (memory: memory, size: u64) ! PciError;
+    /// The device may still hold addresses it got from an earlier driver:
+    /// reset it first.
     method enable_bus_mastering() ! PciError;
-    /// Allocates `count` MSI-X (or MSI) vectors, programmed and enabled.
+    /// Allocates `count` MSI-X (or MSI) vectors, programmed and enabled. Once
+    /// per opened function; `InUse` afterwards. MSI has one vector. Messages are
+    /// writes to memory: the device sends them only as bus master.
     method interrupts(count: u32) -> list<interrupt> ! PciError;
-    /// Contiguous memory reachable by this device.
+    /// Contiguous memory reachable by this device, zeroed. It may be shared
+    /// with clients and stays valid memory after the function was released.
     method allocate_dma(size: u64) -> (memory: memory, bus_address: u64) ! PciError;
     method read_config(offset: u16, width: u8) -> u32 ! PciError;
 }
@@ -20,6 +26,9 @@ contract synordel.device.PciFunction version 1 {
 contract synordel.device.PciBus version 1 {
     method functions() -> list<PciInfo>;
     /// Exclusive: a function belongs to one driver at a time. The capability
-    /// ends with its channel, which also stops the device's bus mastering.
+    /// ends with its channel: register memory and interrupts are revoked, bus
+    /// mastering stops and the function is reset if it supports that. Opening
+    /// waits for the end of an earlier owner that is gone. Bridges and unknown
+    /// addresses are `NoSuchFunction`.
     method open(address: PciAddress) -> client<PciFunction> ! PciError;
 }

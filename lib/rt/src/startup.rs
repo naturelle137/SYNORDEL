@@ -129,6 +129,15 @@ impl Startup {
         Some(&argument.value)
     }
 
+    /// An argument that is a number, such as `framebuffer.width`; see
+    /// `contracts/startup.sidl` for those the component manager adds.
+    pub fn number<T: TryFrom<i64>>(&self, name: &str) -> Option<T> {
+        match self.argument(name)? {
+            Value::Int(value) => T::try_from(*value).ok(),
+            _ => None,
+        }
+    }
+
     /// Takes a granted capability, for example
     /// `startup.take::<Memory>("framebuffer")`. The kernel checks its type on
     /// first use.
@@ -153,6 +162,24 @@ impl Startup {
     pub async fn connect<C: Contract>(&self, grant: &str) -> Result<C::Client, ConnectError> {
         let host = self.inner.host.as_ref().ok_or(CallError::Disconnected)?;
         host.connect(grant).await.map(C::Client::from)
+    }
+
+    /// Numbers of the instances behind `grant`, one for each device if the
+    /// provider is a driver.
+    pub async fn instances(&self, grant: &str) -> Result<Vec<u64>, ConnectError> {
+        let host = self.inner.host.as_ref().ok_or(CallError::Disconnected)?;
+        host.instances(grant).await
+    }
+
+    /// Like [`Startup::connect`], to one of [`Startup::instances`].
+    pub async fn connect_instance<C: Contract>(
+        &self,
+        grant: &str,
+        instance: u64,
+    ) -> Result<C::Client, ConnectError> {
+        let host = self.inner.host.as_ref().ok_or(CallError::Disconnected)?;
+        let channel = host.connect_instance(grant, instance).await?;
+        Ok(C::Client::from(channel))
     }
 
     /// The service behind `grant`, connected on first use and again whenever
