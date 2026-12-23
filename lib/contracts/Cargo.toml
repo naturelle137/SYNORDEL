@@ -1,0 +1,9 @@
+[package]
+name = "synordel-contracts"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "All service contracts of Synordel as Rust types, clients and servers"
+
+[dependencies]
+synordel-idl.workspace = true

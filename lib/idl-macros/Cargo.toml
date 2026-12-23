@@ -3,6 +3,10 @@ name = "synordel-idl-macros"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+description = "contract! and the component entry attribute"
 
 [lib]
 proc-macro = true
+
+[dependencies]
+synordel-idl-compiler.workspace = true

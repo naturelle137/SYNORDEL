@@ -85,9 +85,10 @@ contract synordel.desktop.ShellControl version 1 {
     }
     error ShellError { NoSuchWindow, BadSize }
 
-    /// `thickness` in logical pixels for edges; size for `Center`.
-    method create_layer(layer: Layer, edge: Edge, size: Size) -> client<Surface> ! ShellError;
-    method set_layer_visible(layer_surface: u32, visible: bool) ! ShellError;
+    /// `size` in logical pixels: the thickness for edges, both for `Center`,
+    /// ignored for `Fill`. `id` names the layer in `set_layer_visible`.
+    method create_layer(layer: Layer, edge: Edge, size: Size) -> (id: u32, surface: client<Surface>) ! ShellError;
+    method set_layer_visible(id: u32, visible: bool) ! ShellError;
     method windows() -> list<Window>;
     method focus(id: u64) ! ShellError;
     method minimize(id: u64, minimized: bool) ! ShellError;

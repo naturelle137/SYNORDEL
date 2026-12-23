@@ -4,9 +4,8 @@ contract synordel.device.Block version 1 {
     error BlockError { OutOfRange, BadBuffer, Device, NotReady }
 
     method info() -> Info;
-    /// Registers a transfer buffer for this client. The memory must be DMA
-    /// memory when the driver says so in `attach_dma`; the driver may offer
-    /// its own buffer instead.
+    /// The driver allocates a transfer buffer the device can reach and shares
+    /// it with this client. `size` is rounded up to whole pages.
     method allocate_buffer(size: u64) -> (id: u32, buffer: memory) ! BlockError;
     method release_buffer(id: u32) ! BlockError;
     /// `blocks` blocks from `lba` into `buffer` at byte `offset`.

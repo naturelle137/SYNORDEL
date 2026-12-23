@@ -3,12 +3,27 @@
 version = 4
 
 [[package]]
+name = "hello"
+version = "0.1.0"
+dependencies = [
+ "synordel-contracts",
+ "synordel-rt",
+]
+
+[[package]]
 name = "synordel-abi"
 version = "0.1.0"
 
 [[package]]
 name = "synordel-boot"
 version = "0.1.0"
+
+[[package]]
+name = "synordel-contracts"
+version = "0.1.0"
+dependencies = [
+ "synordel-idl",
+]
 
 [[package]]
 name = "synordel-core"
@@ -21,18 +36,43 @@ version = "0.1.0"
 [[package]]
 name = "synordel-idl"
 version = "0.1.0"
+dependencies = [
+ "synordel-idl-macros",
+ "synordel-sys",
+]
+
+[[package]]
+name = "synordel-idl-compiler"
+version = "0.1.0"
 
 [[package]]
 name = "synordel-idl-macros"
 version = "0.1.0"
+dependencies = [
+ "synordel-idl-compiler",
+]
 
 [[package]]
 name = "synordel-rt"
 version = "0.1.0"
+dependencies = [
+ "synordel-abi",
+ "synordel-contracts",
+ "synordel-idl",
+ "synordel-idl-macros",
+ "synordel-sys",
+]
 
 [[package]]
 name = "synordel-store"
 version = "0.1.0"
+
+[[package]]
+name = "synordel-sys"
+version = "0.1.0"
+dependencies = [
+ "synordel-abi",
+]
 
 [[package]]
 name = "synordel-ui"

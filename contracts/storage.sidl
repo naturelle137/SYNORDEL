@@ -62,6 +62,7 @@ error StoreError { NotFound, Conflict, Denied, NoSpace, Corrupt, Invalid, Device
 /// and system services, never by ordinary applications.
 contract synordel.storage.ObjectStore version 1 {
     struct Access { read: bool, write: bool, delegate: bool }
+    struct Snapshot { generation: u64, name: string, time: i64 }
     struct Stats {
         objects: u64, versions: u64, chunks: u64, capacity: u64, used: u64,
         /// Bytes saved because identical content is stored once.
@@ -84,7 +85,7 @@ contract synordel.storage.ObjectStore version 1 {
     method begin(origin: Origin, author: string, message: string) -> client<Transaction> ! StoreError;
     /// Names the current state of the whole store.
     method snapshot(name: string) -> u64 ! StoreError;
-    method snapshots() -> list<(generation: u64, name: string, time: i64)> ! StoreError;
+    method snapshots() -> list<Snapshot> ! StoreError;
     method stats() -> Stats ! StoreError;
     /// Reads every chunk and checks its hash; returns damaged chunks.
     method verify() -> u64 ! StoreError;
