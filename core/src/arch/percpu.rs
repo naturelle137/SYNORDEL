@@ -37,7 +37,8 @@ pub struct PerCpu {
     pub idle: SpinLock<Option<Arc<Thread>>>,
     /// Set by whoever queued a better thread here.
     pub need_resched: AtomicBool,
-    /// The idle loop watches `need_resched`: no interrupt necessary.
+    /// The idle thread runs and looks at `need_resched` before it halts: no
+    /// interrupt necessary.
     pub polling: AtomicBool,
     /// How long the idle loop polls before it halts (ns).
     pub poll_time: Local<u64>,

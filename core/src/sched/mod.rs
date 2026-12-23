@@ -191,7 +191,6 @@ unsafe fn switch(this: &'static PerCpu) {
     // SAFETY: the lock is held.
     let queue = unsafe { &mut *this.queue.data_ptr() };
     let now = time::now();
-    this.polling.store(false, Ordering::Relaxed);
     this.need_resched.store(false, Ordering::Relaxed);
     queue.account(this, now);
     let previous = queue
@@ -226,6 +225,8 @@ unsafe fn switch(this: &'static PerCpu) {
     next_state.state = State::Running;
     this.running_rank
         .store(next_state.effective.rank(now), Ordering::Relaxed);
+    // The idle loop looks at `need_resched` before it halts.
+    this.polling.store(next.is_idle(), Ordering::Relaxed);
     if next.is_idle() {
         IDLE.fetch_or(this.bit(), Ordering::SeqCst);
     } else {
@@ -700,16 +701,17 @@ fn idle_loop() -> ! {
 /// few, so look for a moment before halting. Returns whether work arrived.
 fn poll(this: &PerCpu, start: u64) -> bool {
     let end = start + this.poll_time.get();
-    if end == start {
-        return false;
+    if end != start {
+        this.polling.store(true, Ordering::Relaxed);
+        cpu::interrupts_enable();
+        // An interrupt may run another thread in between. No `pause`: the host
+        // takes a loop of them for a waste of time and stops the processor
+        // for ten times as long as the work we wait for takes.
+        #[expect(clippy::missing_spin_loop, reason = "see above")]
+        while !this.need_resched.load(Ordering::Relaxed) && time::now() < end {}
+        cpu::interrupts_disable();
     }
-    this.polling.store(true, Ordering::SeqCst);
-    cpu::interrupts_enable();
-    // An interrupt may run another thread in between; `switch` ends polling.
-    while !this.need_resched.load(Ordering::Relaxed) && time::now() < end {
-        cpu::pause();
-    }
-    cpu::interrupts_disable();
+    // From here on others have to send an interrupt, which ends the halt.
     this.polling.store(false, Ordering::SeqCst);
     this.need_resched.load(Ordering::SeqCst)
 }
