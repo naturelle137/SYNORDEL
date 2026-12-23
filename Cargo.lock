@@ -581,6 +581,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "synordel-keymap"
+version = "0.1.0"
+
+[[package]]
+name = "synordel-nvme"
+version = "0.1.0"
+dependencies = [
+ "synordel-contracts",
+ "synordel-rt",
+]
+
+[[package]]
 name = "synordel-pci"
 version = "0.1.0"
 dependencies = [
@@ -608,6 +620,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "synordel-settings"
+version = "0.1.0"
+dependencies = [
+ "synordel-contracts",
+ "synordel-i18n",
+ "synordel-rt",
+ "synordel-teststore",
+]
+
+[[package]]
 name = "synordel-store"
 version = "0.1.0"
 dependencies = [
@@ -620,6 +642,15 @@ name = "synordel-sys"
 version = "0.1.0"
 dependencies = [
  "synordel-abi",
+]
+
+[[package]]
+name = "synordel-teststore"
+version = "0.1.0"
+dependencies = [
+ "synordel-contracts",
+ "synordel-rt",
+ "synordel-store",
 ]
 
 [[package]]
