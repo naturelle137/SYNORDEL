@@ -475,6 +475,13 @@ name = "synordel-abi"
 version = "0.1.0"
 
 [[package]]
+name = "synordel-abi-test"
+version = "0.1.0"
+dependencies = [
+ "synordel-abi",
+]
+
+[[package]]
 name = "synordel-assets"
 version = "0.1.0"
 dependencies = [
@@ -591,6 +598,14 @@ dependencies = [
 [[package]]
 name = "synordel-ui"
 version = "0.1.0"
+dependencies = [
+ "libm",
+ "png",
+ "synordel-gfx",
+ "synordel-i18n",
+ "synordel-ui",
+ "unicode-segmentation",
+]
 
 [[package]]
 name = "tinyvec"

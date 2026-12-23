@@ -1,0 +1,804 @@
+//! Object field: things placed freely on a plane, with lines between them.
+
+use crate::context::PointerAction;
+use crate::element::{Children, Element, ElementExt, Focus, Limits, Role, Semantics, Size, Widget};
+use crate::input::{Button, Cursor, Key, KeyEvent};
+use crate::theme::{TextRole, Tone, size};
+use crate::{Event, EventCx, LayoutCx, PaintCx, UpdateCx};
+use alloc::boxed::Box;
+use alloc::string::String;
+use alloc::vec::Vec;
+use synordel_gfx::text::LayoutOptions;
+use synordel_gfx::{Chamfer, Color, Point, Rect};
+
+/// Positions snap to this grid, logical pixels.
+const GRID: i32 = 8;
+/// Distance of the points of the raster.
+const RASTER: i32 = 24;
+/// Movement after which a click becomes dragging.
+const SLACK: i32 = 4;
+
+/// One thing in a [`field`].
+pub struct Tile<M> {
+    id: u64,
+    x: i32,
+    y: i32,
+    size: (i32, i32),
+    label: String,
+    content: Element<M>,
+}
+
+impl<M: Clone + 'static> Tile<M> {
+    /// Object with type icon, name and a secondary line. `x` and `y` are the
+    /// logical position of its corner in the field.
+    pub fn new(
+        id: u64,
+        (x, y): (i32, i32),
+        icon: &str,
+        name: impl Into<String>,
+        detail: impl Into<String>,
+    ) -> Self {
+        let (name, detail) = (name.into(), detail.into());
+        let detail = (!detail.is_empty()).then(|| crate::text(detail).secondary());
+        let content = crate::row([
+            crate::icon(icon).size(24).two_tone().into(),
+            crate::column([crate::text(name.as_str()).role(TextRole::Label).into()])
+                .push_some(detail)
+                .element()
+                .grow(1),
+        ])
+        .gap(12)
+        .padding_xy(12, 0);
+        Self {
+            id,
+            x,
+            y,
+            size: (200, 56),
+            label: name,
+            content,
+        }
+    }
+
+    /// Any other content; `label` names it for assistive technology.
+    pub fn custom(
+        id: u64,
+        (x, y): (i32, i32),
+        size: (i32, i32),
+        label: impl Into<String>,
+        content: impl Into<Element<M>>,
+    ) -> Self {
+        Self {
+            id,
+            x,
+            y,
+            size,
+            label: label.into(),
+            content: content.into(),
+        }
+    }
+
+    pub fn size(self, width: i32, height: i32) -> Self {
+        Self {
+            size: (width, height),
+            ..self
+        }
+    }
+}
+
+/// Relation between two tiles.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Edge {
+    from: u64,
+    to: u64,
+    label: String,
+    tone: Tone,
+}
+
+impl Edge {
+    /// Line that ends with a mark at `to`.
+    pub fn new(from: u64, to: u64) -> Self {
+        Self {
+            from,
+            to,
+            label: String::new(),
+            tone: Tone::TextDisabled,
+        }
+    }
+
+    /// Kind of the relation, on the line.
+    pub fn label(self, label: impl Into<String>) -> Self {
+        Self {
+            label: label.into(),
+            ..self
+        }
+    }
+
+    pub fn tone(self, tone: Tone) -> Self {
+        Self { tone, ..self }
+    }
+}
+
+struct Place {
+    id: u64,
+    x: i32,
+    y: i32,
+    size: (i32, i32),
+    label: String,
+}
+
+#[allow(clippy::type_complexity)]
+struct Plane<M> {
+    places: Vec<Place>,
+    edges: Vec<Edge>,
+    selected: Vec<u64>,
+    raster: bool,
+    label: String,
+    on_select: Option<Box<dyn Fn(Vec<u64>) -> M>>,
+    on_move: Option<Box<dyn Fn(Vec<(u64, i32, i32)>) -> M>>,
+    on_activate: Option<Box<dyn Fn(u64) -> M>>,
+}
+
+pub struct Field<M> {
+    plane: Plane<M>,
+    contents: Vec<Element<M>>,
+}
+
+/// Plane with freely placed tiles. The application keeps the positions.
+/// Click and frame select, dragging moves the selected tiles, double click or
+/// Enter opens; the arrow keys go to the next tile and with Ctrl move it.
+pub fn field<M: Clone + 'static>(tiles: impl IntoIterator<Item = Tile<M>>) -> Field<M> {
+    let mut places = Vec::new();
+    let mut contents = Vec::new();
+    for tile in tiles {
+        contents.push(tile.content.key(tile.id));
+        places.push(Place {
+            id: tile.id,
+            x: tile.x,
+            y: tile.y,
+            size: tile.size,
+            label: tile.label,
+        });
+    }
+    Field {
+        plane: Plane {
+            places,
+            edges: Vec::new(),
+            selected: Vec::new(),
+            raster: true,
+            label: String::new(),
+            on_select: None,
+            on_move: None,
+            on_activate: None,
+        },
+        contents,
+    }
+}
+
+impl<M> Field<M> {
+    pub fn edges(mut self, edges: impl IntoIterator<Item = Edge>) -> Self {
+        self.plane.edges = edges.into_iter().collect();
+        self
+    }
+
+    pub fn selected(mut self, ids: &[u64]) -> Self {
+        self.plane.selected = ids.to_vec();
+        self
+    }
+
+    /// Points in the background.
+    pub fn raster(mut self, raster: bool) -> Self {
+        self.plane.raster = raster;
+        self
+    }
+
+    pub fn label(mut self, label: impl Into<String>) -> Self {
+        self.plane.label = label.into();
+        self
+    }
+
+    pub fn on_select(mut self, message: impl Fn(Vec<u64>) -> M + 'static) -> Self {
+        self.plane.on_select = Some(Box::new(message));
+        self
+    }
+
+    /// New positions of all moved tiles, on the grid.
+    pub fn on_move(mut self, message: impl Fn(Vec<(u64, i32, i32)>) -> M + 'static) -> Self {
+        self.plane.on_move = Some(Box::new(message));
+        self
+    }
+
+    pub fn on_activate(mut self, message: impl Fn(u64) -> M + 'static) -> Self {
+        self.plane.on_activate = Some(Box::new(message));
+        self
+    }
+}
+
+impl<M: Clone + 'static> From<Field<M>> for Element<M> {
+    fn from(field: Field<M>) -> Self {
+        Element::with_children(field.plane, field.contents)
+    }
+}
+
+#[derive(Default)]
+pub struct FieldState {
+    /// Device pixels the plane is moved.
+    pan: (i32, i32),
+    action: Action,
+    pointer: (i32, i32),
+    hovered: Option<u64>,
+    /// Tile the keyboard is on.
+    current: Option<u64>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+enum Action {
+    #[default]
+    None,
+    /// Pressed on a tile at a point; `only` = a click selects just this one.
+    Pressed { x: i32, y: i32, only: Option<u64> },
+    /// Moving the selected tiles since a point.
+    Moving { x: i32, y: i32 },
+    /// Drawing a frame from a point.
+    Framing { x: i32, y: i32 },
+    /// Moving the plane.
+    Panning { x: i32, y: i32 },
+}
+
+/// Line of horizontal, vertical and 45° pieces. It leaves `a` and reaches `b`
+/// along one axis, with a straight piece of `stub` pixels at both ends if
+/// there is room.
+fn route(a: (i32, i32), b: (i32, i32), horizontal: bool, stub: i32) -> Vec<(f32, f32)> {
+    // Written for the horizontal case; the other one exchanges the axes.
+    let turn = |p: (i32, i32)| if horizontal { p } else { (p.1, p.0) };
+    let (a, b) = (turn(a), turn(b));
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+    let (x, y) = (dx.signum(), dy.signum());
+    let (along, aside) = (dx.abs(), dy.abs());
+    let stub = stub.min(along / 2);
+    let mut points = Vec::with_capacity(6);
+    points.push(a);
+    if along - 2 * stub >= aside {
+        let straight = (along - aside) / 2;
+        points.push((a.0 + x * straight, a.1));
+        points.push((a.0 + x * (straight + aside), b.1));
+    } else {
+        let first = along / 2 - stub;
+        let second = along - 2 * stub - first;
+        points.push((a.0 + x * stub, a.1));
+        points.push((a.0 + x * (stub + first), a.1 + y * first));
+        points.push((a.0 + x * (stub + first), b.1 - y * second));
+        points.push((b.0 - x * stub, b.1));
+    }
+    points.push(b);
+    points.dedup();
+    let points = points.into_iter().map(turn);
+    points.map(|(x, y)| (x as f32, y as f32)).collect()
+}
+
+/// Points on the borders of two boxes where a line between them starts and
+/// ends: the sides that face each other, and whether these are the left and
+/// right ones. Those are preferred if `enough` pixels are between them.
+fn ends(a: Rect, b: Rect, enough: i32) -> ((i32, i32), (i32, i32), bool) {
+    let center = |r: Rect| (r.x + r.w / 2, r.y + r.h / 2);
+    let (from, to) = (center(a), center(b));
+    let gap_x = (b.x - a.right()).max(a.x - b.right());
+    let gap_y = (b.y - a.bottom()).max(a.y - b.bottom());
+    if gap_x >= gap_y.min(enough) {
+        if from.0 <= to.0 {
+            ((a.right(), from.1), (b.x, to.1), true)
+        } else {
+            ((a.x, from.1), (b.right(), to.1), true)
+        }
+    } else if from.1 <= to.1 {
+        ((from.0, a.bottom()), (to.0, b.y), false)
+    } else {
+        ((from.0, a.y), (to.0, b.bottom()), false)
+    }
+}
+
+fn frame(a: (i32, i32), b: (i32, i32)) -> Rect {
+    Rect::from_edges(a.0.min(b.0), a.1.min(b.1), a.0.max(b.0), a.1.max(b.1))
+}
+
+impl<M: Clone + 'static> Plane<M> {
+    fn is_selected(&self, id: u64) -> bool {
+        self.selected.contains(&id)
+    }
+
+    /// Distance the selected tiles are dragged, in logical pixels on the
+    /// grid.
+    fn shift(&self, state: &FieldState, scale: synordel_gfx::Scale) -> (i32, i32) {
+        let Action::Moving { x, y } = state.action else {
+            return (0, 0);
+        };
+        let snap = |v: i32| (scale.logical(v) + GRID / 2).div_euclid(GRID) * GRID;
+        (snap(state.pointer.0 - x), snap(state.pointer.1 - y))
+    }
+
+    /// Box of a tile in the widget.
+    fn rect(&self, place: &Place, state: &FieldState, scale: synordel_gfx::Scale) -> Rect {
+        let (dx, dy) = if self.is_selected(place.id) {
+            self.shift(state, scale)
+        } else {
+            (0, 0)
+        };
+        let logical = Rect::new(place.x + dx, place.y + dy, place.size.0, place.size.1);
+        scale.rect(logical).translate(state.pan.0, state.pan.1)
+    }
+
+    fn tile_at(
+        &self,
+        state: &FieldState,
+        scale: synordel_gfx::Scale,
+        x: i32,
+        y: i32,
+    ) -> Option<u64> {
+        let mut tiles = self.places.iter().rev();
+        tiles
+            .find(|p| self.rect(p, state, scale).contains(x, y))
+            .map(|p| p.id)
+    }
+
+    fn select(&self, ids: Vec<u64>, cx: &mut EventCx<'_, M>) {
+        if let Some(on_select) = self.on_select.as_ref().filter(|_| ids != self.selected) {
+            cx.emit(on_select(ids));
+        }
+    }
+
+    fn arrange(&self, state: &FieldState, children: &mut Children<M>, cx: &mut EventCx<'_, M>) {
+        let scale = cx.theme().scale;
+        for (child, place) in children.iter_mut().zip(&self.places) {
+            let rect = self.rect(place, state, scale);
+            cx.move_to(child, rect.x, rect.y);
+        }
+        cx.repaint();
+    }
+
+    /// Moves tiles by logical pixels.
+    fn move_tiles(&self, ids: &[u64], dx: i32, dy: i32, cx: &mut EventCx<'_, M>) {
+        if let Some(on_move) = &self.on_move {
+            let tiles = self.places.iter().filter(|p| ids.contains(&p.id));
+            let moved: Vec<_> = tiles.map(|p| (p.id, p.x + dx, p.y + dy)).collect();
+            if !moved.is_empty() && (dx, dy) != (0, 0) {
+                cx.emit(on_move(moved));
+            }
+        }
+    }
+
+    /// Nearest tile in a direction from the current one.
+    fn neighbour(&self, from: u64, dx: i32, dy: i32) -> Option<u64> {
+        let center = |p: &Place| (p.x + p.size.0 / 2, p.y + p.size.1 / 2);
+        let start = center(self.places.iter().find(|p| p.id == from)?);
+        let others = self.places.iter().filter(|p| p.id != from);
+        let cost = |p: &Place| {
+            let (x, y) = center(p);
+            let (x, y) = (x - start.0, y - start.1);
+            let (along, aside) = if dx != 0 {
+                (x * dx, y.abs())
+            } else {
+                (y * dy, x.abs())
+            };
+            // Things beside the direction count as further away.
+            (along > 0 && aside <= 2 * along).then_some(along + 2 * aside)
+        };
+        others
+            .filter_map(|p| Some((cost(p)?, p.id)))
+            .min()
+            .map(|found| found.1)
+    }
+
+    fn key(
+        &self,
+        state: &mut FieldState,
+        children: &mut Children<M>,
+        key: &KeyEvent,
+        cx: &mut EventCx<'_, M>,
+    ) {
+        if key.modifiers.alt || self.places.is_empty() {
+            return;
+        }
+        let arrow = match key.key() {
+            Key::Left => Some((-1, 0)),
+            Key::Right => Some((1, 0)),
+            Key::Up => Some((0, -1)),
+            Key::Down => Some((0, 1)),
+            _ => None,
+        };
+        let known = |id: &u64| self.places.iter().any(|p| p.id == *id);
+        let current = state
+            .current
+            .filter(known)
+            .or_else(|| self.selected.first().copied().filter(known));
+        match (arrow, key.key()) {
+            (Some((dx, dy)), _) if key.modifiers.control => {
+                self.move_tiles(&self.selected, dx * GRID, dy * GRID, cx);
+            }
+            (Some((dx, dy)), _) => {
+                let next = match current {
+                    Some(id) => self.neighbour(id, dx, dy).unwrap_or(id),
+                    None => self.places[0].id,
+                };
+                state.current = Some(next);
+                self.select(alloc::vec![next], cx);
+                self.show(state, next, children, cx);
+            }
+            (_, Key::Enter) => {
+                if let (Some(id), Some(on_activate)) = (current, &self.on_activate) {
+                    cx.emit(on_activate(id));
+                }
+            }
+            (_, Key::Escape) if !self.selected.is_empty() => self.select(Vec::new(), cx),
+            _ if key.modifiers.control && key.character() == Some('a') => {
+                self.select(self.places.iter().map(|p| p.id).collect(), cx);
+            }
+            _ => return,
+        }
+        cx.handled();
+    }
+
+    /// Moves the plane so that a tile is visible.
+    fn show(
+        &self,
+        state: &mut FieldState,
+        id: u64,
+        children: &mut Children<M>,
+        cx: &mut EventCx<'_, M>,
+    ) {
+        let scale = cx.theme().scale;
+        let Some(place) = self.places.iter().find(|p| p.id == id) else {
+            return;
+        };
+        let rect = self.rect(place, state, scale).inset(-cx.px(16));
+        let size = cx.size();
+        let axis = |from: i32, to: i32, view: i32| {
+            if from < 0 { -from } else { (view - to).min(0) }
+        };
+        state.pan.0 += axis(rect.x, rect.right(), size.w);
+        state.pan.1 += axis(rect.y, rect.bottom(), size.h);
+        self.arrange(state, children, cx);
+    }
+
+    /// Keeps a part of the tiles in reach.
+    fn pan_by(&self, state: &mut FieldState, dx: i32, dy: i32, cx: &EventCx<'_, M>) -> bool {
+        let before = state.pan;
+        let scale = cx.theme().scale;
+        let origin = FieldState::default();
+        let all = self.places.iter().fold(Rect::EMPTY, |all, p| {
+            all.union(&self.rect(p, &origin, scale))
+        });
+        let (size, margin) = (cx.size(), cx.px(24));
+        let axis = |pan: i32, from: i32, to: i32, view: i32| {
+            // Free only as far as something is outside.
+            let least = (view - margin - to).min(0);
+            let most = (margin - from).max(0);
+            pan.clamp(least, most)
+        };
+        state.pan = (
+            axis(before.0 + dx, all.x, all.right(), size.w),
+            axis(before.1 + dy, all.y, all.bottom(), size.h),
+        );
+        state.pan != before
+    }
+}
+
+impl<M: Clone + 'static> Widget<M> for Plane<M> {
+    type State = FieldState;
+
+    fn update(&self, _: &Self, state: &mut FieldState, _: &mut UpdateCx<'_>) -> bool {
+        let exists = |id: &u64| self.places.iter().any(|p| p.id == *id);
+        state.current = state.current.filter(exists);
+        state.hovered = state.hovered.filter(exists);
+        true
+    }
+
+    fn layout(
+        &self,
+        state: &mut FieldState,
+        children: &mut Children<M>,
+        limits: Limits,
+        cx: &mut LayoutCx<'_>,
+    ) -> Size {
+        let size = limits.fit(
+            limits.full_width(cx.px(480)),
+            limits.full_height(cx.px(320)),
+        );
+        let scale = cx.theme().scale;
+        for (child, place) in children.iter_mut().zip(&self.places) {
+            let rect = self.rect(place, state, scale);
+            cx.place(child, Limits::exactly(rect.w, rect.h), rect.x, rect.y);
+        }
+        size
+    }
+
+    fn paint(&self, state: &FieldState, children: &Children<M>, cx: &mut PaintCx<'_>) {
+        let area = cx.area();
+        let scale = cx.theme().scale;
+        let line = scale.hairline();
+        if self.raster {
+            let step = cx.px(RASTER);
+            let from = (state.pan.0 + step / 2, state.pan.1 + step / 2);
+            cx.dots(
+                area,
+                from,
+                step,
+                line,
+                cx.color(Tone::LineStrong).with_alpha(150),
+            );
+        }
+        let rect_of = |id: u64| {
+            let place = self.places.iter().find(|p| p.id == id)?;
+            Some(self.rect(place, state, scale))
+        };
+        let mut labels = Vec::new();
+        let touched = |id| self.is_selected(id) || state.hovered == Some(id);
+        let is_active = |edge: &&Edge| touched(edge.from) || touched(edge.to);
+        // Lines of the selected things are in front.
+        let (front, back): (Vec<&Edge>, Vec<&Edge>) = self.edges.iter().partition(is_active);
+        for edge in back.into_iter().chain(front) {
+            let (Some(a), Some(b)) = (rect_of(edge.from), rect_of(edge.to)) else {
+                continue;
+            };
+            let active = is_active(&edge);
+            let tone = if active { Tone::Accent } else { edge.tone };
+            let (from, to, horizontal) = ends(a, b, cx.px(48));
+            // The mark stands in front of the tile and touches it.
+            let mark = cx.px(4);
+            let to = match horizontal {
+                true => (to.0 + mark * (from.0 - to.0).signum(), to.1),
+                false => (to.0, to.1 + mark * (from.1 - to.1).signum()),
+            };
+            let points = route(from, to, horizontal, cx.px(12));
+            cx.polyline(&points, scale.pxf(1.5).max(1.0), cx.color(tone));
+            let end = Point::new(to.0 as f32, to.1 as f32);
+            cx.diamond(end, mark as f32, cx.color(tone));
+            if !edge.label.is_empty() {
+                let middle = ((from.0 + to.0) / 2, (from.1 + to.1) / 2);
+                labels.push((edge.label.as_str(), middle, active));
+            }
+        }
+        for (label, (x, y), active) in labels {
+            let style = cx.style(TextRole::Small);
+            let layout = cx.text(label, &style, &LayoutOptions::label(cx.px(160) as f32));
+            let (w, h) = (layout.width() + cx.px(8), layout.height());
+            let plate = Rect::new(x - w / 2, y - h / 2, w, h);
+            cx.fill(plate, cx.color(Tone::Surface));
+            let tone = if active {
+                Tone::AccentText
+            } else {
+                Tone::TextSecondary
+            };
+            cx.draw_text(&layout, plate.x + cx.px(4), plate.y, cx.color(tone));
+        }
+        let cut = Chamfer::control(cx.px(size::CUT));
+        // Moved tiles are in front of the others.
+        for front in [false, true] {
+            for (child, place) in children.iter().zip(&self.places) {
+                let moving =
+                    matches!(state.action, Action::Moving { .. }) && self.is_selected(place.id);
+                if moving != front {
+                    continue;
+                }
+                let rect = self.rect(place, state, scale);
+                let selected = self.is_selected(place.id);
+                let hovered = state.hovered == Some(place.id);
+                let (fill, edge, width) = match (selected, hovered) {
+                    (true, _) => (Tone::AccentPlane, Tone::Accent, line),
+                    (_, true) => (Tone::Hover, Tone::LineStrong, line),
+                    _ => (Tone::Raised, Tone::Line, line),
+                };
+                cx.shape(rect, cut, cx.color(fill), Some((cx.color(edge), width)));
+                cx.child(child);
+                if cx.is_focus_visible() && state.current == Some(place.id) {
+                    let reach = cx.px(4);
+                    let ring = Chamfer::control(cx.px(size::CUT) + reach * 3 / 5);
+                    let color = (cx.color(Tone::Accent), cx.px(2));
+                    cx.shape(rect.inset(-reach), ring, Color::TRANSPARENT, Some(color));
+                }
+            }
+        }
+        if let Action::Framing { x, y } = state.action {
+            let frame = frame((x, y), state.pointer);
+            let accent = cx.color(Tone::Accent);
+            cx.shape(
+                frame,
+                Chamfer::NONE,
+                accent.with_alpha(36),
+                Some((accent, line)),
+            );
+        }
+        if cx.is_focus_visible() && state.current.is_none() {
+            cx.focus_inside(area, Chamfer::NONE);
+        }
+    }
+
+    fn event(
+        &self,
+        state: &mut FieldState,
+        children: &mut Children<M>,
+        event: &Event<'_>,
+        cx: &mut EventCx<'_, M>,
+    ) {
+        let scale = cx.theme().scale;
+        match event {
+            Event::Hover(false) => {
+                state.hovered = None;
+                cx.repaint();
+            }
+            Event::Focus(true) => {
+                if state.current.is_none() {
+                    state.current = self.selected.first().copied();
+                }
+            }
+            Event::Key(key) => self.key(state, children, key, cx),
+            Event::Pointer(p) => {
+                let before = core::mem::replace(&mut state.pointer, (p.x, p.y));
+                let over = self.tile_at(state, scale, p.x, p.y);
+                match p.action {
+                    PointerAction::Move => {
+                        if state.hovered != over && state.action == Action::None {
+                            state.hovered = over;
+                            cx.repaint();
+                        }
+                        match state.action {
+                            Action::Pressed { x, y, .. } => {
+                                let far = (p.x - x).abs().max((p.y - y).abs()) > cx.px(SLACK);
+                                if far && self.on_move.is_some() {
+                                    state.action = Action::Moving { x, y };
+                                    self.arrange(state, children, cx);
+                                }
+                            }
+                            Action::Moving { .. } => {
+                                cx.set_cursor(Cursor::Move);
+                                self.arrange(state, children, cx);
+                            }
+                            Action::Framing { .. } => cx.repaint(),
+                            Action::Panning { .. } => {
+                                cx.set_cursor(Cursor::Move);
+                                self.pan_by(state, p.x - before.0, p.y - before.1, cx);
+                                self.arrange(state, children, cx);
+                            }
+                            Action::None => {}
+                        }
+                    }
+                    PointerAction::Down(Button::Middle, _) => {
+                        state.action = Action::Panning { x: p.x, y: p.y };
+                        cx.handled();
+                    }
+                    PointerAction::Down(button @ (Button::Left | Button::Right), clicks) => {
+                        let several = p.modifiers.control || p.modifiers.shift;
+                        state.current = over;
+                        let mut only = None;
+                        match over {
+                            Some(id) if several && button == Button::Left => {
+                                let mut ids = self.selected.clone();
+                                match ids.iter().position(|i| *i == id) {
+                                    Some(at) => _ = ids.remove(at),
+                                    None => ids.push(id),
+                                }
+                                self.select(ids, cx);
+                            }
+                            Some(id) if self.is_selected(id) => only = Some(id),
+                            Some(id) => self.select(alloc::vec![id], cx),
+                            None if !several => self.select(Vec::new(), cx),
+                            None => {}
+                        }
+                        if button == Button::Left {
+                            state.action = match over {
+                                Some(_) => Action::Pressed {
+                                    x: p.x,
+                                    y: p.y,
+                                    only,
+                                },
+                                None => Action::Framing { x: p.x, y: p.y },
+                            };
+                            if clicks == 2
+                                && let (Some(id), Some(on_activate)) = (over, &self.on_activate)
+                            {
+                                state.action = Action::None;
+                                cx.emit(on_activate(id));
+                            }
+                        }
+                        cx.handled();
+                    }
+                    PointerAction::Up(_) => {
+                        match state.action {
+                            Action::Pressed { only: Some(id), .. } if self.selected.len() > 1 => {
+                                self.select(alloc::vec![id], cx);
+                            }
+                            Action::Moving { .. } => {
+                                let (dx, dy) = self.shift(state, scale);
+                                self.move_tiles(&self.selected, dx, dy, cx);
+                            }
+                            Action::Framing { x, y } => {
+                                let frame = frame((x, y), (p.x, p.y));
+                                if frame.w > cx.px(SLACK) || frame.h > cx.px(SLACK) {
+                                    let inside = self
+                                        .places
+                                        .iter()
+                                        .filter(|t| self.rect(t, state, scale).intersects(&frame));
+                                    let mut ids: Vec<u64> = inside.map(|t| t.id).collect();
+                                    if p.modifiers.control || p.modifiers.shift {
+                                        let kept =
+                                            self.selected.iter().filter(|s| !ids.contains(s));
+                                        let kept: Vec<u64> = kept.copied().collect();
+                                        ids.extend(kept);
+                                    }
+                                    self.select(ids, cx);
+                                }
+                            }
+                            _ => {}
+                        }
+                        state.action = Action::None;
+                        self.arrange(state, children, cx);
+                    }
+                    PointerAction::Wheel(dx, dy) => {
+                        if self.pan_by(state, dx, dy, cx) {
+                            self.arrange(state, children, cx);
+                            cx.handled();
+                        }
+                    }
+                    PointerAction::Down(..) => {}
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn takes_pointer(&self) -> bool {
+        true
+    }
+
+    fn clips(&self) -> bool {
+        true
+    }
+
+    fn focus(&self, _: &FieldState) -> Focus {
+        if self.on_select.is_some() {
+            Focus::Own
+        } else {
+            Focus::None
+        }
+    }
+
+    fn semantics(&self, _: &FieldState) -> Option<Semantics> {
+        let labels: Vec<&str> = self.places.iter().map(|p| p.label.as_str()).collect();
+        let label = if self.label.is_empty() {
+            labels.join(" | ")
+        } else {
+            self.label.clone()
+        };
+        let value = alloc::format!("{}/{}", self.selected.len(), self.places.len());
+        Some(Semantics::new(Role::Field, label).value(value))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lines_are_straight_or_diagonal() {
+        for horizontal in [true, false] {
+            for (a, b) in (-9..9).flat_map(|a| (-9..9).map(move |b| (a * 11, b * 7))) {
+                let points = route((3, 5), (3 + a, 5 + b), horizontal, 12);
+                assert_eq!(points[0], (3.0, 5.0));
+                assert_eq!(*points.last().unwrap(), ((3 + a) as f32, (5 + b) as f32));
+                for pair in points.windows(2) {
+                    let (dx, dy) = ((pair[1].0 - pair[0].0).abs(), (pair[1].1 - pair[0].1).abs());
+                    assert!(dx == 0.0 || dy == 0.0 || dx == dy, "{points:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn lines_leave_facing_sides() {
+        let a = Rect::new(0, 0, 100, 40);
+        let to = |x, y| ends(a, Rect::new(x, y, 100, 40), 48);
+        assert_eq!(to(200, 300), ((100, 20), (200, 320), true));
+        assert_eq!(to(20, 100), ((50, 40), (70, 100), false));
+        assert_eq!(to(120, 100), ((50, 40), (170, 100), false));
+        let back = ends(Rect::new(200, 0, 100, 40), a, 48);
+        assert_eq!(back, ((200, 20), (100, 20), true));
+    }
+}
