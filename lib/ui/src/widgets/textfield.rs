@@ -25,6 +25,7 @@ pub struct TextField<M> {
     problem: bool,
     enabled: bool,
     bare: bool,
+    selects: bool,
     clear: Option<String>,
     on_input: Option<Box<dyn Fn(String) -> M>>,
     on_submit: Option<M>,
@@ -43,6 +44,7 @@ pub fn text_field<M>(value: impl Into<String>) -> TextField<M> {
         problem: false,
         enabled: true,
         bare: false,
+        selects: false,
         clear: None,
         on_input: None,
         on_submit: None,
@@ -109,6 +111,15 @@ impl<M> TextField<M> {
     /// Without plane and line, for a field that is a bar of its own.
     pub fn bare(self) -> Self {
         Self { bare: true, ..self }
+    }
+
+    /// Everything is selected when it gets the focus, so that typing replaces
+    /// it: for a value that is there to be changed as a whole.
+    pub fn select_on_focus(self) -> Self {
+        Self {
+            selects: true,
+            ..self
+        }
     }
 
     /// Adds a button that empties the field; `label` is its tooltip.
@@ -434,7 +445,7 @@ impl<M: Clone + 'static> Widget<M> for TextField<M> {
             }
             Event::Focus(on) => {
                 // Arriving by keyboard selects all, as forms expect.
-                if *on && cx.core.focus_visible {
+                if *on && (cx.core.focus_visible || self.selects) {
                     state.document.select_all();
                 }
                 state.cursor.touch(cx.now());

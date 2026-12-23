@@ -175,6 +175,8 @@ contract synordel.desktop.ShellControl version 1 {
     /// Global shortcuts the compositor reserves:
     /// - `intent` (Ctrl+Space), `lock` (Ctrl+Alt+L, Super+L)
     /// - `overview`: Super alone, or Ctrl+Tab while Ctrl stays held
+    /// - `overview-end`: Ctrl was released after such an `overview`, so the
+    ///   user has chosen
     /// - `next-window`, `previous-window`: Ctrl(+Shift)+Tab while an overlay is
     ///   visible; otherwise the compositor changes the window itself
     /// - `context-1` … `context-9` (Ctrl+Alt+digit), `context-next` and

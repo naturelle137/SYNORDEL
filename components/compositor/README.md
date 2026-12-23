@@ -52,7 +52,7 @@ Looks: `docs/design.md`.
 | Keys | Effect |
 |---|---|
 | Ctrl+Space | event `intent` |
-| Ctrl+Tab, Ctrl+Shift+Tab | next, previous window; held 350 ms: event `overview` |
+| Ctrl+Tab, Ctrl+Shift+Tab | next, previous window; held 350 ms: event `overview`, `overview-end` with the release of Ctrl |
 | Super | event `overview` |
 | Alt+F4 | close |
 | Ctrl+Alt or Super + arrows | halves, quarters, full size, minimise |

@@ -171,8 +171,8 @@ impl Desktop {
             self.keys.repeat = None;
         }
         let modifiers = self.keys.keyboard.modifiers();
-        if !modifiers.control {
-            self.keys.cycle = None;
+        if !modifiers.control && self.keys.cycle.take().is_some_and(|cycle| cycle.announced) {
+            self.announce("overview-end", false);
         }
         // Also after a shortcut: whoever knows the key as pressed learns it.
         while let Some(at) = self.keys.delivered.iter().position(|key| key.0 == usage) {

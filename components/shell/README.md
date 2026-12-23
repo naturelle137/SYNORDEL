@@ -1,0 +1,67 @@
+# Desktop shell
+
+The bar, the rail, the object field of the current context, the overview, the
+intent overlay and reports. Only holder of `ShellControl` and `Consent`. Looks:
+`docs/design.md`. Every part is an interface on a layer of its own (`src/view`);
+all of them show one `State` and are told when it changes.
+
+| Layer | Part |
+|---|---|
+| panel top, left | `Bar`, `Rail` |
+| background | `Plane`: tiles of the current context |
+| notice | `Notices`: reports, 8 s each; only as large as they are |
+| overlay, whole screen | `Stage`: the one thing that is open (goal, overview, menu, question, greeting). A press beside it closes it |
+
+## Contexts
+
+An object of kind `system/context`. Its members are related with `contains`.
+Its properties are written by this component only:
+
+| Property | Content |
+|---|---|
+| `order` (Int), `active` (Time) | place among the tabs, last use |
+| `tiles` (Bytes) | first line `1`, then `<object id> <x> <y>` in logical pixels |
+| `views` (Bytes) | first line `1`, then `<component> <object id or -> <x> <y> <width> <height> <-, m, M>`, from the bottom to the top |
+
+- The number of a context for the compositor is made from its identity, so
+  windows keep their context when the shell restarts.
+- A store without contexts gets one for each of the two newest collections, and
+  the user is greeted.
+- Closing a context moves it to Recovery; its views close and come back with it.
+- An object created through the desktop appears in the current context.
+
+## Views
+
+Views are saved 1.5 s after the last change, for each context whose views have
+been opened again in this session. The pause is longer than the end of the
+system takes; an end the user has asked for here saves at once and then stops
+saving. `ShellControl.place_window` gives a window its place before the
+component is started, and after a restart of the compositor.
+
+## Goals
+
+A single plan runs at once if its confidence is 90 or more and it either
+changes nothing or is one reversible step. Everything else is shown first; a
+plan with an irreversible step needs Ctrl+Enter or its button. The steps
+`object.open` and `component.open` are done by the shell, which shows a view
+that is open already. The last 50 goals are in an object of kind
+`system/goals`.
+
+## Actions for others
+
+`context.create`, `.open`, `.close`, `.show`, `.hide` and `desktop.overview`
+(`src/offers.rs`), with phrases. The bar uses them as well, so everything is in
+the same log. The parameter `context` takes a name or an identity; it has no
+choices, because a new registration would end the undo of earlier calls.
+
+## Log
+
+`synordel: desktop ready after … ms`: plane, bar and rail are on screen, with
+their objects.
+
+## Tests
+
+`cargo test -p synordel-shell` runs the shell with the real compositor, store
+engine, settings, actions and intent service (`tests/common`); display, input
+and component manager are played. Pictures: `build/shell`. In the machine:
+`tests/system/desktop*.steps`.

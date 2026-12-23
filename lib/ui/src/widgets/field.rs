@@ -132,6 +132,8 @@ struct Plane<M> {
     edges: Vec<Edge>,
     selected: Vec<u64>,
     raster: bool,
+    /// Colour below the field, for the names of relations on their lines.
+    ground: Tone,
     label: String,
     on_select: Option<Box<dyn Fn(Vec<u64>) -> M>>,
     on_move: Option<Box<dyn Fn(Vec<(u64, i32, i32)>) -> M>>,
@@ -165,6 +167,7 @@ pub fn field<M: Clone + 'static>(tiles: impl IntoIterator<Item = Tile<M>>) -> Fi
             edges: Vec::new(),
             selected: Vec::new(),
             raster: true,
+            ground: Tone::Surface,
             label: String::new(),
             on_select: None,
             on_move: None,
@@ -188,6 +191,12 @@ impl<M> Field<M> {
     /// Points in the background.
     pub fn raster(mut self, raster: bool) -> Self {
         self.plane.raster = raster;
+        self
+    }
+
+    /// Colour the field lies on, if it is not that of a window.
+    pub fn ground(mut self, tone: Tone) -> Self {
+        self.plane.ground = tone;
         self
     }
 
@@ -228,6 +237,8 @@ pub struct FieldState {
     hovered: Option<u64>,
     /// Tile the keyboard is on.
     current: Option<u64>,
+    /// Of the last layout.
+    scale: synordel_gfx::Scale,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -503,6 +514,7 @@ impl<M: Clone + 'static> Widget<M> for Plane<M> {
             limits.full_height(cx.px(320)),
         );
         let scale = cx.theme().scale;
+        state.scale = scale;
         for (child, place) in children.iter_mut().zip(&self.places) {
             let rect = self.rect(place, state, scale);
             cx.place(child, Limits::exactly(rect.w, rect.h), rect.x, rect.y);
@@ -561,7 +573,7 @@ impl<M: Clone + 'static> Widget<M> for Plane<M> {
             let layout = cx.text(label, &style, &LayoutOptions::label(cx.px(160) as f32));
             let (w, h) = (layout.width() + cx.px(8), layout.height());
             let plate = Rect::new(x - w / 2, y - h / 2, w, h);
-            cx.fill(plate, cx.color(Tone::Surface));
+            cx.fill(plate, cx.color(self.ground));
             let tone = if active {
                 Tone::AccentText
             } else {
@@ -750,6 +762,12 @@ impl<M: Clone + 'static> Widget<M> for Plane<M> {
 
     fn clips(&self) -> bool {
         true
+    }
+
+    fn menu_anchor(&self, state: &FieldState) -> Option<Rect> {
+        let current = state.current?;
+        let place = self.places.iter().find(|p| p.id == current)?;
+        Some(self.rect(place, state, state.scale))
     }
 
     fn focus(&self, _: &FieldState) -> Focus {

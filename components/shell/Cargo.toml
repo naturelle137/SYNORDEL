@@ -1,0 +1,26 @@
+[package]
+name = "synordel-shell"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The desktop: bars, object field of a context, overview, intent overlay, reports"
+
+[package.metadata.synordel]
+name = "shell"
+
+[dependencies]
+synordel-action-kit.workspace = true
+synordel-appkit.workspace = true
+synordel-i18n.workspace = true
+synordel-idl.workspace = true
+synordel-rt.workspace = true
+
+[dev-dependencies]
+synordel-actions = { path = "../actions" }
+synordel-appkit = { workspace = true, features = ["testing"] }
+synordel-compositor = { path = "../compositor" }
+synordel-console = { path = "../console" }
+synordel-contracts.workspace = true
+synordel-intent = { path = "../intent" }
+synordel-settings = { path = "../settings" }
+synordel-teststore.workspace = true

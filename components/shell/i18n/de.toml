@@ -1,0 +1,232 @@
+[context]
+new = "Neuer Kontext"
+numbered = "Neuer Kontext {number:number}"
+start = "Start"
+first = "Beim Einrichten angelegt"
+added = "Auf die Fläche gelegt"
+removed = "Von der Fläche genommen"
+created = "Kontext {name} angelegt."
+closed = "Kontext {name} geschlossen. Seine Objekte bleiben erhalten."
+last = "Ein Kontext bleibt immer offen."
+unknown = "Diesen Kontext gibt es nicht."
+show_done = { one = "Das Objekt liegt jetzt in {name}.", other = "{count} Objekte liegen jetzt in {name}." }
+show_same = "Das liegt schon in {name}."
+hide_done = { one = "Das Objekt liegt nicht mehr in {name}. Im Objektraum findest du es weiter.", other = "{count} Objekte liegen nicht mehr in {name}. Im Objektraum findest du sie weiter." }
+hide_same = "Das liegt nicht in {name}."
+
+[parameter]
+name = "Name"
+object = "Objekt"
+context = "Kontext"
+
+[action]
+create_label = "Kontext anlegen"
+create_description = "Legt einen neuen, leeren Kontext an und zeigt ihn."
+create_sentence = "Kontext[ {{name}}] anlegen"
+open_label = "Kontext wechseln"
+open_description = "Zeigt einen anderen Kontext mit seinen Objekten und Sichten."
+open_sentence = "Zum Kontext {{context}} wechseln"
+close_label = "Kontext schließen"
+close_description = "Schließt einen Kontext mit seinen Sichten. Seine Objekte bleiben erhalten."
+close_sentence = "[Kontext {{context}}|Diesen Kontext] schließen"
+show_label = "Im Kontext zeigen"
+show_description = "Legt Objekte auf die Fläche eines Kontexts."
+show_sentence = "{{object}} [im Kontext {{context}}|in diesem Kontext] zeigen"
+hide_label = "Aus dem Kontext nehmen"
+hide_description = "Nimmt Objekte von der Fläche. Die Objekte bleiben erhalten."
+hide_sentence = "{{object}} [aus dem Kontext {{context}}|aus diesem Kontext] nehmen"
+overview_label = "Übersicht zeigen"
+overview_description = "Zeigt alle offenen Sichten in allen Kontexten."
+overview_sentence = "Übersicht zeigen"
+
+[relation]
+contains = "enthält"
+derived = "daraus entstanden"
+about = "gehört dazu"
+
+[bar]
+ask = "Was möchtest du tun?"
+goal = "Sagen, was du tun möchtest"
+overview = "Übersicht"
+activity = "Verlauf"
+requests = { one = "{count} Anfrage wartet auf dich", other = "{count} Anfragen warten auf dich" }
+keymap = "Tastaturbelegung"
+calendar = "Kalender"
+volatile = "Objekte liegen nur im Arbeitsspeicher"
+
+[rail]
+power = "Ausschalten und neu starten"
+
+[menu]
+open = "Öffnen"
+rename = "Umbenennen …"
+more = "Weitere Aktionen"
+hide = "Aus dem Kontext nehmen"
+discard = "Löschen"
+selected = { one = "{count} Objekt", other = "{count} Objekte" }
+new_note = "Neue Notiz"
+new_collection = "Neue Sammlung …"
+arrange = "Nach Beziehungen ordnen"
+rename_context = "Kontext umbenennen …"
+undo = "Letzte Aktion rückgängig machen"
+left = "Nach links"
+right = "Nach rechts"
+close_context = "Kontext schließen"
+show = "Zeigen"
+move_to = "In anderen Kontext"
+close = "Schließen"
+
+[empty]
+title = "Dieser Kontext ist leer"
+hint = "Sag, was du vorhast. Was dabei entsteht, liegt danach hier."
+action = "Was möchtest du tun?"
+
+[name]
+placeholder = "Name"
+change = "Neuer Name"
+rename = "Umbenennen"
+create = "Anlegen"
+
+[application]
+start = "Starten"
+new = "Neue Sicht"
+close = "Alle Sichten schließen"
+details = "In „System“ ansehen"
+
+[power]
+restart = "Neu starten …"
+off = "Ausschalten …"
+
+[keymap]
+title = "Tastaturbelegung"
+de = "Deutsch"
+us = "Englisch (USA)"
+
+[calendar]
+week = "KW"
+before = "Voriger Monat"
+after = "Nächster Monat"
+today = "Heute"
+
+[activity]
+title = "Verlauf"
+empty = "Hier steht, was du und deine Agenten getan haben. Fast alles lässt sich zurücknehmen."
+undone = "rückgängig gemacht"
+refused = "nicht erlaubt"
+asks = "{holder} fragt dich"
+look = "Ansehen"
+
+[answer]
+undo = "Rückgängig"
+details = "Ansehen"
+reopen = "Erneut öffnen"
+end = "Beenden"
+close = "Schließen"
+
+[undo]
+done = "Rückgängig gemacht."
+gone = "Das lässt sich nicht mehr zurücknehmen."
+changed = "Das geht nicht mehr: Etwas davon wurde inzwischen geändert."
+
+[open]
+nothing = "Es gibt keine Anwendung, die „{name}“ öffnet."
+running = "„{name}“ läuft schon."
+failed = "„{name}“ startet nicht."
+
+[window]
+silent = "„{title}“ antwortet nicht."
+
+[overview]
+title = "Übersicht"
+new = "Neuer Kontext"
+empty = "Keine offenen Sichten"
+views = { one = "{count} Sicht", other = "{count} Sichten" }
+objects = { zero = "leer", one = "{count} Objekt", other = "{count} Objekte" }
+
+[goal]
+label = "Was möchtest du tun?"
+placeholder = "Was möchtest du tun?"
+unknown = "Das habe ich nicht verstanden."
+instead = "Meintest du das?"
+which = "Was davon meinst du?"
+run = "Ausführen"
+run_final = "Endgültig ausführen"
+back = "Zurück"
+steps = { one = "Ein Schritt", other = "Plan in {count} Schritten" }
+final_hint = "Strg+Enter"
+proposed = "Vorschlag: {who}"
+rules = "feste Regeln"
+expired = "Der Plan ist zu alt. Sag noch einmal, was du möchtest."
+denied = "Dieser Plan ist nicht erlaubt."
+failed = "Das hat nicht geklappt. Es wurde nichts verändert."
+history = "Letzte Absichten"
+
+[key]
+goal = "Strg+Leertaste"
+enter = "Enter"
+escape = "Esc"
+
+[keys]
+run = "ausführen"
+open = "öffnen"
+show = "zeigen"
+accept = "übernehmen"
+choose = "auswählen"
+close = "schließen"
+
+[consent]
+title = "{holder} bittet um deine Zustimmung"
+text = "Das lässt sich nicht rückgängig machen. Ohne dein Ja geschieht nichts."
+allow = "Einmal erlauben"
+refuse = "Ablehnen"
+given = "Erlaubt. {holder} kann es jetzt noch einmal versuchen."
+refused = "Abgelehnt. {holder} hat nichts verändert."
+expired = "Diese Anfrage ist abgelaufen."
+
+[end]
+off = "Rechner ausschalten?"
+off_do = "Ausschalten"
+restart = "System neu starten?"
+restart_do = "Neu starten"
+text = "Alles ist gespeichert. Was jetzt offen ist, liegt beim nächsten Start wieder an seinem Platz."
+volatile = "Deine Objekte liegen nur im Arbeitsspeicher. Sie gehen dabei verloren."
+cancel = "Abbrechen"
+
+[greeting]
+title = "Willkommen bei Synordel"
+subtitle = "Drei Dinge, dann kennst du dich aus."
+objects = "Alles ist ein Objekt"
+objects_text = "Ein Doppelklick öffnet es. Linien zeigen, was zusammengehört."
+goal = "Sag, was du vorhast"
+goal_text = "{keys} drücken, schreiben, fertig. Du siehst vorher, was geschieht."
+safe = "Nichts geht verloren"
+safe_text = "Gespeichert wird von selbst, und jede Fassung bleibt. Strg+Z nimmt zurück."
+try = "Gleich probieren"
+start = "Los geht’s"
+
+[health]
+restarted = "{name} wurde neu gestartet. Nichts ging verloren."
+failed = "{name} startet nicht mehr. Der Grund steht in „System“."
+ended = "„{name}“ wurde unerwartet beendet. Gespeichertes ist noch da."
+input = "Der Eingabetreiber"
+display = "Der Bildschirmtreiber"
+disk = "Der Datenträgertreiber"
+devices = "Die Geräteverwaltung"
+storage = "Der Objektspeicher"
+compositor = "Die Fensterverwaltung"
+settings = "Der Einstellungsdienst"
+actions = "Der Aktionsdienst"
+intent = "Der Absichtsdienst"
+
+[volatile]
+warning = "Deine Objekte gehen beim Ausschalten verloren: {why}"
+no_disk = "Es gibt keinen Datenträger."
+no_partition = "Kein Datenträger ist für Synordel eingerichtet."
+foreign = "Auf dem Datenträger liegt etwas anderes, das nicht überschrieben wird."
+newer = "Der Datenträger gehört zu einer neueren Version von Synordel."
+damaged = "Der Objektspeicher auf dem Datenträger ist beschädigt."
+failed = "Der Datenträger lässt sich nicht lesen."
+
+[problem]
+gone = "Der Dienst wurde unterbrochen. Versuche es noch einmal."
+setting = "Die Einstellung konnte nicht gespeichert werden."
