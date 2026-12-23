@@ -607,11 +607,31 @@ pub fn profile_changed(thread: &Arc<Thread>) {
     }
 }
 
-/// Brings the times of what runs right now up to date, for statistics.
-pub fn account_all() {
-    for cpu in percpu::all() {
-        cpu.queue.lock().account(cpu, time::now());
+/// Processor time of threads that run right now and is not in their counters
+/// yet, for those that satisfy `f`.
+pub fn running_time(f: impl Fn(&Thread) -> bool) -> u64 {
+    percpu::all()
+        .filter_map(|cpu| {
+            let queue = cpu.queue.lock();
+            let (thread, time) = queue.running_time(cpu, time::now())?;
+            f(thread).then_some(time)
+        })
+        .sum()
+}
+
+/// Busy and idle time of a processor up to now.
+pub fn processor_time(cpu: &PerCpu) -> (u64, u64) {
+    let queue = cpu.queue.lock();
+    let mut busy = cpu.busy_ns.load(Ordering::Relaxed);
+    let mut idle = cpu.idle_ns.load(Ordering::Relaxed);
+    if let Some((thread, time)) = queue.running_time(cpu, time::now()) {
+        *(if thread.is_idle() {
+            &mut idle
+        } else {
+            &mut busy
+        }) += time;
     }
+    (busy, idle)
 }
 
 // ---- interrupts ----------------------------------------------------------------

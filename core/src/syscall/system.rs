@@ -133,7 +133,6 @@ pub fn info(a: &Arguments) -> Outcome {
     let (address, len) = (a[2], a[3]);
     if a[1] == Topic::Domain as u64 {
         let domain: Arc<Domain> = table.get(handle(a[0]), Rights::INSPECT)?;
-        sched::account_all();
         report(address, len, usercopy::bytes_of(&domain.stats()))
     } else if a[1] == Topic::MemorySize as u64 {
         let memory: Arc<Memory> = table.get(handle(a[0]), Rights::INSPECT)?;
@@ -143,18 +142,19 @@ pub fn info(a: &Arguments) -> Outcome {
         report(address, len, usercopy::bytes_of(&system_stats()))
     } else if a[1] == Topic::AllDomains as u64 {
         system()?;
-        sched::account_all();
         let stats: Vec<DomainStats> = domain::all().iter().map(|d| d.stats()).collect();
         report_all(address, len, &stats)
     } else if a[1] == Topic::Processors as u64 {
         system()?;
-        sched::account_all();
         let stats: Vec<CpuStats> = percpu::all()
-            .map(|c| CpuStats {
-                id: c.id.load(Ordering::Relaxed),
-                apic_id: c.apic_id.load(Ordering::Relaxed),
-                busy_ns: c.busy_ns.load(Ordering::Relaxed),
-                idle_ns: c.idle_ns.load(Ordering::Relaxed),
+            .map(|c| {
+                let (busy_ns, idle_ns) = sched::processor_time(c);
+                CpuStats {
+                    id: c.id.load(Ordering::Relaxed),
+                    apic_id: c.apic_id.load(Ordering::Relaxed),
+                    busy_ns,
+                    idle_ns,
+                }
             })
             .collect();
         report_all(address, len, &stats)

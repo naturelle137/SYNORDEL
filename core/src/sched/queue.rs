@@ -285,15 +285,27 @@ impl RunQueue {
         unsafe { self.unlink(this, head) }
     }
 
-    /// Charges the time since the last call to the running thread.
+    /// Time the processor has worked since `account`, without what the host
+    /// has taken away.
+    fn unaccounted(&self, cpu: &PerCpu, now: u64) -> u64 {
+        now.saturating_sub(self.accounted)
+            .saturating_sub(cpu.steal.read() - self.stolen)
+    }
+
+    /// For statistics: the running thread and its time that is not in its
+    /// counter yet. While the host has stopped the processor the number may
+    /// be too high; it is corrected with the next report.
+    pub fn running_time(&self, cpu: &PerCpu, now: u64) -> Option<(&Arc<Thread>, u64)> {
+        Some((self.current.as_ref()?, self.unaccounted(cpu, now)))
+    }
+
+    /// Charges the time since the last call to the running thread. Only by
+    /// the processor itself: the host reports stolen time when it lets the
+    /// processor run again.
     pub fn account(&mut self, this: &PerCpu, now: u64) {
-        let elapsed = now.saturating_sub(self.accounted);
-        // The report arrives when the processor runs again, possibly after
-        // another one has accounted for this one: keep what does not fit.
-        let stolen = (this.steal.read() - self.stolen).min(elapsed);
-        let time = elapsed - stolen;
+        let time = self.unaccounted(this, now);
         self.accounted = self.accounted.max(now);
-        self.stolen += stolen;
+        self.stolen = this.steal.read();
         let Some(current) = &self.current else { return };
         if current.is_idle() {
             this.idle_ns.fetch_add(time, Ordering::Relaxed);
@@ -455,6 +467,13 @@ fn steal(this: &PerCpu, rank: u32) -> Option<Arc<Thread>> {
             thread
                 .cpu
                 .store(this.id.load(Ordering::Relaxed), Ordering::Release);
+            // More where that came from: pass the call on instead of leaving
+            // it to the timer of the busy processor.
+            let next = queue.stealable(IDLE.load(Ordering::SeqCst) & !bit);
+            drop(queue);
+            if let Some(next) = next {
+                super::wake_idle(this, next);
+            }
             return Some(thread);
         }
     }

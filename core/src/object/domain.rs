@@ -233,7 +233,8 @@ impl Domain {
             handles: self.handles.len(),
             memory_bytes: self.account.used(),
             memory_limit: self.account.limit(),
-            cpu_ns: self.cpu_ns.load(Ordering::Relaxed),
+            cpu_ns: self.cpu_ns.load(Ordering::Relaxed)
+                + sched::running_time(|t| core::ptr::eq(Arc::as_ptr(&t.domain), self)),
             ipc_messages: self.messages.load(Ordering::Relaxed),
         }
     }
