@@ -244,6 +244,7 @@ impl Desktop {
             placement: Placement::Free,
             awaiting: None,
             free: frame,
+            cramped: None,
             minimized: false,
             closing: Default::default(),
             placed: false,

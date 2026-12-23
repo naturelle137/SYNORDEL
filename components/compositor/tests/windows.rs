@@ -800,6 +800,23 @@ fn scale_and_display() {
     stage.settle();
     let after = stage.frame_of(id);
     assert!((after.w - before.w).abs() <= 1 && (after.h - before.h).abs() <= 1);
+    // One that has no room any more is fitted, and comes back as it was.
+    let large = stage.window("Groß", 700, 500);
+    let before = stage.frame_of(large);
+    stage.act(|desktop| desktop.set_scale(200)).unwrap();
+    stage.settle();
+    let area = Rect::new(112, 72, 1280 - 112, 800 - 72);
+    assert!(
+        area.contains_rect(&stage.frame_of(large)),
+        "{:?}",
+        stage.frame_of(large)
+    );
+    stage.act(|desktop| desktop.set_scale(150)).unwrap();
+    stage.settle();
+    stage.act(|desktop| desktop.set_scale(100)).unwrap();
+    stage.settle();
+    assert_eq!(stage.frame_of(large), before);
+    stage.remove(large);
     for percent in [0, 99, 301, u32::MAX] {
         let refused = stage.act(|desktop| desktop.set_scale(percent));
         assert_eq!(refused, Err(ShellError::BadSize));

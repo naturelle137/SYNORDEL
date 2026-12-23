@@ -812,12 +812,6 @@ impl Desktop {
             return Ok(());
         }
         self.metrics = Metrics::new(Scale::new(percent));
-        // To the nearest pixel, so that nothing is lost on the way back.
-        let scaled = |length: i32| {
-            let length = i64::from(length) * i64::from(percent);
-            (length + i64::from(old / 2)).div_euclid(i64::from(old)) as i32
-        };
-        let before = Metrics::new(Scale::new(old));
         self.arrange();
         for id in self.order.clone() {
             let (origin, metrics) = (self.area, self.metrics);
@@ -826,14 +820,42 @@ impl Desktop {
             };
             let least = metrics.smallest(window.min);
             let free = window.free;
-            let content = before.content(free, false);
+            let known = window.cramped.filter(|cramped| cramped.fitted == free);
+            let (wished, from) = match known {
+                Some(cramped) => (cramped.wished, cramped.percent),
+                None => (free.translate(-area.x, -area.y), old),
+            };
+            // To the nearest pixel, so that nothing is lost on the way back.
+            let scaled = |length: i32| {
+                let length = i64::from(length) * i64::from(percent);
+                (length + i64::from(from / 2)).div_euclid(i64::from(from)) as i32
+            };
+            let content = Metrics::new(Scale::new(from)).content(wished, false);
             let (width, height) = metrics.frame_size((scaled(content.w), scaled(content.h)), false);
-            window.free = Rect::new(
-                origin.x + scaled(free.x - area.x),
-                origin.y + scaled(free.y - area.y),
+            let same = Rect::new(
+                origin.x + scaled(wished.x),
+                origin.y + scaled(wished.y),
                 width.max(least.0),
                 height.max(least.1),
             );
+            // What was on the screen completely stays there.
+            window.free = match known.is_some() || area.contains_rect(&free) {
+                true => {
+                    let (w, h) = (
+                        same.w.min(origin.w).max(least.0),
+                        same.h.min(origin.h).max(least.1),
+                    );
+                    let x = same.x.min(origin.right() - w).max(origin.x);
+                    let y = same.y.min(origin.bottom() - h).max(origin.y);
+                    Rect::new(x, y, w, h)
+                }
+                false => same,
+            };
+            window.cramped = (window.free != same).then_some(super::surface::Cramped {
+                fitted: window.free,
+                wished,
+                percent: from,
+            });
             let placement = window.placement;
             if let Some(target) = self.place(id, placement) {
                 self.retarget(id, target, placement, None);

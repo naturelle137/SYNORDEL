@@ -109,12 +109,25 @@ pub struct Window {
     pub awaiting: Option<Awaiting>,
     /// Frame to return to from another placement.
     pub free: Rect,
+    /// A larger scale has left no room for it as it was.
+    pub cramped: Option<Cramped>,
     pub minimized: bool,
     pub closing: Closing,
     /// The shell has said where it belongs.
     pub placed: bool,
     /// Drawn title bar.
     pub bar: Bar,
+}
+
+/// What a window was like before it had to be fitted into the screen, so that
+/// the way back to the former scale leads to it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Cramped {
+    /// `free` as long as nobody has moved it since.
+    pub fitted: Rect,
+    /// From the corner of the area, at this scale.
+    pub wished: Rect,
+    pub percent: u32,
 }
 
 pub struct LayerInfo {
