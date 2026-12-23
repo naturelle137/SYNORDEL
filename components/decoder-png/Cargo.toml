@@ -1,0 +1,17 @@
+[package]
+name = "synordel-decoder-png"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Decoder for PNG pictures without any permissions"
+
+[package.metadata.synordel]
+name = "decoder-png"
+
+[dependencies]
+miniz_oxide = { version = "0.9", default-features = false, features = ["with-alloc"] }
+synordel-contracts.workspace = true
+synordel-rt.workspace = true
+
+[dev-dependencies]
+png = "0.18"

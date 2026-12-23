@@ -99,6 +99,12 @@ fn one_object() {
         let history = object.history().await.unwrap();
         assert_eq!(history.len(), 3);
         assert_eq!(history[2].id, first.head);
+        // The history of a branch lacks what was written on the others.
+        object.switch_branch("other").await.unwrap();
+        let on_branch = object.history().await.unwrap();
+        assert_eq!(on_branch, [history[2].clone()]);
+        assert_eq!(object.versions().await.unwrap(), history);
+        object.switch_branch("main").await.unwrap();
         let info = store.info(id).await.unwrap();
         assert_eq!((info.name.as_str(), info.versions), ("Neu", 3));
         assert_eq!(info.properties, [text("color", "blue")]);

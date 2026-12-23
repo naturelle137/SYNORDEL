@@ -155,6 +155,9 @@ contract synordel.storage.DataObject version 1 {
     method branch(name: string, version: VersionId) ! StoreError;
     method switch_branch(name: string) ! StoreError;
     method branches() -> list<string> ! StoreError;
+    /// The versions of all branches, newest first, as many as fit into a
+    /// message. `VersionInfo.branch` says where each was written.
+    method versions() -> list<VersionInfo> ! StoreError;
 
     /// Something about the object has changed, not only its content.
     event changed(head: VersionId);

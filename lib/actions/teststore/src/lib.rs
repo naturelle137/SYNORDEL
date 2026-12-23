@@ -695,6 +695,15 @@ impl data_object::Server for Object {
         let found = Object::read(self)?.branches(self.id).await;
         Ok(found.map_err(error)?.into_iter().map(|b| b.0).collect())
     }
+
+    async fn versions(&self, _: &data_object::Context) -> Reply<Vec<VersionInfo>> {
+        let found = Object::read(self)?.versions(self.id).await;
+        Ok(found
+            .map_err(error)?
+            .into_iter()
+            .map(version_info)
+            .collect())
+    }
 }
 
 struct Changes {

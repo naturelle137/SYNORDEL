@@ -572,6 +572,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "synordel-decoder-png"
+version = "0.1.0"
+dependencies = [
+ "miniz_oxide 0.9.1",
+ "png",
+ "synordel-contracts",
+ "synordel-rt",
+]
+
+[[package]]
 name = "synordel-demo-surface"
 version = "0.1.0"
 dependencies = [

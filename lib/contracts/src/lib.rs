@@ -34,6 +34,7 @@ contracts! {
     compositor "compositor.sidl",
     display "display.sidl",
     example "example.sidl",
+    image "image.sidl",
     input "input.sidl",
     intent "intent.sidl",
     manifest "manifest.sidl",

@@ -9,6 +9,7 @@
 | libm, core_maths | `lib/gfx`, `lib/ui` | MIT | square root and trigonometry without `std` |
 | unicode-segmentation | `lib/gfx`, `lib/ui` | MIT or Apache-2.0 | caret steps and words after UAX #29 |
 | png | `tools/assets`, `lib/appkit` (feature `testing`), tests | MIT or Apache-2.0 | contact sheets and reference pictures on the host; not in the system |
+| miniz_oxide | `components/decoder-png` | MIT, Zlib or Apache-2.0 | unpacks the pixels of PNG files; safe, without `std` |
 | uefi | `boot` | MIT or Apache-2.0 | typed access to the firmware interfaces |
 | blake3 (portable) | `boot` | CC0-1.0 or Apache-2.0 | checks kernel and bundle before the start |
 | clap, anyhow, serde, serde_json, toml | `xtask` | MIT or Apache-2.0 | command line, messages, configuration and QMP on the host; not in the system |

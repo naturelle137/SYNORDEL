@@ -525,6 +525,14 @@ impl data_object::Server for Object {
         let names = branches.into_iter().map(|(name, _)| name).collect();
         Ok(convert::fitting(names).0)
     }
+
+    async fn versions(&self, _: &data_object::Context) -> Result<Vec<VersionInfo>> {
+        self.may_read()?;
+        let versions = async |store: Store| store.versions(self.id).await;
+        let versions = self.vault.read(versions).await?;
+        let versions = versions.into_iter().map(convert::version_info).collect();
+        Ok(convert::fitting(versions).0)
+    }
 }
 
 // ---- several changes at once ---------------------------------------------------
