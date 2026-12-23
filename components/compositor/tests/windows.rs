@@ -557,7 +557,7 @@ fn an_overlay_gets_what_was_typed_before_it_was_there() {
     stage.chord(&[LEFT_CONTROL, SPACE]);
     stage.chord(&[A]);
     assert_eq!(stage.typed(id), "");
-    stage.wait(250);
+    stage.wait(3000);
     assert_eq!(stage.typed(id), "a");
 }
 

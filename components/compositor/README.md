@@ -33,7 +33,7 @@ Looks: `docs/design.md`.
   held keys, who gets it presses for held modifiers. Panels take it only with
   Ctrl+Alt+Tab.
 - **Shortcut for an overlay** (`intent`, `overview`): following keys wait up to
-  250 ms for the overlay, so typing on is safe.
+  3 s for the overlay, so typing on is safe.
 - **Clipboard:** `copy` within 10 s after a key or click in a window of the same
   connection; `paste` once within 2 s after Ctrl+V, Shift+Insert, Enter, Space
   or a click. Other typing opens nothing.

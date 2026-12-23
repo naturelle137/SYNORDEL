@@ -19,8 +19,9 @@ const REPEAT_PERIOD: Duration = Duration::from_nanos(1_000_000_000 / 30);
 /// Ctrl+Tab held longer than this opens the overview.
 const OVERVIEW_DELAY: Duration = Duration::from_millis(350);
 /// Typing goes on while the shell opens the overlay for a shortcut. These
-/// keys belong to the overlay, so they wait for it, but not longer than this.
-const OVERLAY_LIMIT: Duration = Duration::from_millis(250);
+/// keys belong to the overlay, so they wait for it, but not longer than this:
+/// normally some milliseconds, on a very busy computer more than a second.
+const OVERLAY_LIMIT: Duration = Duration::from_secs(3);
 const WAITING_KEYS: usize = 64;
 /// Steps of placing with the arrow keys, logical pixels; with Ctrl one pixel.
 const PLACE_STEP: i32 = 16;
