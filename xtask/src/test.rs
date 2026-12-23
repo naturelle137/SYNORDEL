@@ -3,7 +3,8 @@
 //!
 //! - `loader`: generations, fallback, display modes, error screen
 //! - `core`: self test of the kernel (`core-selftest`)
-//! - `abi`: every system call, from a program in the place of `init`
+//! - `abi`: system calls and component runtime, from programs that take the
+//!   place of `init`
 //! - `system`: one boot of the complete system for every script in
 //!   `tests/system/*.steps` (steps of `cargo xtask shot`)
 
@@ -23,10 +24,14 @@ use crate::image::{self, Generation};
 use crate::keyboard::{self, Layout};
 use crate::qemu::is_success;
 use crate::session::{MachineOptions, Picture, Session};
+use crate::symbols::Symbols;
 use crate::{bundle, compile, paths, shot};
 
-/// Crate that takes the place of `init` in the suite `abi`.
-const ABI_TEST: &str = "synordel-abi-test";
+/// Suite `abi`: name of the boot and crate that takes the place of `init`.
+const INIT_TESTS: [(&str, &str); 2] = [
+    ("syscalls", "synordel-abi-test"),
+    ("runtime", "synordel-rt-test"),
+];
 /// The loader's last words.
 const ENTERING: &str = "loader: entering core generation";
 
@@ -179,6 +184,14 @@ impl Runner<'_> {
             log: path,
         };
         print(&boot, &title, &log);
+        if !boot.passed && suite != Suite::Loader && self.options.machine.image.is_none() {
+            let kernel = compile::kernel(&self.options.compile);
+            // Only an aid: the failure itself is reported above.
+            let names = Symbols::read(&kernel).map(|symbols| symbols.explain(&log));
+            for line in names.unwrap_or_default() {
+                println!("  {line}");
+            }
+        }
         self.boots.push(boot);
     }
 
@@ -222,17 +235,20 @@ impl Runner<'_> {
     }
 
     fn abi(&mut self) {
-        self.boot(Suite::Abi, "syscalls", |runner, log| {
-            let program = compile::component(&runner.options.compile, ABI_TEST)?;
-            let (loader, mut system) = image::read_system(&runner.image)?;
-            let contents = bundle::Contents::from([(
-                "component/init".to_owned(),
-                fs::read(&program).with_context(|| format!("cannot read {}", program.display()))?,
-            )]);
-            system.bundle = bundle::write(system.number, &contents)?;
-            let image = runner.variant("abi.img", &loader, &[system], None)?;
-            runner.until_exit(&image, "test", log)
-        });
+        for (name, package) in INIT_TESTS {
+            self.boot(Suite::Abi, name, |runner, log| {
+                let program = compile::component(&runner.options.compile, package)?;
+                let (loader, mut system) = image::read_system(&runner.image)?;
+                // Everything else stays: the runtime test starts components.
+                let mut contents = bundle::read(&system.bundle)?;
+                let program = fs::read(&program)
+                    .with_context(|| format!("cannot read {}", program.display()))?;
+                contents.insert("component/init".to_owned(), program);
+                system.bundle = bundle::write(system.number, &contents)?;
+                let image = runner.variant("abi.img", &loader, &[system], None)?;
+                runner.until_exit(&image, "test", log)
+            });
+        }
     }
 
     fn system(&mut self) -> Result<()> {

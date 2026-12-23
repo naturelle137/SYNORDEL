@@ -47,16 +47,11 @@ pub fn build(options: &Options) -> Result<Artifacts> {
     fs::create_dir_all(&stripped)?;
 
     cargo("build", options, &LOADER, &[])?;
-    let kernel = match &options.core {
-        Some(kernel) => kernel.clone(),
-        None => {
-            cargo("build", options, &KERNEL, &[])?;
-            let programs = paths::target().join(KERNEL_TARGET).join(profile);
-            programs.join("synordel-core")
-        }
-    };
+    if options.core.is_none() {
+        cargo("build", options, &KERNEL, &[])?;
+    }
     let core = stripped.join("core.elf");
-    strip(&kernel, &core)?;
+    strip(&kernel(options), &core)?;
 
     let packages = find_components(&paths::root().join("components"))?;
     let names: Vec<&str> = packages.values().map(String::as_str).collect();
@@ -69,6 +64,16 @@ pub fn build(options: &Options) -> Result<Artifacts> {
             .join("synordel-boot.efi"),
         core,
         components,
+    })
+}
+
+/// The compiled kernel with its symbols.
+pub fn kernel(options: &Options) -> PathBuf {
+    options.core.clone().unwrap_or_else(|| {
+        paths::target()
+            .join(KERNEL_TARGET)
+            .join(options.profile())
+            .join("synordel-core")
     })
 }
 

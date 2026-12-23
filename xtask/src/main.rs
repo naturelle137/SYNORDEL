@@ -12,6 +12,7 @@ mod qmp;
 mod run;
 mod session;
 mod shot;
+mod symbols;
 mod system;
 mod test;
 

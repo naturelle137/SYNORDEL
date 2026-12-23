@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use synordel_abi::PAGE_SIZE;
 use synordel_abi::bundle::{BUNDLE_MAGIC, BundleEntry, BundleHeader};
 
@@ -44,6 +44,30 @@ pub fn write(generation: u32, contents: &Contents) -> Result<Vec<u8>> {
     Ok(bundle)
 }
 
+/// Contents of a bundle written by [`write`].
+pub fn read(bundle: &[u8]) -> Result<Contents> {
+    let field = |at: usize| -> Result<usize> {
+        let bytes = bundle.get(at..).and_then(|rest| rest.first_chunk::<8>());
+        let bytes = bytes.context("bundle is truncated")?;
+        Ok(usize::try_from(u64::from_le_bytes(*bytes))?)
+    };
+    ensure!(bundle.starts_with(&BUNDLE_MAGIC), "not a bundle");
+    let count = field(8)? & 0xffff_ffff;
+    let mut contents = Contents::new();
+    for index in 0..count {
+        let at = HEADER + index * ENTRY;
+        let (offset, size) = (field(at + NAME)?, field(at + NAME + 8)?);
+        let name = bundle[at..at + NAME].split(|&byte| byte == 0).next();
+        let name = std::str::from_utf8(name.unwrap_or_default())?;
+        let content = offset
+            .checked_add(size)
+            .and_then(|end| bundle.get(offset..end))
+            .context("bundle is truncated")?;
+        contents.insert(name.to_owned(), content.to_vec());
+    }
+    Ok(contents)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -72,6 +96,10 @@ mod tests {
         assert_eq!(&bundle[hash..hash + 32], blake3::hash(&[2; 10]).as_bytes());
         assert!(bundle.len().is_multiple_of(PAGE_SIZE));
         assert_eq!(bundle, write(9, &contents).unwrap());
+
+        assert_eq!(read(&bundle).unwrap(), contents);
+        assert!(read(&bundle[..bundle.len() - 4096]).is_err());
+        assert!(read(&bundle[..100]).is_err());
     }
 
     #[test]
