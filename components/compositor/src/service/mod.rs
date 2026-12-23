@@ -50,6 +50,8 @@ pub struct Shared {
     work: Notify,
     /// It may have another deadline.
     deadline: Notify,
+    /// The log knows that the desktop is there.
+    announced: Cell<bool>,
     /// Pictures begun and finished.
     begun: Cell<u64>,
     finished: Cell<u64>,
@@ -66,6 +68,7 @@ impl Shared {
             drivers: Subscribers::default(),
             work: Notify::new(),
             deadline: Notify::new(),
+            announced: Cell::new(false),
             begun: Cell::new(0),
             finished: Cell::new(0),
             shown: Notify::new(),

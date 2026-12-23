@@ -16,3 +16,6 @@ synordel-i18n.workspace = true
 synordel-keymap.workspace = true
 synordel-rt.workspace = true
 synordel-ui.workspace = true
+
+[dev-dependencies]
+synordel-ui = { workspace = true, features = ["std"] }

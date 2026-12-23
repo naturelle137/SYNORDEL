@@ -619,6 +619,8 @@ impl Desktop {
 
     /// Does what is due.
     pub fn tick(&mut self) {
+        // A deadline that stays due would keep the timers busy for ever.
+        self.is_started();
         self.keys_tick();
         self.closing_tick();
         let now = self.now;
@@ -648,10 +650,6 @@ impl Desktop {
         shell.or(windows.then_some(self.begin + NO_SHELL))
     }
 
-    pub fn has_started(&self) -> bool {
-        self.started
-    }
-
     /// Whether the desktop takes over from the picture of the loader: when it
     /// is complete, or as complete as it gets.
     pub fn is_started(&mut self) -> bool {
@@ -679,5 +677,33 @@ impl Desktop {
             0 => 60,
             _ => 80 + 20 * mapped.count() as u32 / layers,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The timers run until nothing is due: whatever stays due keeps them, and
+    /// with them the whole compositor, busy for ever.
+    #[test]
+    fn a_start_that_is_overdue_is_done_with() {
+        let fonts = synordel_ui::testing::fonts();
+        let mut desktop = Desktop::new(fonts, 1280, 800, Duration::ZERO);
+        let size = Size {
+            width: 0,
+            height: 36,
+        };
+        // One bar that never shows a picture, and a background that did.
+        desktop
+            .create_layer(Owner::default(), Layer::Panel, Edge::Top, size)
+            .expect("a layer");
+        desktop.background_since = Some(Duration::ZERO);
+        assert!(!desktop.is_started());
+        assert_eq!(desktop.deadline(), Some(COMPLETE));
+
+        desktop.at(COMPLETE).tick();
+        assert!(desktop.started && !desktop.damage.is_empty());
+        assert_eq!(desktop.deadline(), None);
     }
 }

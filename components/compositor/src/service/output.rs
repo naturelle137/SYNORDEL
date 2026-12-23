@@ -106,9 +106,8 @@ impl Output {
             shared.begun.set(shared.begun.get() + 1);
 
             let (started, changed) = shared.change(|desktop| {
-                let before = desktop.has_started();
                 let started = desktop.is_started();
-                if started && !before {
+                if started && !shared.announced.replace(true) {
                     info!("the desktop is there after {} ms", last.0 / 1_000_000);
                 }
                 (started, desktop.frame())
