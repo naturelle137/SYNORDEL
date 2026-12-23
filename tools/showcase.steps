@@ -1,0 +1,136 @@
+# Pictures that show what the system is like:
+#   cargo xtask shot --size 1920x1080 --script tools/showcase.steps --out build/showcase
+wait-seen "synordel: desktop ready" 60s
+settle
+screenshot 01-erster-start
+key esc
+settle
+
+# ---- a project: objects, their relations, a note with versions and a branch
+key ctrl+alt+2
+settle
+click 624 136
+settle
+screenshot 02-kontext-mit-beziehungen
+key enter
+wait-line "opened version 3"
+wait 500ms
+key ctrl+shift+h
+settle
+click 1200 499
+move 1800 1000
+settle
+screenshot 03-notiz-versionen-und-zweige
+key alt+f4
+wait 500ms
+
+# ---- a goal becomes a plan
+key ctrl+space
+type "erstelle eine notiz Bahnfahrt und lege sie in die sammlung Urlaub"
+wait 400ms
+key enter
+wait 700ms
+screenshot 04-absicht-wird-plan
+key enter
+wait-line "3 steps done"
+settle
+
+# ---- everything there is
+click 28 64
+wait-line "synordel: ready object-space"
+settle
+click 716 616
+settle
+click 1338 237
+move 1800 1000
+settle
+screenshot 05-objektraum-beziehungen
+click 1156 237
+move 1800 1000
+wait 300ms
+key ctrl+f
+type "balkon"
+key enter
+wait 900ms
+key down
+key down
+key down
+settle
+screenshot 06-objektraum-suche
+key esc
+wait 300ms
+
+# ---- nothing is lost without a yes
+click 736 456
+key delete
+wait 700ms
+click 524 703
+wait 700ms
+click 736 360
+key delete
+wait 900ms
+move 1800 1000
+settle
+screenshot 07-loeschen-nur-mit-zustimmung
+key esc
+wait 300ms
+key alt+f4
+wait 500ms
+
+# ---- typed objects instead of text
+click 28 240
+wait-line "synordel: ready console"
+wait 700ms
+type "objekte art:notiz | sortiere geändert | nimm 5"
+key enter
+wait 700ms
+type "komponenten | sortiere speicher | nimm 6"
+key enter
+wait 700ms
+type "object.app"
+move 1800 1000
+wait 700ms
+screenshot 08-konsole
+key ctrl+alt+right
+wait 500ms
+
+# ---- who may do what
+click 28 196
+wait-line "synordel: ready monitor"
+wait 3s
+type "absicht"
+wait 300ms
+key ctrl+2
+move 1800 1000
+wait 700ms
+screenshot 09-system-zugriffe
+key ctrl+1
+wait 300ms
+key ctrl+alt+left
+wait 700ms
+move 700 1040
+wait 300ms
+screenshot 10-nebeneinander
+
+# ---- all contexts
+key super
+wait 1200ms
+screenshot 11-uebersicht
+key esc
+wait 400ms
+
+# ---- the same in light
+key ctrl+space
+type "helles design"
+wait 300ms
+key enter
+wait 9s
+key ctrl+alt+1
+settle
+click 28 1008
+wait-line "synordel: ready configuration"
+settle
+key down
+move 1800 1000
+settle
+screenshot 12-hell-konfiguration
