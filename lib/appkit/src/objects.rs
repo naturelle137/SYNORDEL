@@ -1,0 +1,66 @@
+//! Objects as every application shows them.
+
+use alloc::string::String;
+
+use synordel_contracts::storage::ObjectInfo;
+use synordel_i18n::Locale;
+use synordel_ui::{Cx, Element, ElementExt, TextRole, Tone, icon, row, text};
+
+use crate::texts::Texts;
+
+/// Icon for a kind of object. More specific kinds come first.
+pub fn glyph(kind: &str) -> &'static str {
+    match kind {
+        "text/note" => "note",
+        "system/collection" => "collection",
+        "system/context" => "context",
+        "system/settings" => "configuration",
+        "system/snapshot" => "snapshot",
+        _ if kind.starts_with("text/") => "note",
+        _ if kind.starts_with("image/") => "image",
+        _ if kind.starts_with("audio/") => "sound",
+        _ if kind.starts_with("console/") => "console",
+        _ if kind.starts_with("agent/") => "agent",
+        _ if kind.starts_with("system/") => "component",
+        _ => "object",
+    }
+}
+
+/// Name of a kind: `text/note` is a note.
+pub fn kind_name(kind: &str, locale: Locale) -> &'static str {
+    let t = Texts::new(locale);
+    match kind {
+        "text/note" => t.kind_note(),
+        "system/collection" => t.kind_collection(),
+        "system/context" => t.kind_context(),
+        "system/settings" => t.kind_settings(),
+        "console/history" => t.kind_history(),
+        _ if kind.starts_with("text/") => t.kind_text(),
+        _ if kind.starts_with("image/") => t.kind_image(),
+        _ if kind.starts_with("audio/") => t.kind_sound(),
+        _ if kind.starts_with("system/") => t.kind_system(),
+        _ => t.kind_other(),
+    }
+}
+
+/// Glyph and name of an object, for a cell or a heading.
+pub fn object_name<M: Clone + 'static>(kind: &str, name: impl Into<String>) -> Element<M> {
+    row![icon(glyph(kind)).two_tone(), text(name).element().grow(1)]
+        .gap(8)
+        .into()
+}
+
+/// One line for lists: glyph, name and how long ago the last change was.
+pub fn object_row<M: Clone + 'static>(object: &ObjectInfo, cx: &Cx) -> Element<M> {
+    row![
+        icon(glyph(&object.kind)).two_tone(),
+        text(object.name.as_str()).element().grow(1),
+        text(cx.locale.relative(object.modified, cx.now))
+            .role(TextRole::Small)
+            .tone(Tone::TextSecondary)
+            .element()
+            .shrink(false),
+    ]
+    .gap(8)
+    .into()
+}

@@ -482,6 +482,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "synordel-action-kit"
+version = "0.1.0"
+dependencies = [
+ "synordel-contracts",
+ "synordel-i18n",
+ "synordel-rt",
+]
+
+[[package]]
+name = "synordel-appkit"
+version = "0.1.0"
+dependencies = [
+ "png",
+ "synordel-appkit",
+ "synordel-contracts",
+ "synordel-i18n",
+ "synordel-idl",
+ "synordel-rt",
+ "synordel-ui",
+]
+
+[[package]]
 name = "synordel-assets"
 version = "0.1.0"
 dependencies = [
@@ -496,6 +518,18 @@ dependencies = [
  "blake3",
  "synordel-abi",
  "uefi",
+]
+
+[[package]]
+name = "synordel-compositor"
+version = "0.1.0"
+dependencies = [
+ "synordel-contracts",
+ "synordel-gfx",
+ "synordel-i18n",
+ "synordel-keymap",
+ "synordel-rt",
+ "synordel-ui",
 ]
 
 [[package]]
@@ -627,6 +661,17 @@ dependencies = [
  "synordel-i18n",
  "synordel-rt",
  "synordel-teststore",
+]
+
+[[package]]
+name = "synordel-storage"
+version = "0.1.0"
+dependencies = [
+ "png",
+ "synordel-contracts",
+ "synordel-idl",
+ "synordel-rt",
+ "synordel-store",
 ]
 
 [[package]]

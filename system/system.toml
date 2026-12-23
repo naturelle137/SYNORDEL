@@ -35,6 +35,14 @@
 
 version = "0.1.0"
 
+# Entries of the bundle besides programs, granted with `kind = "bundle"`.
+[files]
+"font/inter-regular" = "brand/generated/fonts/inter-regular.ttf"
+"font/inter-medium" = "brand/generated/fonts/inter-medium.ttf"
+"font/inter-semibold" = "brand/generated/fonts/inter-semibold.ttf"
+"font/manrope-semibold" = "brand/generated/fonts/manrope-semibold.ttf"
+"font/jetbrainsmono-regular" = "brand/generated/fonts/jetbrainsmono-regular.ttf"
+
 # ---- component manager -------------------------------------------------------
 
 [[component]]
