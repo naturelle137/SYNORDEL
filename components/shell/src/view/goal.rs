@@ -177,7 +177,7 @@ impl Goal {
             }
             Phase::Answer(answer, at) => match answer.objects.get(at) {
                 Some(_) => Task::message(wrap(Message::Open(at))),
-                None => Task::message(Outer::Close),
+                None => Task::message(Outer::CloseGoal),
             },
             _ => Task::none(),
         }
@@ -310,7 +310,7 @@ impl Goal {
                     Ok(done) => {
                         self.shell.report_result(&done);
                         if shown {
-                            return Task::message(Outer::Close);
+                            return Task::message(Outer::CloseGoal);
                         }
                     }
                     Err(problem) if shown => {
@@ -325,7 +325,7 @@ impl Goal {
                     && let Some(object) = answer.objects.get(at)
                 {
                     self.shell.open_object(object);
-                    return Task::message(Outer::Close);
+                    return Task::message(Outer::CloseGoal);
                 }
             }
             Message::History(goals) => {
@@ -340,8 +340,8 @@ impl Goal {
     /// Esc: from the plan back to the line, from there out.
     fn back(&mut self) -> Task<Outer> {
         match self.phase {
-            Phase::Typing | Phase::Running(..) => Task::message(Outer::Close),
-            _ if self.text.is_empty() => Task::message(Outer::Close),
+            Phase::Typing | Phase::Running(..) => Task::message(Outer::CloseGoal),
+            _ if self.text.is_empty() => Task::message(Outer::CloseGoal),
             _ => {
                 self.phase = Phase::Typing;
                 self.suggest()

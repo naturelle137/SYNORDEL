@@ -216,6 +216,33 @@ fn questions_and_lists() {
     });
 }
 
+/// What a goal opens is still there when the goal is done.
+#[test]
+fn contexts_and_the_overview_in_words() {
+    block_on(async {
+        let world = World::new().await;
+        world.key("ctrl+space").await;
+        world.write("zeig die übersicht").await;
+        world.key("enter").await;
+        world.shot("goal-overview").await;
+        // Enter shows the first context with nothing open in it.
+        world.key("esc").await;
+        world.settle().await;
+        world.key("ctrl+space").await;
+        world.write("wechsel zum kontext balkon").await;
+        world.shot("goal-context").await;
+        world.key("enter").await;
+        world.shot("goal-context-done").await;
+        world.key("ctrl+space").await;
+        world.write("schließe den kontext erste schritte").await;
+        world.key("enter").await;
+        world
+            .until("one context", async || world.contexts().await.len() == 1)
+            .await;
+        assert_eq!(world.contexts().await, ["Balkon bepflanzen"]);
+    });
+}
+
 #[test]
 fn contexts_come_and_go() {
     block_on(async {

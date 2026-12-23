@@ -642,7 +642,7 @@ fn objects(t: &Texts) -> Vec<ActionDescriptor> {
                 "de: (verbinde|verknüpfe|verknüpf|verlinke|verlink) {object} mit {target}",
                 "de: (stelle|stell|erstelle) eine (Beziehung|Verbindung|Verknüpfung) zwischen {object} und {target} [her]",
                 "de: {object} mit {target} (verbinden|verknüpfen|verlinken)",
-                "de: {object} (handelt von|hat mit) {target} [zu tun]",
+                "de: {object} (handelt von|bezieht sich auf|hat mit) {target} [zu tun]",
                 "en: (link|connect|relate|associate) {object} (to|with|and) {target}",
                 "en: (create|make|add) a (relation|link|connection) between {object} and {target}",
             ])

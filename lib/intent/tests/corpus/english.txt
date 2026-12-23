@@ -134,7 +134,7 @@ Show all collections => object.find(kind="system/collection")
 Find all notes tagged wichtig => object.find(kind="text/note", tag="wichtig")
 Show the last 3 notes => object.find(kind="text/note", limit=3)
 Show deleted notes => object.find(kind="text/note", recovery=true)
-Where is my passport? => object.find(text="my passport")
+Where is my passport? => object.find(text="passport")
 All images from last month => object.find(kind="image/*", from=@2026-11-01, to=@2026-12-01)
 # --- system
 Make it dark => system.theme(theme="dark")

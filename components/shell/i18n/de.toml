@@ -42,7 +42,7 @@ overview_sentence = "Übersicht zeigen"
 [relation]
 contains = "enthält"
 derived = "daraus entstanden"
-about = "gehört dazu"
+about = "bezieht sich auf"
 
 [bar]
 ask = "Was möchtest du tun?"

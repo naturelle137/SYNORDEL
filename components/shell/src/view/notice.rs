@@ -39,14 +39,23 @@ pub enum Message {
 }
 
 /// Lines a text needs. The layer has to know it before the text is laid out,
-/// so it is estimated: a line that breaks early costs some letters.
+/// so its words are laid out here with letters of one width.
 fn lines(report: &Report) -> usize {
-    let room = if report.answer.is_some() { 48 } else { 62 };
-    let length = report.text.chars().count();
-    match length.checked_sub(room) {
-        None | Some(0) => 1,
-        Some(more) => (1 + more.div_ceil(room - 8)).min(LINES),
+    let room = if report.answer.is_some() { 46 } else { 60 };
+    let mut lines = 1;
+    let mut used = 0;
+    for word in report.text.split_whitespace() {
+        let length = word.chars().count();
+        if used > 0 && used + 1 + length > room {
+            lines += 1;
+            used = 0;
+        }
+        used += length + usize::from(used > 0);
+        // A word longer than a line is broken.
+        lines += used.saturating_sub(1) / room;
+        used = if used > room { used % room } else { used };
     }
+    lines.min(LINES)
 }
 
 fn row_height(report: &Report) -> i32 {
@@ -236,5 +245,33 @@ impl<M: 'static> Widget<M> for Hold<M> {
 
     fn takes_pointer(&self) -> bool {
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn needed(text: &str, answer: Option<Answer>) -> usize {
+        lines(&Report {
+            id: 1,
+            weight: Weight::Done,
+            text: text.into(),
+            answer,
+            lasts: false,
+            about: None,
+        })
+    }
+
+    #[test]
+    fn a_report_is_as_high_as_its_text() {
+        let two = "Notiz „Bahnfahrt“ erstellt. Sammlung „Urlaub“ erstellt. \
+                   „Bahnfahrt“ zu „Urlaub“ hinzugefügt.";
+        let start = || Some(Answer::Start("monitor".into()));
+        assert_eq!(needed("Gelöscht", start()), 1);
+        assert_eq!(needed(two, start()), 2);
+        assert_eq!(needed(&"w".repeat(100), start()), 3);
+        assert_eq!(needed(&"Wort ".repeat(200), None), LINES);
+        assert_eq!(needed("", None), 1);
     }
 }

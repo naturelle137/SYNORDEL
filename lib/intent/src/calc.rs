@@ -756,14 +756,16 @@ fn convert(source: &str, target: &Unit, locale: Locale) -> Option<Answer> {
         let half = if rounded < 0.0 { -0.5 } else { 0.5 };
         value = (rounded + half) as i64 as f64 / scale;
     }
+    // `12 in in cm` says nothing to anybody who does not know the sign.
+    let symbol = |unit: &Unit| match (unit.symbol, locale.language) {
+        ("in", Language::German) => "Zoll",
+        ("in", Language::English) => "inches",
+        (symbol, _) => symbol,
+    };
+    let (from, target) = (symbol(from), symbol(target));
     Some(Answer {
-        question: alloc::format!(
-            "{} {} in {}",
-            show(amount, locale),
-            from.symbol,
-            target.symbol
-        ),
-        result: alloc::format!("{} {}", show(value, locale), target.symbol),
+        question: alloc::format!("{} {from} in {target}", show(amount, locale)),
+        result: alloc::format!("{} {target}", show(value, locale)),
         value,
     })
 }

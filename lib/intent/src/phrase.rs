@@ -89,6 +89,19 @@ pub struct Vocabulary {
     letters: Vec<u32>,
 }
 
+/// Prepositions that contain an article.
+const CONTRACTED: &[(&str, &str)] = &[
+    ("vom", "von"),
+    ("zum", "zu"),
+    ("zur", "zu"),
+    ("im", "in"),
+    ("ins", "in"),
+    ("beim", "bei"),
+    ("ans", "an"),
+    ("aufs", "auf"),
+    ("fuers", "fuer"),
+];
+
 /// For each token the words it can be and what that costs.
 pub type Reading = Vec<Vec<(u16, u32)>>;
 
@@ -126,6 +139,13 @@ impl Vocabulary {
                     .filter(|id| self.words[**id as usize] != word)
                     .map(|id| (*id, 1)),
             );
+        }
+        // `vom Plan` where a phrase says `von {object}`.
+        let whole = CONTRACTED.iter().find(|(short, _)| *short == word);
+        if let Some(&id) = whole.and_then(|(_, whole)| self.known.get(*whole))
+            && !out.iter().any(|(known, _)| *known == id)
+        {
+            out.push((id, 1));
         }
         // A word that exists is not a typing error of another one.
         if !out.is_empty() || token.kind == Kind::Mark {

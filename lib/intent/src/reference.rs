@@ -172,7 +172,7 @@ fn compound(word: &str) -> Option<(&str, &'static str)> {
     })
 }
 
-const ARTICLES: &[&str] = &[
+pub(crate) const ARTICLES: &[&str] = &[
     "der", "die", "das", "den", "dem", "des", "the", "mein", "meine", "meinen", "meinem", "meiner",
     "meines", "my", "unsere", "unser", "unseren", "our", "ein", "eine", "einen", "einem", "einer",
     "namens", "called", "named", "von", "of", "me", "mir", "uns", "us",

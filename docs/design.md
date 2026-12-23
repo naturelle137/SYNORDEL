@@ -83,9 +83,10 @@ antialiasing, kerning on, tabular figures in tables and the clock.
   light veil. One input line; below it suggestions while typing (Down chooses,
   Tab takes over, Up brings back earlier goals); Enter shows the plan: numbered
   steps with effect (observe, reversible, irreversible), who proposed it. Enter
-  runs it, Esc goes back. Reversible one-step plans run at once. A plan that
-  cannot be undone runs with Ctrl+Enter or its button only. Answers stay in the
-  overlay, value first and large; everything else closes it and is reported.
+  runs it, Esc goes back. Reversible one-step plans for at most three objects
+  run at once. A plan that cannot be undone runs with Ctrl+Enter or its button
+  only. Answers stay in the overlay, value first and large; everything else
+  closes it and is reported.
 - **Reports** at the bottom, 520 wide, for 8 s (longer while the pointer is on
   them): every reversible action with "Undo", one at a time, earlier ones are in
   the log; parts of the system that have restarted; problems with what to do.

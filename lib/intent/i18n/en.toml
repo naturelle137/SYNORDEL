@@ -12,6 +12,7 @@ asks = "Enter shows the plan"
 [kind]
 note = "Note"
 collection = "Collection"
+context = "Context"
 image = "Image"
 text = "Text"
 audio = "Recording"

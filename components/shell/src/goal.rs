@@ -60,11 +60,20 @@ impl Achieved {
     }
 }
 
+/// So many objects are named in the sentence about a step; more of them are
+/// changed only after a look at the plan.
+const FEW: usize = 3;
+
 /// Whether a plan runs without being shown before.
 pub fn runs_at_once(plans: &[Plan]) -> bool {
+    let is_small = |step: &Step| {
+        let mut values = step.arguments.iter().map(|argument| &argument.value);
+        !values.any(|value| matches!(value, Value::List(all) if all.len() > FEW))
+    };
     match plans {
         [plan] => {
             let one = plan.steps.len() == 1 && plan.max_effect == Effect::Reversible;
+            let one = one && plan.steps.iter().all(is_small);
             plan.confidence >= CERTAIN && (one || plan.max_effect == Effect::Observe)
         }
         _ => false,
@@ -363,5 +372,13 @@ mod tests {
         assert!(!runs_at_once(&[plan(1, Irreversible, 100)]));
         assert!(!runs_at_once(&[plan(1, Observe, 95), plan(1, Observe, 95)]));
         assert!(!runs_at_once(&[]));
+        let mut many = plan(1, Reversible, 100);
+        many.steps[0].arguments.push(Property {
+            name: "object".into(),
+            value: Value::List((0..4).map(Value::Int).collect()),
+        });
+        assert!(!runs_at_once(&[many.clone()]));
+        many.max_effect = Observe;
+        assert!(runs_at_once(&[many]));
     }
 }

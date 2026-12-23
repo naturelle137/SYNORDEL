@@ -12,6 +12,7 @@ asks = "Enter zeigt den Plan"
 [kind]
 note = "Notiz"
 collection = "Sammlung"
+context = "Kontext"
 image = "Bild"
 text = "Text"
 audio = "Aufnahme"

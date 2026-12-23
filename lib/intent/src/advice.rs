@@ -22,6 +22,7 @@ const MOST: usize = 8;
 const OPEN: &str = "object.open";
 const START: &str = "component.open";
 const FIND: &str = "object.find";
+const CONTEXT: &str = "system/context";
 
 struct Ranked {
     rank: i32,
@@ -52,6 +53,7 @@ fn icon(kind: &str) -> &'static str {
         Some("text") => "note",
         Some("image") => "image",
         Some("audio") => "sound",
+        Some("system") if kind == CONTEXT => "context",
         Some("system") => "collection",
         _ => "object",
     }
@@ -95,6 +97,7 @@ impl Advice<'_> {
             Some(("audio", _)) => self.texts.kind_audio().into(),
             Some(("video", _)) => self.texts.kind_video().into(),
             Some(("system", "collection")) => self.texts.kind_collection().into(),
+            Some(("system", "context")) => self.texts.kind_context().into(),
             _ => self.texts.kind_object().into(),
         }
     }

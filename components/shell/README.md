@@ -47,8 +47,9 @@ component is started, and after a restart of the compositor.
 ## Goals
 
 A single plan runs at once if its confidence is 90 or more and it either
-changes nothing or is one reversible step. Everything else is shown first; a
-plan with an irreversible step needs Ctrl+Enter or its button. The steps
+changes nothing or is one reversible step with at most three objects.
+Everything else is shown first; a plan with an irreversible step needs
+Ctrl+Enter or its button. The steps
 `object.open` and `component.open` are done by the shell, which shows a view
 that is open already. The last 50 goals are in an object of kind
 `system/goals`.

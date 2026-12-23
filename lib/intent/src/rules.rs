@@ -1066,7 +1066,16 @@ impl Rules<'_> {
                     if strict {
                         continue;
                     }
-                    let text = raw(self.goal.text, slot);
+                    // `wo ist die Skizze`
+                    let named = match slot {
+                        [first, rest @ ..]
+                            if first.is_any(crate::reference::ARTICLES) && !rest.is_empty() =>
+                        {
+                            rest
+                        }
+                        _ => slot,
+                    };
+                    let text = raw(self.goal.text, named);
                     draft.rank -= 6 + slot.len() as i32;
                     let words = slot.iter().any(|token| token.kind != Kind::Mark);
                     words && add("text", Value::Text(text))

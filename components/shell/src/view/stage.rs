@@ -48,6 +48,8 @@ enum Mode {
 pub enum Message {
     Changed,
     Close,
+    /// The goal is reached or given up. What it may have opened stays.
+    CloseGoal,
     Open(Opening),
     Goal(goal::Message),
     Overview(overview::Message),
@@ -297,6 +299,11 @@ impl App for Stage {
                 return task;
             }
             Message::Close => return self.close(),
+            Message::CloseGoal => {
+                if matches!(self.mode, Mode::Goal) {
+                    return self.close();
+                }
+            }
             Message::Open(opening) => return self.open(opening),
             Message::Goal(message) if matches!(self.mode, Mode::Goal) => {
                 return self.goal.update(message);

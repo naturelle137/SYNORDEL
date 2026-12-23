@@ -42,7 +42,7 @@ overview_sentence = "Show the overview"
 [relation]
 contains = "contains"
 derived = "led to"
-about = "belongs to it"
+about = "refers to"
 
 [bar]
 ask = "What would you like to do?"
