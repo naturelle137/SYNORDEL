@@ -2,6 +2,7 @@
 
 mod bench;
 mod bundle;
+mod clock;
 mod compile;
 mod gpt;
 mod image;

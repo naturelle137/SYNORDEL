@@ -3,12 +3,13 @@
 use std::fs;
 use std::path::PathBuf;
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use anyhow::{Context, Result, ensure};
 use clap::Args;
 use serde_json::json;
 
+use crate::clock::Clock;
 use crate::image::{self, DataOptions};
 use crate::qemu::{Accel, Display, Machine, is_success, parse_size};
 use crate::qmp::Qmp;
@@ -97,7 +98,8 @@ pub fn run(options: &Options) -> Result<()> {
         devices: Vec::new(),
     };
     let mut running = machine.start()?;
-    thread::spawn(move || guard_firmware(&machine));
+    let process = running.id();
+    thread::spawn(move || guard_firmware(&machine, process));
     let status = running.wait()?;
     if options.ephemeral {
         fs::remove_file(&data)?;
@@ -107,11 +109,12 @@ pub fn run(options: &Options) -> Result<()> {
 }
 
 /// Resets the machine if the firmware hangs, see [`FIRMWARE_LIMIT`].
-fn guard_firmware(machine: &Machine) {
+fn guard_firmware(machine: &Machine, process: u32) {
+    let mut clock = Clock::new(process);
     let mut log = Log::new(machine.serial_log());
     for _ in 1..FIRMWARE_ATTEMPTS {
-        let limit = Instant::now() + FIRMWARE_LIMIT * patience(machine.accel);
-        while Instant::now() < limit {
+        let limit = clock.now() + FIRMWARE_LIMIT * patience(machine.accel);
+        while clock.now() < limit {
             // Without a readable log there is nothing to decide on.
             if log.update().is_err() || log.find(LOADER) {
                 return;

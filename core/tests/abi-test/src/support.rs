@@ -239,8 +239,9 @@ impl Thread {
         pin(self.handle, processors)
     }
 
+    /// Long enough for a host that has other things to do.
     pub fn join(self) -> Result<()> {
-        self.join_until(now() + 30_000 * MS)
+        self.join_until(now() + 120_000 * MS)
     }
 
     pub fn join_until(self, deadline: u64) -> Result<()> {

@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 
+use crate::clock::Clock;
 use crate::image::{self, DataOptions};
 use crate::qemu::{Accel, Display, Machine, Running};
 use crate::qmp::Qmp;
@@ -72,6 +73,7 @@ impl Options {
 pub struct Session {
     // Ends the machine first, then its files go.
     running: Running,
+    clock: Clock,
     qmp: Option<Qmp>,
     log: Log,
     started: Instant,
@@ -159,8 +161,10 @@ impl Session {
             exit_on_reset: true,
             devices: options.devices.clone(),
         };
+        let running = machine.start()?;
         let mut session = Session {
-            running: machine.start()?,
+            clock: Clock::new(running.id()),
+            running,
             qmp: None,
             log: Log::new(machine.serial_log()),
             started: Instant::now(),
@@ -197,6 +201,7 @@ impl Session {
         self.qmp = None;
         self.log = Log::new(self.machine.serial_log());
         self.started = Instant::now();
+        self.clock = Clock::new(self.running.id());
         Ok(())
     }
 
@@ -209,6 +214,23 @@ impl Session {
 
     pub fn elapsed(&self) -> Duration {
         self.started.elapsed()
+    }
+
+    /// Lets time pass for the machine, see [`Clock`].
+    pub fn pause(&mut self, time: Duration) {
+        let end = self.clock.now() + time;
+        loop {
+            let left = end.saturating_sub(self.clock.now());
+            if left.is_zero() {
+                return;
+            }
+            thread::sleep(left.min(Duration::from_millis(50)));
+        }
+    }
+
+    /// Time of the machine since it was switched on.
+    pub fn now(&mut self) -> Duration {
+        self.clock.now()
     }
 
     /// Disk the machine was started from, with all changes made so far.
@@ -225,7 +247,7 @@ impl Session {
     /// Waits until a line contains `text`. Output that an earlier wait has
     /// consumed does not count, so that repeated lines can be awaited.
     pub fn wait_line(&mut self, text: &str, timeout: Duration) -> Result<Duration> {
-        let deadline = Instant::now() + timeout;
+        let deadline = self.clock.now() + timeout;
         loop {
             // Order matters: output written before the exit must be seen.
             let exited = self.running.exited()?;
@@ -237,7 +259,7 @@ impl Session {
                 bail!("the machine ended ({status}) before `{text}`");
             }
             ensure!(
-                Instant::now() < deadline,
+                self.clock.now() < deadline,
                 "no line with `{text}` after {} s",
                 timeout.as_secs_f32()
             );
@@ -253,14 +275,14 @@ impl Session {
     /// Waits until any line contains `text`, also an earlier one. For things
     /// that happen in no particular order.
     pub fn wait_seen(&mut self, text: &str, timeout: Duration) -> Result<()> {
-        let deadline = Instant::now() + timeout;
+        let deadline = self.clock.now() + timeout;
         while !self.log()?.lines().any(|line| line.contains(text)) {
             ensure!(
                 self.exited()?.is_none(),
                 "the machine ended before `{text}`"
             );
             ensure!(
-                Instant::now() < deadline,
+                self.clock.now() < deadline,
                 "no line with `{text}` after {} s",
                 timeout.as_secs_f32()
             );
@@ -271,7 +293,16 @@ impl Session {
 
     /// Waits for the end of the machine; `None` after `timeout`.
     pub fn wait_exit(&mut self, timeout: Duration) -> Result<Option<ExitStatus>> {
-        self.running.wait_timeout(timeout)
+        let deadline = self.clock.now() + timeout;
+        loop {
+            if let Some(status) = self.exited()? {
+                return Ok(Some(status));
+            }
+            if self.clock.now() > deadline {
+                return Ok(None);
+            }
+            thread::sleep(POLL);
+        }
     }
 
     pub fn exited(&mut self) -> Result<Option<ExitStatus>> {

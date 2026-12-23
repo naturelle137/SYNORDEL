@@ -16,7 +16,7 @@ use std::fs::{self, OpenOptions};
 use std::os::unix::fs::FileExt;
 use std::path::Path;
 use std::thread;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use synordel_store::{BLOCK_SIZE, BlockIo, IoError, Options, Query, Store, Value, run_ready};
@@ -121,11 +121,10 @@ impl Runner<'_> {
         let verified = session.wait_line(VERIFIED, self.timeout());
         if verified.is_ok() {
             thread::sleep(load);
-            let limit = Instant::now() + self.timeout();
-            while session.log()?.matches("load: stored ").count() < changes
-                && Instant::now() < limit
+            let limit = session.now() + self.timeout();
+            while session.log()?.matches("load: stored ").count() < changes && session.now() < limit
             {
-                thread::sleep(Duration::from_millis(100));
+                session.pause(Duration::from_millis(100));
             }
         }
         session.cut_power();

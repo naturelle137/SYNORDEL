@@ -3,8 +3,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use anyhow::{Context, Result, bail, ensure};
 use clap::Args;
@@ -315,7 +314,7 @@ impl Player<'_> {
             bail!("the machine has ended ({status})");
         }
         match step {
-            Step::Wait(time) => thread::sleep(*time),
+            Step::Wait(time) => self.session.pause(*time),
             Step::WaitLine(text, timeout) => {
                 self.session.wait_line(text, *timeout * self.patience)?;
             }
@@ -374,7 +373,7 @@ impl Player<'_> {
             Step::Nudge(dx, dy) => {
                 let axis = |axis: &str, value: i32| json!({ "type": "rel", "data": { "axis": axis, "value": value } });
                 self.session.input(vec![axis("x", *dx), axis("y", *dy)])?;
-                thread::sleep(GAP);
+                self.session.pause(GAP);
             }
             Step::Plug(device, name) => self.session.plug(device, name)?,
             Step::Unplug(name) => self.session.unplug(name)?,
@@ -402,20 +401,20 @@ impl Player<'_> {
 
     fn settle(&mut self, timeout: Duration) -> Result<()> {
         const STILL: Duration = Duration::from_millis(600);
-        let start = Instant::now();
+        let start = self.session.now();
         let mut last = self.session.picture()?;
-        let mut since = Instant::now();
-        while since.elapsed() < STILL {
+        let mut since = self.session.now();
+        while self.session.now() - since < STILL {
             ensure!(
-                start.elapsed() < timeout,
+                self.session.now() - start < timeout,
                 "the picture still changes after {} s",
                 timeout.as_secs_f32()
             );
-            thread::sleep(Duration::from_millis(100));
+            self.session.pause(Duration::from_millis(100));
             let next = self.session.picture()?;
             if next != last {
                 last = next;
-                since = Instant::now();
+                since = self.session.now();
             }
         }
         Ok(())
@@ -426,7 +425,7 @@ impl Player<'_> {
             return self.keys(keyboard::stroke(chord));
         }
         self.keys(keyboard::events(chord, true))?;
-        thread::sleep(time);
+        self.session.pause(time);
         self.keys(keyboard::events(chord, false))
     }
 
@@ -436,7 +435,7 @@ impl Player<'_> {
         let count = events.len() as u32;
         if count > 0 {
             self.session.input(events)?;
-            thread::sleep(GAP * count);
+            self.session.pause(GAP * count);
         }
         Ok(())
     }
@@ -447,7 +446,7 @@ impl Player<'_> {
 
     fn send(&mut self, event: Value) -> Result<()> {
         self.session.input(vec![event])?;
-        thread::sleep(GAP);
+        self.session.pause(GAP);
         Ok(())
     }
 
@@ -464,7 +463,7 @@ impl Player<'_> {
         let axis = |axis: &str, value: u32, size: u32| json!({ "type": "abs", "data": { "axis": axis, "value": tablet(value, size) } });
         self.session
             .input(vec![axis("x", x, width), axis("y", y, height)])?;
-        thread::sleep(GAP);
+        self.session.pause(GAP);
         Ok(())
     }
 

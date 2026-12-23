@@ -26,10 +26,12 @@ decide, send the next line. Each line is answered with `ok` or `error: …`.
 
 `tools/showcase.steps` takes the pictures that show what the system is like.
 
-On an overloaded host OVMF can end in an endless loop before the loader
-starts (reason: `FIRMWARE_LIMIT` in `src/session.rs`). Every command notices
-this after a minute and starts the machine again; time limits of tests begin
-with the first line of the loader.
+Pauses and time limits count the time the machine has had: waits of QEMU for a
+processor of the host are taken off (`src/clock.rs`), so scripts pass on a busy
+host, too, only later. The firmware can end in an endless loop there (reason:
+`FIRMWARE_LIMIT` in `src/session.rs`). Every command notices this after a minute
+and starts the machine again; time limits of tests begin with the first line of
+the loader.
 
 KVM is used if `/dev/kvm` is accessible, else software emulation (`--accel`).
 `OVMF_CODE` and `OVMF_VARS` override the search for the firmware.

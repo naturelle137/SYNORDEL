@@ -2,8 +2,7 @@
 
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
-use std::time::{Duration, Instant};
-use std::{env, fs, thread};
+use std::{env, fs};
 
 use anyhow::{Context, Result, bail, ensure};
 use clap::ValueEnum;
@@ -247,6 +246,10 @@ pub struct Running {
 }
 
 impl Running {
+    pub fn id(&self) -> u32 {
+        self.child.id()
+    }
+
     /// Cuts the power.
     pub fn stop(&mut self) {
         // Fails only if it has ended already.
@@ -261,20 +264,6 @@ impl Running {
     /// `None` while the machine is running.
     pub fn exited(&mut self) -> Result<Option<ExitStatus>> {
         Ok(self.child.try_wait()?)
-    }
-
-    /// Waits for the end; `None` after `timeout`.
-    pub fn wait_timeout(&mut self, timeout: Duration) -> Result<Option<ExitStatus>> {
-        let start = Instant::now();
-        loop {
-            if let Some(status) = self.exited()? {
-                return Ok(Some(status));
-            }
-            if start.elapsed() > timeout {
-                return Ok(None);
-            }
-            thread::sleep(Duration::from_millis(20));
-        }
     }
 }
 
