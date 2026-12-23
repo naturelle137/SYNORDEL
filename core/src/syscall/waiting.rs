@@ -44,6 +44,9 @@ pub fn wait(a: &Arguments) -> Outcome {
     if bits & mask != 0 {
         return Ok(bits.into());
     }
+    if let Object::Channel(end) = &object {
+        end.expect_reader();
+    }
     let token = me.arm();
     let observer = match Arc::try_new(Observer {
         mask,

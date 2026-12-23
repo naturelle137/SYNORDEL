@@ -77,7 +77,7 @@ struct Regions {
 }
 
 /// Unlinked tables per flush of all processors.
-const UNLINKED_LIMIT: usize = 64;
+const UNLINKED_LIMIT: usize = 32;
 
 pub struct AddressSpace {
     root: u64,
