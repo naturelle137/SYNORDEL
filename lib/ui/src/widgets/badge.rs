@@ -81,7 +81,7 @@ impl<M: 'static> Widget<M> for Badge {
         let height = cx.px(20);
         let (padding, mark) = self.mark();
         cx.set_baseline(Some((height - text.height()) / 2 + text.first_baseline()));
-        let width = text.width() + cx.px(2 * padding + mark);
+        let width = text.width() + 2 * cx.px(padding) + if mark > 0 { cx.px(mark) } else { 0 };
         limits.fit(width.max(height), height)
     }
 

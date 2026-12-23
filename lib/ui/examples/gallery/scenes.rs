@@ -306,7 +306,7 @@ impl App for Gallery {
     fn view(&self, cx: &Cx) -> Element<Message> {
         let t = Texts::new(cx.locale);
         let content = match self.scene {
-            Scene::Controls => self.controls(&t, cx.locale),
+            Scene::Controls => self.controls(&t, cx.locale, cx.width >= 860),
             Scene::Type => typography(&t),
             Scene::Space => self.space(&t, cx),
             Scene::Table => self.table(&t, cx),
@@ -360,7 +360,7 @@ impl Gallery {
         locale.percent(value as f64 / 100.0)
     }
 
-    fn controls(&self, t: &Texts, locale: Locale) -> Element<Message> {
+    fn controls(&self, t: &Texts, locale: Locale, wide: bool) -> Element<Message> {
         let more = {
             let t = *t;
             move || {
@@ -549,10 +549,15 @@ impl Gallery {
         ]
         .gap(20);
         scroll(
-            row![left.grow(1), right.width(380)]
-                .gap(32)
-                .align_items(Align::Start)
-                .padding(24),
+            // Beside each other if there is room, else one column.
+            if wide {
+                row![left.grow(1), right.width(380)]
+                    .gap(32)
+                    .align_items(Align::Start)
+            } else {
+                col![left, right].gap(24)
+            }
+            .padding(24),
         )
         .into()
     }

@@ -87,6 +87,8 @@ pub struct Stats {
     pub commands: usize,
     /// Pixels that differ from the picture before.
     pub damage: i64,
+    /// Texts that did not fit and end with "…".
+    pub cut: usize,
     /// Texts shaped since the start.
     pub texts: u64,
 }
@@ -1174,6 +1176,7 @@ impl<A: App> Ui<A> {
         self.scene.difference(&self.before, &mut damage);
         self.stats = Stats {
             commands: self.scene.len(),
+            cut: self.scene.cut_texts(),
             damage: damage.area(),
             texts: core.text.laid_out(),
         };

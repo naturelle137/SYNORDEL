@@ -200,9 +200,17 @@ impl<M: 'static> Widget<M> for FlexLayout {
         // Natural sizes, then growing or shrinking to the space.
         let mut sizes: Vec<(i32, bool)> = Vec::with_capacity(children.len());
         let mut shares = 0i64;
+        // Growing children keep their smallest size when others need more.
+        let mut kept = 0;
         for child in children.iter_mut() {
             let grows = bounded && child.props.grow > 0;
-            shares += if grows { child.props.grow as i64 } else { 0 };
+            if grows {
+                shares += child.props.grow as i64;
+                kept += cx.px(match axis {
+                    Axis::Horizontal => child.props.min.0,
+                    Axis::Vertical => child.props.min.1,
+                });
+            }
             let size = if grows {
                 0
             } else {
@@ -213,8 +221,9 @@ impl<M: 'static> Widget<M> for FlexLayout {
             sizes.push((size, shrinks && !grows));
         }
         let used: i64 = sizes.iter().map(|s| s.0 as i64).sum();
-        if bounded && used > space as i64 {
-            level(&mut sizes, space);
+        let room = (space - kept).max(0);
+        if bounded && used > room as i64 {
+            level(&mut sizes, room);
         }
         let used: i64 = sizes.iter().map(|s| s.0 as i64).sum();
         let mut rest = (space as i64 - used).max(0);

@@ -183,7 +183,7 @@ impl<M: Clone + 'static> From<Timeline<M>> for Element<M> {
             let badge = entry
                 .badge
                 .as_ref()
-                .map(|(text, tone)| crate::badge(text.as_str()).tone(*tone));
+                .map(|(text, tone)| crate::badge(text.as_str()).tone(*tone).shrink(true));
             let role = if entry.current {
                 TextRole::Strong
             } else {
@@ -196,7 +196,8 @@ impl<M: Clone + 'static> From<Timeline<M>> for Element<M> {
                     crate::text(entry.detail.as_str()).secondary().into(),
                 ])
                 .element()
-                .grow(1),
+                .grow(1)
+                .min_width(96),
             ])
             .push_some(badge)
             .gap(8)

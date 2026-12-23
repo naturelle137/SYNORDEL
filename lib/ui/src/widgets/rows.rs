@@ -387,7 +387,13 @@ impl<M: Clone + 'static> Widget<M> for Rows<M> {
         for (child, index) in rows.zip(state.visible.clone()) {
             let y = index as i64 * step - offset;
             let y = state.area.y + y as i32;
-            cx.place(child, Limits::exactly(size.w, row), 0, y);
+            // A row of one line of text stands in the middle.
+            let limits = Limits {
+                min_h: 0,
+                ..Limits::exactly(size.w, row)
+            };
+            let own = cx.place(child, limits, 0, y);
+            cx.move_to(child, 0, y + (row - own.h) / 2);
         }
         size
     }

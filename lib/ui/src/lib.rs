@@ -53,3 +53,8 @@ pub use widgets::*;
 
 pub use synordel_gfx as gfx;
 pub use synordel_i18n as i18n;
+
+/// The examples of the guide are compiled with the tests.
+#[cfg(doctest)]
+#[doc = include_str!("../../../docs/ui-guide.md")]
+struct Guide;

@@ -164,3 +164,32 @@ scenes! {
     versions: Versions, 4;
     picture: Picture, 2;
 }
+
+/// Labels have room at every scale and in every language.
+#[test]
+fn nothing_is_cut() {
+    use synordel_ui::i18n::Language;
+    for language in Language::ALL {
+        for scale in (100..=300).step_by(25) {
+            for scene in [
+                Scene::Controls,
+                Scene::Monitor,
+                Scene::Table,
+                Scene::Field,
+                Scene::Empty,
+            ] {
+                let setup = Setup {
+                    width: 1100,
+                    height: 700,
+                    scale,
+                    language,
+                    ..Setup::default()
+                };
+                let mut stage = Stage::new(Gallery::new(scene), setup);
+                stage.rest();
+                let cut = stage.ui.stats().cut;
+                assert_eq!(cut, 0, "{scene:?} in {language:?} at {scale} %");
+            }
+        }
+    }
+}

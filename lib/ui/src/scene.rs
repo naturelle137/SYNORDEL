@@ -219,6 +219,13 @@ impl Scene {
         self.items.len()
     }
 
+    /// Texts that end with an ellipsis.
+    pub fn cut_texts(&self) -> usize {
+        let cut =
+            |item: &&Item| matches!(&item.draw, Draw::Text(layout, ..) if layout.is_truncated());
+        self.items.iter().filter(cut).count()
+    }
+
     /// Adds every pixel that may differ between two pictures to `damage`.
     ///
     /// Commands that appear in both lists in the same order are matched. A

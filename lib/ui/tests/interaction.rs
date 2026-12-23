@@ -383,6 +383,21 @@ fn list_builds_only_visible_rows() {
 }
 
 #[test]
+fn list_of_millions_ends_exactly() {
+    let mut s = stage(|_| list(5_000_001, |row| text(format!("Zeile {}", row.index))).into());
+    s.key(Key::Tab);
+    s.key(Key::End);
+    s.rest();
+    assert_eq!(s.find("Zeile 5000000").unwrap().rect.bottom(), 300 - 7);
+    s.wheel(1);
+    s.rest();
+    assert_eq!(
+        s.find("Zeile 4999990").unwrap().rect.y % 32,
+        (300 - 7 - 18) % 32
+    );
+}
+
+#[test]
 fn list_selection_with_modifiers() {
     let hold = |control, shift| Modifiers {
         control,

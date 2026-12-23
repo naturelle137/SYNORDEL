@@ -148,30 +148,36 @@ impl Bar {
 /// Distance on one axis that glides to its target.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Glide {
-    motion: Motion,
+    target: i64,
+    /// Way still to go. Only this part moves, so that offsets of millions of
+    /// pixels stay exact.
+    rest: Motion,
 }
 
 impl Glide {
     pub fn target(&self) -> i64 {
-        self.motion.target() as i64
+        self.target
     }
 
     pub fn value(&self, now: Duration) -> i64 {
-        // Large offsets need more precision than the animation has; at rest
-        // the target is exact up to 2^24 pixels.
-        libm::roundf(self.motion.value(now)) as i64
+        self.target + libm::roundf(self.rest.value(now)) as i64
     }
 
     pub fn jump(&mut self, to: i64) {
-        self.motion = Motion::at(to as f32);
+        *self = Self {
+            target: to,
+            rest: Motion::at(0.0),
+        };
     }
 
     pub fn go(&mut self, to: i64, now: Duration, motion: bool) {
-        self.motion.go(to as f32, now, motion);
+        let mut rest = Motion::at((self.value(now) - to) as f32);
+        rest.go(0.0, now, motion);
+        *self = Self { target: to, rest };
     }
 
     pub fn is_moving(&self, now: Duration) -> bool {
-        self.motion.is_moving(now)
+        self.rest.is_moving(now)
     }
 
     /// Keeps the target inside after the content became shorter.
