@@ -364,7 +364,12 @@ impl Question {
             }
             Answer::Text(text) if text.trim().is_empty() => None,
             Answer::Text(text) => {
-                let value = values::parse(text, self.parameter.r#type, cx.now, cx.locale);
+                // A parameter of any type gets the text as it is.
+                let wanted = match self.parameter.r#type {
+                    ValueType::None => ValueType::Text,
+                    wanted => wanted,
+                };
+                let value = values::parse(text, wanted, cx.now, cx.locale);
                 Some(value.ok_or(())?)
             }
         })

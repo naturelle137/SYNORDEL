@@ -266,6 +266,24 @@ fn a_dialog_asks_for_what_is_missing() {
 }
 
 #[test]
+fn a_parameter_of_any_type_takes_text() {
+    let mut action = actions().remove(1);
+    action.parameters = vec![parameter("value", "Wert", ValueType::None, true)];
+    let mut prompt = ActionPrompt::new(&action, None);
+    prompt.input(PromptInput::Text(0, "blau".into()));
+    let cx = Cx {
+        locale: synordel_appkit::locale("de-DE"),
+        now: 0,
+        width: 800,
+        height: 600,
+        dark: true,
+        focused: true,
+    };
+    let arguments = prompt.arguments(&cx).unwrap();
+    assert_eq!(arguments[0].value, Value::Text("blau".into()));
+}
+
+#[test]
 fn a_dialog_with_all_kinds_of_questions() {
     let small = Setup {
         dark: false,
