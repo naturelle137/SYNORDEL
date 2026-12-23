@@ -14,13 +14,17 @@ use synordel_idl::SendError;
 use synordel_rt::sync::{Mutex, Notify};
 use synordel_rt::time::{Duration, Instant, sleep};
 use synordel_rt::{Domain, exec, info, warn};
-use synordel_store::{BlockIo, Committed, Error, ObjectId};
+use synordel_store::{BlockIo, Committed, Error, ObjectId, Stats};
 
 use crate::convert;
 use crate::medium::{Mounted, Store, remount};
 
 /// Pause before garbage is collected.
 const IDLE: Duration = Duration::from_secs(2);
+/// After this time it is collected even though the store is in use, with a
+/// pause before each step.
+const PATIENCE: Duration = Duration::from_secs(60);
+const PAUSE: Duration = Duration::from_millis(100);
 /// Records per step; a step takes a few milliseconds.
 const STEP: usize = 128;
 /// Chunks moved per step.
@@ -83,6 +87,11 @@ impl Vault {
     pub fn store(&self) -> Store {
         self.used.set(Instant::now());
         self.store.borrow().clone()
+    }
+
+    /// Does not count as use, because it may be asked for again and again.
+    pub fn stats(&self) -> Stats {
+        self.store.borrow().stats()
     }
 
     // ---- requests ------------------------------------------------------------
@@ -277,8 +286,9 @@ impl Vault {
             while !self.changed.take() {
                 self.work.notified().await;
             }
+            let start = Instant::now();
             loop {
-                self.idle().await;
+                self.idle(start).await;
                 let store = self.store.borrow().clone();
                 match store.gc_step(STEP).await {
                     Ok(progress) if progress.more => {}
@@ -292,7 +302,7 @@ impl Vault {
             }
             if compacted.elapsed() > COMPACT_PAUSE {
                 loop {
-                    self.idle().await;
+                    self.idle(start).await;
                     let store = self.store.borrow().clone();
                     match store.compact_step(COMPACT_STEP).await {
                         Ok(progress) if progress.more => {}
@@ -305,9 +315,13 @@ impl Vault {
         }
     }
 
-    /// Waits until nobody has used the store for a while.
-    async fn idle(&self) {
+    /// Waits until nobody has used the store for a while, or for too long
+    /// since `start`.
+    async fn idle(&self, start: Instant) {
         loop {
+            if start.elapsed() > PATIENCE {
+                return sleep(PAUSE).await;
+            }
             let quiet = self.used.get().elapsed();
             if quiet >= IDLE {
                 return;

@@ -1,5 +1,6 @@
 //! A disk in memory behind `contracts/block.sidl` whose driver can end and
 //! whose power can be cut, and the storage service on top of it.
+#![allow(dead_code, reason = "every test program uses its own part")]
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;

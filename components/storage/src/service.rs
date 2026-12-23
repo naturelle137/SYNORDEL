@@ -248,7 +248,7 @@ impl object_store::Server for Service {
     }
 
     async fn stats(&self, _: &object_store::Context) -> Result<Stats> {
-        let stats = self.vault.store().stats();
+        let stats = self.vault.stats();
         Ok(Stats {
             objects: stats.objects,
             versions: stats.versions,

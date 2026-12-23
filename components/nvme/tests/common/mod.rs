@@ -4,7 +4,6 @@
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
-use std::time::Duration as StdDuration;
 
 use synordel_contracts::Connection;
 use synordel_contracts::block::{Block, block};
@@ -474,7 +473,7 @@ pub struct Client {
 
 /// Ends a test that hangs.
 pub fn run<F: Future>(test: F) -> F::Output {
-    let limit = Duration::from(StdDuration::from_secs(60));
+    let limit = Duration::from_secs(60);
     exec::block_on(async {
         synordel_rt::time::timeout(limit, test)
             .await
