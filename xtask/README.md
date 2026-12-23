@@ -44,52 +44,29 @@ pointers, no `#[thread_local]`, only `R_X86_64_RELATIVE` relocations, separate
 page-aligned segments R, RX, RW. `cfg(target_os = "synordel")` tells it apart
 from the host.
 
+A crate for tests adds `test = true`: it is compiled only for test images.
+
 ## `system/system.toml`
 
 Compiled into the bundle entry `system/manifest` (`contracts/manifest.sidl`).
-Unknown fields, missing programs, providers and entries are errors.
+The head of the file describes the format. Unknown fields, missing programs,
+providers and entries are errors. `[files]` adds further bundle entries, path
+from the root of the repository:
 
 ```toml
-version = "0.1.0"
-
-[files]                                   # more bundle entries, path from the root
+[files]
 "font/inter-regular" = "brand/generated/fonts/inter-regular.ttf"
-
-[[component]]
-id = "note"
-# program = "component/note"              # default component/<id>
-label = { de = "Notiz", en = "Note" }
-icon = "object"                           # default ""
-application = true                        # default false
-multiple = true                           # default false
-opens = ["note"]                          # default []
-provides = []                             # contracts, default []
-class = "normal"                          # deadline interactive normal background
-memory = "64 MiB"                         # KiB MiB GiB
-restart = "never"                         # or always
-autostart = false
-# pci = { class = 1, subclass = 8, interface = 2 }      # drivers
-
-[[component.grant]]
-name = "storage"
-kind = "service"                          # needs provider and contract
-provider = "storage"
-contract = "synordel.storage.ObjectStore"
-description = { de = "Objekte lesen und ändern", en = "Read and change objects" }
-
-[[component.grant]]
-name = "log"
-kind = "authority"                        # needs rights
-rights = ["log"]                          # domains mmio io-ports interrupts dma scheduling
-                                          # system-info power log log-read clock
 ```
-
-Other kinds: `framebuffer`, `bundle` (needs `provider` = bundle entry),
-`device` (only with `pci`), `document`, `boot-info`.
 
 ## System tests
 
-Every file `tests/system/*.steps` is one boot of the complete system and a
+`cargo xtask test system` first boots an image with the additional components
+of `system/test.toml` and two more devices, with `test=system` on the command
+line. `components/testsuite` tests the running system from inside (grants,
+restarts, crashes, limits, drivers, speed) and switches the machine off. A
+service or driver that needs its own test in the running system gets it there.
+
+Then every file `tests/system/*.steps` is one boot of the complete system and a
 script for `cargo xtask shot`; a step that fails is a failed test. Assert with
 `wait-line`. Pictures land in `<target>/synordel/test/<name>/`. Lines of the
 guest like `test <name> ... ok` or `test <name> ... FAILED: <reason>` are

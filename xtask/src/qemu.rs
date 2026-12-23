@@ -1,4 +1,4 @@
-//! The reference machine: QEMU q35 with OVMF, NVMe, xHCI.
+//! The reference machine: QEMU q35 with OVMF, NVMe for data, xHCI.
 
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
@@ -115,9 +115,12 @@ impl Machine {
             "-drive",
             &drive("system", &self.system, "none,discard=unmap")?,
         ]);
+        // Not NVMe: on a busy host the firmware often ends in an endless loop
+        // while it asks such a disk for its namespaces. It connects only the
+        // disk it starts from, so the data disk is left alone.
         command.args([
             "-device",
-            "nvme,drive=system,serial=SYNORDEL-SYSTEM,bootindex=0",
+            "virtio-blk-pci,drive=system,serial=SYNORDEL-SYSTEM,bootindex=0",
         ]);
         if let Some(data) = &self.data {
             command.args(["-drive", &drive("data", data, "none,discard=unmap")?]);

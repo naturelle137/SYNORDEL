@@ -43,7 +43,8 @@ any model; intelligence is an additional layer.
 
 x86-64-v3 with NX, SMEP, SMAP, x2APIC or xAPIC, UEFI, ACPI, PCI Express, TSC
 with invariant rate. NVMe for storage, xHCI for input. No BIOS, no 32 bit.
-Reference machine: QEMU q35 + OVMF + KVM (`scripts/vm`).
+Reference machine: QEMU q35 + OVMF + KVM (`scripts/vm`); data disk NVMe,
+system disk virtio, which only the firmware reads.
 
 ## Toolchain
 

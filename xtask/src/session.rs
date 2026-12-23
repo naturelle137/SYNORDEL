@@ -20,11 +20,11 @@ const POLL: Duration = Duration::from_millis(10);
 /// First line of the loader.
 pub const LOADER: &str = "loader: Synordel loader";
 
-/// OVMF asks every NVMe disk for all 256 possible namespaces, one after the
-/// other. On an overloaded host one of these commands can miss its time limit,
-/// and the error path of the firmware ends in an endless loop (a failed
-/// assertion after freeing memory twice). Normally the loader starts after two
-/// seconds; after this time it never will, and only a restart helps.
+/// On an overloaded host OVMF has ended in an endless loop when it had to use
+/// an NVMe disk (a failed assertion after freeing memory twice), and it can
+/// need many seconds where one is normal. After this time it never gets
+/// anywhere, and only a restart helps. Not seen since the system disk is a
+/// virtio disk, see `Machine::command`.
 pub const FIRMWARE_LIMIT: Duration = Duration::from_secs(60);
 pub const FIRMWARE_ATTEMPTS: u32 = 4;
 
