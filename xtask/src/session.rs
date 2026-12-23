@@ -17,6 +17,17 @@ use crate::{compile, paths, qemu};
 
 const POLL: Duration = Duration::from_millis(10);
 
+/// First line of the loader.
+pub const LOADER: &str = "loader: Synordel loader";
+
+/// OVMF asks every NVMe disk for all 256 possible namespaces, one after the
+/// other. On an overloaded host one of these commands can miss its time limit,
+/// and the error path of the firmware ends in an endless loop (a failed
+/// assertion after freeing memory twice). Normally the loader starts after two
+/// seconds; after this time it never will, and only a restart helps.
+pub const FIRMWARE_LIMIT: Duration = Duration::from_secs(60);
+pub const FIRMWARE_ATTEMPTS: u32 = 4;
+
 pub struct Options {
     /// Name of the working directory, also for messages.
     pub name: String,
@@ -52,6 +63,8 @@ pub struct Session {
     qmp: Option<Qmp>,
     log: Log,
     started: Instant,
+    /// When the loader took over from the firmware.
+    pub loader_time: Duration,
     _directory: Workspace,
     machine: Machine,
 }
@@ -83,6 +96,8 @@ fn remove_leftovers(machines: &Path) {
 }
 
 impl Session {
+    /// Starts a machine and waits for the loader, so that limits and pauses
+    /// of the caller count only what belongs to Synordel.
     pub fn start(options: &Options) -> Result<Self> {
         let machines = paths::output().join("machines");
         remove_leftovers(&machines);
@@ -120,15 +135,33 @@ impl Session {
             terminal: false,
             exit_on_reset: true,
         };
-        let log = Log::new(machine.serial_log());
-        Ok(Session {
+        let mut session = Session {
             running: machine.start()?,
             qmp: None,
-            log,
+            log: Log::new(machine.serial_log()),
             started: Instant::now(),
+            loader_time: Duration::ZERO,
             _directory: workspace,
             machine,
-        })
+        };
+        let limit = FIRMWARE_LIMIT * patience(session.machine.accel);
+        for attempt in 1.. {
+            match session.wait_line(LOADER, limit) {
+                Ok(time) => {
+                    session.loader_time = time;
+                    break;
+                }
+                Err(_) if attempt < FIRMWARE_ATTEMPTS && session.running.exited()?.is_none() => {
+                    eprintln!("note: the firmware hangs, starting the machine again");
+                    session.running.stop();
+                    session.running = session.machine.start()?;
+                    session.log = Log::new(session.machine.serial_log());
+                    session.started = Instant::now();
+                }
+                Err(error) => return Err(error).context("the firmware did not start the loader"),
+            }
+        }
+        Ok(session)
     }
 
     pub fn elapsed(&self) -> Duration {
@@ -214,7 +247,7 @@ impl Session {
 }
 
 /// Reads a growing serial log.
-struct Log {
+pub struct Log {
     path: PathBuf,
     offset: u64,
     /// Incomplete escape sequence or character at the end.
@@ -225,7 +258,7 @@ struct Log {
 }
 
 impl Log {
-    fn new(path: PathBuf) -> Self {
+    pub fn new(path: PathBuf) -> Self {
         Log {
             path,
             offset: 0,
@@ -235,7 +268,8 @@ impl Log {
         }
     }
 
-    fn update(&mut self) -> Result<()> {
+    /// Reads what is new.
+    pub fn update(&mut self) -> Result<()> {
         // QEMU creates the file a moment after its start.
         let Ok(mut file) = File::open(&self.path) else {
             return Ok(());
@@ -249,7 +283,8 @@ impl Log {
         Ok(())
     }
 
-    fn find(&mut self, text: &str) -> bool {
+    /// Whether a complete line since the last hit contains `text`.
+    pub fn find(&mut self, text: &str) -> bool {
         let open = &self.text[self.position..];
         let Some(end) = open.rfind('\n') else {
             return false;
@@ -395,12 +430,16 @@ impl MachineOptions {
         }
     }
 
-    /// Software emulation needs more time for everything.
     pub fn patience(&self) -> u32 {
-        match self.accel.unwrap_or_else(Accel::detect) {
-            Accel::Kvm => 1,
-            Accel::Tcg => 6,
-        }
+        patience(self.accel.unwrap_or_else(Accel::detect))
+    }
+}
+
+/// Factor for time limits: software emulation needs longer for everything.
+pub fn patience(accel: Accel) -> u32 {
+    match accel {
+        Accel::Kvm => 1,
+        Accel::Tcg => 6,
     }
 }
 

@@ -43,7 +43,7 @@ pub struct Options {
     machine: MachineOptions,
     /// Default: all.
     suites: Vec<Suite>,
-    /// Time limit for one boot in seconds.
+    /// Time limit for one boot in seconds, without the firmware.
     #[arg(long, default_value_t = 60)]
     timeout: u64,
     /// Summary for programs; default `<target>/synordel/test/summary.json`.
@@ -264,7 +264,11 @@ impl Runner<'_> {
             Err(_) => Vec::new(),
         };
         scripts.sort();
-        ensure!(!scripts.is_empty(), "no scripts in {}", directory.display());
+        if scripts.is_empty() {
+            self.boot(Suite::System, "scripts", |_, _| {
+                bail!("no scripts in {}", directory.display())
+            });
+        }
         for path in scripts {
             let name = path
                 .file_stem()

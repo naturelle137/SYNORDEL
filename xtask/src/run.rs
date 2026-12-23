@@ -2,12 +2,17 @@
 
 use std::fs;
 use std::path::PathBuf;
+use std::thread;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, ensure};
 use clap::Args;
+use serde_json::json;
 
 use crate::image::{self, DataOptions};
 use crate::qemu::{Accel, Display, Machine, is_success, parse_size};
+use crate::qmp::Qmp;
+use crate::session::{FIRMWARE_ATTEMPTS, FIRMWARE_LIMIT, LOADER, Log, patience};
 use crate::{compile, paths};
 
 #[derive(Args)]
@@ -87,10 +92,34 @@ pub fn run(options: &Options) -> Result<()> {
         terminal: true,
         exit_on_reset: false,
     };
-    let status = machine.start()?.wait()?;
+    let mut running = machine.start()?;
+    thread::spawn(move || guard_firmware(&machine));
+    let status = running.wait()?;
     if options.ephemeral {
         fs::remove_file(&data)?;
     }
     ensure!(is_success(status), "the machine ended with {status}");
     Ok(())
+}
+
+/// Resets the machine if the firmware hangs, see [`FIRMWARE_LIMIT`].
+fn guard_firmware(machine: &Machine) {
+    let mut log = Log::new(machine.serial_log());
+    for _ in 1..FIRMWARE_ATTEMPTS {
+        let limit = Instant::now() + FIRMWARE_LIMIT * patience(machine.accel);
+        while Instant::now() < limit {
+            // Without a readable log there is nothing to decide on.
+            if log.update().is_err() || log.find(LOADER) {
+                return;
+            }
+            thread::sleep(Duration::from_millis(200));
+        }
+        eprintln!("note: the firmware hangs, resetting the machine");
+        let reset = Qmp::connect(&machine.qmp_socket(), Duration::from_secs(5))
+            .and_then(|mut qmp| qmp.execute("system_reset", json!({})));
+        if let Err(error) = reset {
+            eprintln!("cannot reset the machine: {error:#}");
+            return;
+        }
+    }
 }

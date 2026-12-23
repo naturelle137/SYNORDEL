@@ -21,6 +21,11 @@ parallel use different target directories; machines never share files.
 cargo xtask shot -c 'wait-line "desktop ready"; key ctrl+space; type "Notiz"; settle; screenshot intent'
 ```
 
+On an overloaded host OVMF can end in an endless loop before the loader
+starts (reason: `FIRMWARE_LIMIT` in `src/session.rs`). Every command notices
+this after a minute and starts the machine again; time limits of tests begin
+with the first line of the loader.
+
 KVM is used if `/dev/kvm` is accessible, else software emulation (`--accel`).
 `OVMF_CODE` and `OVMF_VARS` override the search for the firmware.
 

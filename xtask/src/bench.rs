@@ -1,4 +1,4 @@
-//! `cargo xtask bench`: time from power on to certain lines, and everything
+//! `cargo xtask bench`: time from the loader to certain lines, and everything
 //! the guest measures itself (`bench <name> <number> <unit>`).
 
 use std::collections::BTreeMap;
@@ -31,7 +31,7 @@ pub struct Options {
     /// Wait until the machine ends, for measurements of the guest.
     #[arg(long)]
     until_exit: bool,
-    /// Time limit for one start in seconds.
+    /// Time limit for one start in seconds, without the firmware.
     #[arg(long, default_value_t = 60)]
     timeout: u64,
     /// Write the result to this file.
@@ -52,10 +52,7 @@ struct Measurement {
 pub fn bench(options: &Options) -> Result<()> {
     let image = options.machine.image(&options.compile)?;
     let timeout = Duration::from_secs(options.timeout) * options.machine.patience();
-    let mut marks = vec![
-        "loader: Synordel loader".to_owned(),
-        "loader: entering core".to_owned(),
-    ];
+    let mut marks = vec!["loader: entering core".to_owned()];
     marks.extend(options.marks.iter().cloned());
 
     let mut values: BTreeMap<(String, String), Vec<f64>> = BTreeMap::new();
