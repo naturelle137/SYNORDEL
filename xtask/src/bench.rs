@@ -14,6 +14,7 @@ use crate::compile;
 use crate::session::{MachineOptions, Session};
 
 #[derive(Args)]
+#[group(skip)]
 pub struct Options {
     #[command(flatten)]
     compile: compile::Options,

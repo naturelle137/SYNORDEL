@@ -16,6 +16,7 @@ use crate::session::{FIRMWARE_ATTEMPTS, FIRMWARE_LIMIT, LOADER, Log, patience};
 use crate::{compile, paths};
 
 #[derive(Args)]
+#[group(skip)]
 pub struct Options {
     #[command(flatten)]
     compile: compile::Options,

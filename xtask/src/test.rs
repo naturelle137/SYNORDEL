@@ -52,6 +52,7 @@ const POWER_OFF: &str = "synordel: power off";
 const ENTERING: &str = "loader: entering core generation";
 
 #[derive(Args)]
+#[group(skip)]
 pub struct Options {
     #[command(flatten)]
     compile: compile::Options,

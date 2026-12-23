@@ -20,6 +20,7 @@ const LOADER: &str = "EFI/BOOT/BOOTX64.EFI";
 const CONFIG: &str = "synordel/boot.conf";
 
 #[derive(Args, Clone)]
+#[group(skip)]
 pub struct Options {
     #[command(flatten)]
     pub compile: compile::Options,

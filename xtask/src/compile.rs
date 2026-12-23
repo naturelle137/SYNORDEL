@@ -18,6 +18,7 @@ const LOADER: [&str; 4] = ["-p", "synordel-boot", "--target", LOADER_TARGET];
 const KERNEL: [&str; 4] = ["-p", "synordel-core", "--target", KERNEL_TARGET];
 
 #[derive(Args, Clone, Default)]
+#[group(skip)]
 pub struct Options {
     /// Build without optimisation of the release profile (faster, with checks).
     #[arg(long)]

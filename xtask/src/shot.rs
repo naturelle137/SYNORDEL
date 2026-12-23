@@ -56,6 +56,7 @@ Example:
 
 #[derive(Args)]
 #[command(after_help = STEPS)]
+#[group(skip)]
 pub struct Options {
     #[command(flatten)]
     compile: compile::Options,
