@@ -2,9 +2,10 @@
 //! and a small project with relations, a picture and a note with a history, so
 //! that everything can be tried at once. Texts: `welcome/<language>/`.
 //!
-//! The objects appear in one transaction. A history takes several; until it is
-//! complete the note has the property `setup` with the step it has reached, and
-//! an interrupted start is continued by the next one.
+//! A history takes several transactions. Until everything is there its note has
+//! the property `setup` with the step it has reached, and an interrupted start
+//! is continued by the next one. The explanation comes last, so that it is the
+//! newest object.
 
 use alloc::vec::Vec;
 
@@ -187,6 +188,7 @@ fn step(step: i64) -> Property {
     }
 }
 
+/// The project with the first state of its plan.
 async fn create(store: &Store, texts: &Texts) -> Result<()> {
     let mut changes = store.begin(cause(texts.created));
     let project = changes
@@ -204,22 +206,7 @@ async fn create(store: &Store, texts: &Texts) -> Result<()> {
     let plan = changes
         .create(NOTE, texts.plan.name, texts.plan.text, [step(1)].to_vec())
         .await?;
-    let first_steps = changes
-        .create(COLLECTION, texts.first_steps, "", Vec::new())
-        .await?;
-    let symbol = changes
-        .create(PICTURE, texts.symbol, SYMBOL, Vec::new())
-        .await?;
-    let keyboard = changes
-        .create(NOTE, texts.keyboard.name, texts.keyboard.text, Vec::new())
-        .await?;
-    let welcome = changes
-        .create(NOTE, texts.welcome.name, texts.welcome.text, Vec::new())
-        .await?;
     for (source, kind, target) in [
-        (first_steps, CONTAINS, welcome),
-        (first_steps, CONTAINS, keyboard),
-        (first_steps, CONTAINS, symbol),
         (project, CONTAINS, idea),
         (project, CONTAINS, plan),
         (project, CONTAINS, shopping),
@@ -227,7 +214,6 @@ async fn create(store: &Store, texts: &Texts) -> Result<()> {
         (plan, "derived-from", idea),
         (shopping, "derived-from", plan),
         (sketch, "about", plan),
-        (welcome, "about", project),
     ] {
         changes.relate(relation(source, kind, target))?;
     }
@@ -288,7 +274,29 @@ async fn advance(store: &Store, texts: &Texts, plan: ObjectInfo, reached: i64) -
         }
         4 => commit(&texts.variant, 5).await,
         _ => {
-            let mut changes = store.begin(cause(""));
+            let mut changes = store.begin(cause(texts.created));
+            let symbol = changes
+                .create(PICTURE, texts.symbol, SYMBOL, Vec::new())
+                .await?;
+            let keyboard = &texts.keyboard;
+            let keyboard = changes
+                .create(NOTE, keyboard.name, keyboard.text, Vec::new())
+                .await?;
+            let welcome = &texts.welcome;
+            let welcome = changes
+                .create(NOTE, welcome.name, welcome.text, Vec::new())
+                .await?;
+            let first_steps = changes
+                .create(COLLECTION, texts.first_steps, "", Vec::new())
+                .await?;
+            for target in [welcome, keyboard, symbol] {
+                changes.relate(relation(first_steps, CONTAINS, target))?;
+            }
+            let relations = store.relations(plan.id).await?;
+            let mut around = relations.iter().filter(|r| r.kind == CONTAINS);
+            if let Some(project) = around.find(|r| r.target == plan.id) {
+                changes.relate(relation(welcome, "about", project.source))?;
+            }
             // Fails if somebody has given the note such a property.
             if plan.branch != "main" {
                 changes.switch_branch(plan.id, "main")?;

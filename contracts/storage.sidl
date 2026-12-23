@@ -141,7 +141,8 @@ contract synordel.storage.DataObject version 1 {
     /// if it is too large for that (more than about 100 MiB): use `read`.
     method content(version: option<VersionId>) -> (data: memory, size: u64) ! StoreError;
     /// Commits a new version. Fails with `Conflict` if `base` is not the
-    /// head, so no edit is lost silently.
+    /// head, so no edit is lost silently. For content that does not fit into a
+    /// message (more than about 60 KiB) there is `commit_memory`.
     method commit(base: VersionId, data: bytes, message: string) -> VersionInfo ! StoreError;
     method commit_memory(base: VersionId, data: memory, size: u64, message: string) -> VersionInfo ! StoreError;
     method rename(name: string) ! StoreError;

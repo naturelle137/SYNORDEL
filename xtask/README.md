@@ -10,7 +10,7 @@ the details; outside of the distrobox put `scripts/dev` in front.
 | `image` | system disk `<target>/synordel/system.img`; `--previous OLD.img --generation 2` adds a fallback generation |
 | `data FILE` | empty data disk, never overwrites |
 | `run` | window with the current sources, data disk kept in `build/vm/` |
-| `test [loader\|core\|abi\|system]` | boots in QEMU, summary in `<target>/synordel/test/summary.json` |
+| `test [loader\|core\|abi\|storage\|system]` | boots in QEMU, summary in `<target>/synordel/test/summary.json` |
 | `shot` | boots without a window, plays a script, saves PNG pictures and the serial log |
 | `bench` | start times and measurements of the guest |
 
@@ -72,3 +72,13 @@ script for `cargo xtask shot`; a step that fails is a failed test. Assert with
 shell` at its beginning add the components of a file or remove some. Pictures land in `<target>/synordel/test/<name>/`. Lines of the
 guest like `test <name> ... ok` or `test <name> ... FAILED: <reason>` are
 counted as single tests.
+
+## Losses of power
+
+`cargo xtask test storage` boots an image with the component of
+`system/test-storage.toml`, which changes objects all the time and checks at
+each start what is left. The machine is killed again and again with the same
+data disk. As a killed QEMU loses no write that it has accepted, a second test
+records all writes and flushes (`blklogwrites`), puts together the disk as it
+could look at 80 moments, with only some of the sectors that were not flushed
+yet, examines each with the engine and boots the last ones.

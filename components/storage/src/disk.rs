@@ -95,6 +95,9 @@ pub struct Disk {
     written: Notify,
     /// A write was lost.
     failed: Cell<bool>,
+    /// The driver did not come back in time. Until it does, nobody waits for
+    /// it any more.
+    absent: Cell<bool>,
 }
 
 /// A place in shared memory for one piece.
@@ -165,6 +168,7 @@ impl Disk {
             next_write: Cell::new(0),
             written: Notify::new(),
             failed: Cell::new(false),
+            absent: Cell::new(false),
         }))
     }
 
@@ -203,13 +207,15 @@ impl Disk {
                     warn!("disk {} is back", self.instance);
                     let link = Rc::new(link);
                     self.link.replace(link.clone());
+                    self.absent.set(false);
                     return Ok(link);
                 }
                 Ok(_) => {
                     warn!("disk {} is another one now", self.instance);
                     return Err(IoError);
                 }
-                Err(error) if start.elapsed() > PATIENCE => {
+                Err(error) if self.absent.get() || start.elapsed() > PATIENCE => {
+                    self.absent.set(true);
                     warn!("disk {} does not come back: {error}", self.instance);
                     return Err(IoError);
                 }
