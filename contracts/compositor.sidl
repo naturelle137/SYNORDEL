@@ -66,9 +66,9 @@ contract synordel.desktop.Surface version 1 {
     method detach_buffer(buffer: u32) ! SurfaceError;
     /// Shows the buffer. The component must not draw into it again before
     /// the reply, which arrives when the picture is on screen. The compositor
-    /// has its own copy then, so one buffer is enough; it reads only the
-    /// damaged areas, so the rest must stay as it was. A window appears with
-    /// its first picture.
+    /// has its own copy then, so one buffer is enough. A buffer holds the whole
+    /// picture, `damage` lists what differs from the last one. A window appears
+    /// with its first picture.
     method commit(buffer: u32, damage: list<Rect>) ! SurfaceError;
     oneway set_title(title: string);
     oneway set_cursor(shape: CursorShape);
@@ -126,7 +126,8 @@ contract synordel.desktop.ShellControl version 1 {
     /// ignored for `Fill`. `id` names the layer in `set_layer_visible`.
     /// Panels take their edge from the room earlier panels have left. A
     /// centred layer has twice as much room below it as above. An overlay or
-    /// notice at an edge uses both lengths and is centred along the edge.
+    /// notice at an edge uses both lengths and is centred along the edge, a
+    /// notice with a distance of 16.
     /// Overlays are hidden at first, everything else is visible. Only overlays
     /// and notices can be translucent.
     method create_layer(layer: Layer, edge: Edge, size: Size) -> (id: u32, surface: client<Surface>) ! ShellError;

@@ -1,0 +1,18 @@
+[package]
+name = "synordel-compositor"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Windows, input, cursor: puts the pictures of all components together"
+
+[package.metadata.synordel]
+name = "compositor"
+
+[dependencies]
+synordel-boot = { path = "../../boot" }
+synordel-contracts.workspace = true
+synordel-gfx.workspace = true
+synordel-i18n.workspace = true
+synordel-keymap.workspace = true
+synordel-rt.workspace = true
+synordel-ui.workspace = true
