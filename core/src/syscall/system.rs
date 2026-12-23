@@ -58,7 +58,7 @@ pub fn write_log(a: &Arguments) -> Outcome {
     let mut bytes = [0; log::LINE_LIMIT];
     usercopy::copy_from_user(&mut bytes[..len], a[1])?;
     let text = bytes[..len].strip_suffix(b"\n").unwrap_or(&bytes[..len]);
-    log::raw_line(me.domain.name.as_str(), text);
+    log::component_line(me.domain.name.as_str(), text);
     Ok(0)
 }
 

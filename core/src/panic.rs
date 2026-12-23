@@ -50,6 +50,7 @@ pub fn stop(rip: u64, rsp: u64, describe: impl FnOnce(&mut dyn Write)) -> ! {
         cpu::halt_forever();
     }
     power::stop_others();
+    serial::rescue();
     serial::emergency(b"\n");
     let mut out = Output(Page::open("Synordel Core has stopped"));
     let _ = write!(out, "kernel panic: ");

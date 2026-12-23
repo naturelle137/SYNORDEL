@@ -1,4 +1,9 @@
 //! Kernel log: a ring in memory, copied to the first serial port.
+//!
+//! A line takes about a millisecond on the port. The kernel's own lines are
+//! sent at once by whoever writes them, because the next thing may be the end
+//! of the machine. Lines of components are sent by a thread, so that logging
+//! does not slow them down.
 
 use core::fmt::{self, Write};
 use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -85,9 +90,19 @@ pub fn line(source: &str, text: fmt::Arguments<'_>) {
     raw_line(source, buffer.as_bytes());
 }
 
-/// Writes one line of arbitrary bytes. Control characters become spaces, so
-/// that no domain can forge the lines of another.
-pub fn raw_line(source: &str, text: &[u8]) {
+fn raw_line(source: &str, text: &[u8]) {
+    append(source, text);
+    serial::drain();
+}
+
+/// Writes one line of a component. Control characters become spaces, so that
+/// no domain can forge the lines of another.
+pub fn component_line(source: &str, text: &[u8]) {
+    append(source, text);
+    writer::wake();
+}
+
+fn append(source: &str, text: &[u8]) {
     let now = time::now();
     let mut prefix = Buffer::<64>::new();
     let _ = write!(
@@ -109,7 +124,6 @@ pub fn raw_line(source: &str, text: &[u8]) {
         }
         ring.push(b"\n");
     }
-    serial::drain();
 }
 
 /// Copies log bytes from an absolute position. `Err` contains the oldest
@@ -120,6 +134,59 @@ pub fn read(from: u64, out: &mut [u8]) -> Result<usize, u64> {
         Err(ring.oldest())
     } else {
         Ok(ring.copy(from, out))
+    }
+}
+
+/// The thread that sends the lines of components.
+pub mod writer {
+    use alloc::sync::Arc;
+
+    use synordel_abi::{Class, FOREVER, Result};
+
+    use super::serial;
+    use crate::sched::budget::Effective;
+    use crate::sched::wait::{WaitToken, Wake};
+    use crate::sched::{self, Thread};
+    use crate::sync::{Once, SpinLock};
+
+    /// Pause while the kernel sends lines of its own.
+    const PAUSE_NS: u64 = 1_000_000;
+
+    static THREAD: Once<Arc<Thread>> = Once::new();
+    /// Set while the thread sleeps, or is about to.
+    static SLEEPING: SpinLock<Option<WaitToken>> = SpinLock::new(None);
+
+    pub fn start() -> Result<()> {
+        let level = Effective::level(Class::Normal, 8);
+        let thread = Thread::new_kernel("log", level, run, 0)?;
+        sched::start(THREAD.set(thread).clone());
+        Ok(())
+    }
+
+    pub fn wake() {
+        let Some(thread) = THREAD.get() else {
+            return serial::drain();
+        };
+        let token = SLEEPING.lock().take();
+        if let Some(token) = token {
+            thread.wake(token, Wake::Signaled);
+        }
+    }
+
+    fn run(_: usize) {
+        let me = sched::current();
+        loop {
+            serial::drain();
+            let token = me.arm();
+            *SLEEPING.lock() = Some(token);
+            // A line that was added before that has nobody woken.
+            let deadline = if serial::is_behind() {
+                crate::arch::time::now() + PAUSE_NS
+            } else {
+                FOREVER
+            };
+            me.wait(token, deadline);
+        }
     }
 }
 
@@ -191,8 +258,8 @@ pub mod serial {
         count
     }
 
-    fn is_behind() -> bool {
-        SENT.load(Ordering::Relaxed) < RING.lock().written
+    pub fn is_behind() -> bool {
+        PRESENT.load(Ordering::Relaxed) && SENT.load(Ordering::Relaxed) < RING.lock().written
     }
 
     /// Sends what is new, unless somebody else is at it already.
@@ -217,10 +284,33 @@ pub mod serial {
     }
 
     /// Sends everything now, for the last lines before the machine stops.
+    /// Called by threads.
     pub fn flush() {
-        if PRESENT.load(Ordering::Relaxed) {
-            send_rest();
+        const PATIENCE_NS: u64 = 100_000_000;
+        const PAUSE_NS: u64 = 200_000;
+        if !PRESENT.load(Ordering::Relaxed) {
+            return;
         }
+        let end = time::now() + PATIENCE_NS;
+        // Whoever is sending has a part of a line in its hands. It may need
+        // this processor to finish.
+        while DRAINING.swap(true, Ordering::Acquire) && time::now() < end {
+            let me = crate::sched::current();
+            // Also in a thread whose domain has ended.
+            let token = me.arm_uninterruptible();
+            me.wait(token, time::now() + PAUSE_NS);
+        }
+        send_rest();
+        DRAINING.store(false, Ordering::Release);
+    }
+
+    /// What was written before the kernel has failed. All other processors
+    /// are stopped, and one may have held the lock.
+    pub fn rescue() {
+        if !PRESENT.load(Ordering::Relaxed) || RING.try_lock().is_none() {
+            return;
+        }
+        send_rest();
     }
 
     /// Output that relies on nothing, for a kernel that has failed.

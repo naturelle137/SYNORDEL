@@ -187,6 +187,10 @@ fn main(_: usize) {
     if init::has_word("core-selftest") {
         power::exit_test(selftest::run());
     }
+    // Without the thread, components send their lines themselves.
+    if let Err(error) = log::writer::start() {
+        log!("log: no thread for the serial port: {error:?}");
+    }
     if let Err(reason) = init::start(&PLATFORM) {
         panic!("cannot start init: {reason}");
     }
