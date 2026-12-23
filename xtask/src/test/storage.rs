@@ -16,7 +16,7 @@ use std::fs::{self, OpenOptions};
 use std::os::unix::fs::FileExt;
 use std::path::Path;
 use std::thread;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use synordel_store::{BLOCK_SIZE, BlockIo, IoError, Options, Query, Store, Value, run_ready};
@@ -103,14 +103,15 @@ impl Runner<'_> {
         self.variant("storage.img", &loader, &[system], None)
     }
 
-    /// Boots, lets the load check the disk and work for `load`, then cuts the
-    /// power. Returns the log.
+    /// Boots, lets the load check the disk and work for `load` and until it has
+    /// stored `changes`, then cuts the power. Returns the log.
     fn cut(
         &self,
         image: &Path,
         data: &Path,
         record: Option<&Path>,
         load: Duration,
+        changes: usize,
         log: &mut String,
     ) -> Result<String> {
         let mut options = self.options.machine.session("test", image);
@@ -120,6 +121,12 @@ impl Runner<'_> {
         let verified = session.wait_line(VERIFIED, self.timeout());
         if verified.is_ok() {
             thread::sleep(load);
+            let limit = Instant::now() + self.timeout();
+            while session.log()?.matches("load: stored ").count() < changes
+                && Instant::now() < limit
+            {
+                thread::sleep(Duration::from_millis(100));
+            }
         }
         session.cut_power();
         let own = session.log()?.to_owned();
@@ -141,7 +148,7 @@ impl Runner<'_> {
             // The last start only checks.
             let load = if round < CUTS { random.below(LOAD) } else { 0 };
             let load = Duration::from_millis(load);
-            let own = self.cut(&image, &data, None, load, log)?;
+            let own = self.cut(&image, &data, None, load, 0, log)?;
             let found = numbers(&own, "load: found ");
             ensure!(round == 0 || !found.is_empty(), "nothing was found");
             for (worker, number) in &stored {
@@ -174,8 +181,9 @@ impl Runner<'_> {
         }
         // QEMU wants the file to be there.
         fs::File::create(&record)?;
-        let load = Duration::from_millis(1000) * self.options.machine.patience();
-        self.cut(&image, &data, Some(&record), load, log)?;
+        // Enough to lose something of, also with a slow disk below.
+        let load = Duration::from_secs(1);
+        self.cut(&image, &data, Some(&record), load, 60, log)?;
         let recorded = fs::read(&record)?;
         let entries = entries(&recorded)?;
         fs::remove_file(&record)?;
@@ -199,7 +207,7 @@ impl Runner<'_> {
                 // The last ones have the most in them.
                 if examined + BOOTS > MOMENTS {
                     disk.save(&data)?;
-                    self.cut(&image, &data, None, Duration::ZERO, log)?;
+                    self.cut(&image, &data, None, Duration::ZERO, 0, log)?;
                     fs::remove_file(&data)?;
                 }
             }

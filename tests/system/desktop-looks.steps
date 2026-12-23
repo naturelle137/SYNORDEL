@@ -28,7 +28,7 @@ key ctrl+space
 type "sprache englisch"
 key enter
 wait-line "1 steps done"
-wait 500ms
+wait 1s
 key ctrl+space
 type "note"
 wait 400ms

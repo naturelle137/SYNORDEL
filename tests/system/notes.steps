@@ -101,7 +101,8 @@ type "erstelle eine notiz Danach mit dem text Alles da"
 wait 300ms
 key enter
 wait-line "synordel_intent::service: 1 steps done"
-wait 300ms
+# The overlay goes away.
+wait 1500ms
 
 # ---- the machine is switched off right after the last letter
 type " Ende."

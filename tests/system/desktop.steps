@@ -30,6 +30,7 @@ wait 500ms
 screenshot 07-plan
 key enter
 wait-line "synordel_intent::service: 3 steps done"
+settle
 key ctrl+space
 type "17 * 23"
 key enter
