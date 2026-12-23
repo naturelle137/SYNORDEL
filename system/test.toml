@@ -66,6 +66,30 @@ provider = "test-poor"
 contract = "synordel.test.Probe"
 
 [[component.grant]]
+name = "settings"
+kind = "service"
+provider = "settings"
+contract = "synordel.system.Settings"
+
+[[component.grant]]
+name = "actions"
+kind = "service"
+provider = "actions"
+contract = "synordel.system.Actions"
+
+[[component.grant]]
+name = "consent"
+kind = "service"
+provider = "actions"
+contract = "synordel.system.Consent"
+
+[[component.grant]]
+name = "intent"
+kind = "service"
+provider = "intent"
+contract = "synordel.system.Intent"
+
+[[component.grant]]
 name = "objects"
 kind = "service"
 provider = "storage"

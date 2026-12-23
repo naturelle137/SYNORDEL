@@ -14,6 +14,7 @@ extern crate alloc;
 
 mod app;
 mod drivers;
+mod goals;
 mod load;
 mod own;
 mod probes;

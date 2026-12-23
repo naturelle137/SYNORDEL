@@ -547,6 +547,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "synordel-console"
+version = "0.1.0"
+dependencies = [
+ "synordel-appkit",
+ "synordel-i18n",
+ "synordel-idl",
+ "synordel-rt",
+]
+
+[[package]]
 name = "synordel-contracts"
 version = "0.1.0"
 dependencies = [
@@ -665,6 +675,16 @@ dependencies = [
 [[package]]
 name = "synordel-keymap"
 version = "0.1.0"
+
+[[package]]
+name = "synordel-monitor"
+version = "0.1.0"
+dependencies = [
+ "synordel-appkit",
+ "synordel-i18n",
+ "synordel-idl",
+ "synordel-rt",
+]
 
 [[package]]
 name = "synordel-nvme"

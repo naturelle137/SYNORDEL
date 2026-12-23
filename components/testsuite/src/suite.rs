@@ -24,7 +24,7 @@ use synordel_rt::time::{Instant, sleep, timeout};
 use synordel_rt::{Access, Domain, Error, Memory, Service, Startup, error, info, raw, signals};
 
 use crate::probes::ask;
-use crate::{Outcome, check, own, storage, text};
+use crate::{Outcome, check, goals, own, storage, text};
 
 /// Longest wait for something that should happen soon. Generous, because the
 /// host may be busy and software emulation is slow.
@@ -91,6 +91,10 @@ pub async fn run(startup: Startup) -> i32 {
         revoked_registers,
         disk,
         objects,
+        settings,
+        actions,
+        goals,
+        services_end,
         drivers_restart,
         disk_driver_ends,
         object_store_ends,
@@ -454,6 +458,22 @@ impl Suite {
 
     async fn disk_driver_ends(&self) -> Outcome {
         storage::driver_ends(&self.startup, &self.control).await
+    }
+
+    async fn settings(&self) -> Outcome {
+        goals::settings(&self.startup).await
+    }
+
+    async fn actions(&self) -> Outcome {
+        goals::actions(&self.startup).await
+    }
+
+    async fn goals(&self) -> Outcome {
+        goals::goals(&self.startup).await
+    }
+
+    async fn services_end(&self) -> Outcome {
+        goals::services_end(&self.startup, &self.control).await
     }
 
     async fn object_store_ends(&self) -> Outcome {
