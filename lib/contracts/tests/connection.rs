@@ -274,8 +274,8 @@ fn blocking_calls_mix_with_asynchronous_ones() {
     .unwrap();
     block_on(async {
         let client = client.into_client();
-        let slow = client.add_later(1, 0);
-        let mut slow = Box::pin(timeout(Duration::from_millis(50), slow));
+        // Pending for ever, as nobody releases it.
+        let mut slow = Box::pin(client.add_later(1, 0));
         select(&mut slow, sleep(Duration::from_millis(5))).await;
         for value in 0..50 {
             assert_eq!(client.add_sync(value % 3), Ok(value % 3));
@@ -284,7 +284,7 @@ fn blocking_calls_mix_with_asynchronous_ones() {
             client.share_sync(Memory::create(1).unwrap()).unwrap_err(),
             CallError::Service(CounterError::Busy)
         );
-        assert!(slow.await.is_err());
+        assert!(timeout(Duration::from_millis(5), &mut slow).await.is_err());
         let mut events = client.events();
         assert!(matches!(
             events.next().await,
@@ -292,7 +292,8 @@ fn blocking_calls_mix_with_asynchronous_ones() {
         ));
     });
     // `add_later` was never released, so the server is still waiting for it.
-    assert!(!server.thread().observe().unwrap() & synordel_sys::signals::TERMINATED != 0);
+    let observed = server.thread().observe().unwrap();
+    assert_eq!(observed & synordel_sys::signals::TERMINATED, 0);
 }
 
 /// Sends raw bytes to a real server and returns how it ended.
