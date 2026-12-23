@@ -6,9 +6,10 @@ pub(crate) const MIN_CHUNK: usize = 16 << 10;
 const AVERAGE: usize = 64 << 10;
 pub(crate) const MAX_CHUNK: usize = 256 << 10;
 
-/// Stricter before the average size, looser after it.
-const MASK_BEFORE: u64 = 0x0003_5907_0353_0000;
-const MASK_AFTER: u64 = 0x0000_d900_0353_0000;
+/// 18 bits before the average size, 14 after it: sizes gather around it.
+/// The highest bits depend on the last 64 bytes, the lower ones on fewer.
+const MASK_BEFORE: u64 = 0x3_ffff << 46;
+const MASK_AFTER: u64 = 0x3fff << 50;
 
 /// Random numbers per byte value. Part of the format in the sense that
 /// changing them loses deduplication against existing content.
@@ -74,7 +75,7 @@ mod tests {
             .collect();
         let before = chunks(&data);
         let average = data.len() / before.len();
-        assert!((40 << 10..110 << 10).contains(&average), "{average}");
+        assert!((55 << 10..85 << 10).contains(&average), "{average}");
         assert!(before.iter().all(|c| c.len() <= MAX_CHUNK));
         let mut edited = data.clone();
         edited.splice(3_000_000..3_000_000, *b"inserted");
