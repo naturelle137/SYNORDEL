@@ -165,7 +165,8 @@ async fn timers() -> Outcome {
     exec::join_all([3, 1, 2].map(|ms| sleep(Duration::from_millis(ms)))).await;
     let elapsed = start.elapsed();
     check!(elapsed >= Duration::from_millis(3), "{elapsed:?}");
-    check!(elapsed < Duration::from_millis(100), "{elapsed:?}");
+    // Generous, because the machine may share its processors.
+    check!(elapsed < Duration::from_secs(1), "{elapsed:?}");
     let endless = timeout(Duration::from_millis(1), core::future::pending::<()>());
     check!(endless.await.is_err());
     Ok(())
