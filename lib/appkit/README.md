@@ -86,7 +86,9 @@ fn view(&self, cx: &Cx) -> Element<Message> {
 The shell makes one `Kit::new(startup)` and runs several views on layers:
 `join(run_layer(&kit, &bar, Bar::new()), run_layer(&kit, &intent, …))`. A
 `LayerHandle` shows, hides and resizes its layer and restores that after a
-restart of the compositor.
+restart of the compositor. `bar.after(&other)` keeps the order of the edges,
+`layer.shown()` waits for the first picture, `run_popup` opens a small view
+beside a layer.
 
 ## Tests
 

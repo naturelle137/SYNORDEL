@@ -20,6 +20,7 @@ use core::time::Duration;
 use synordel_contracts::common;
 use synordel_contracts::compositor::{CursorShape, Theme, surface};
 use synordel_idl::CallError;
+use synordel_rt::sync::Notify;
 use synordel_rt::time::{Instant, Sleep, sleep_until, unix_time};
 use synordel_rt::{Access, Mapping, Memory, Rights, Startup, exec, warn};
 use synordel_ui::gfx::Rect;
@@ -182,6 +183,10 @@ pub(crate) struct Details {
     pub surface: Option<surface::Client>,
     pub subtitle: String,
     pub object: Option<(Option<common::ObjectId>, String)>,
+    /// A picture of this surface is on screen.
+    pub shown: bool,
+    /// Tells about `surface` and `shown`.
+    pub changed: Rc<Notify>,
 }
 
 impl Details {
@@ -394,6 +399,10 @@ impl Window {
                 Answer::Shown => {
                     self.committing = false;
                     free = true;
+                    let mut details = self.details.borrow_mut();
+                    if !core::mem::replace(&mut details.shown, true) {
+                        details.changed.notify_all();
+                    }
                 }
                 Answer::Attached(id, remote) => {
                     let Some(slot) = self.slot.as_mut().filter(|slot| slot.id == id) else {
@@ -441,8 +450,13 @@ impl Window {
     fn reopened(&mut self, surface: surface::Client, state: surface::State) {
         self.surface_number = self.surface_number.wrapping_add(1);
         self.events = surface.events();
-        self.details.borrow_mut().surface = Some(surface.clone());
-        self.details.borrow().send();
+        {
+            let mut details = self.details.borrow_mut();
+            details.surface = Some(surface.clone());
+            details.shown = false;
+            details.changed.notify_all();
+            details.send();
+        }
         self.surface = surface;
         self.committing = false;
         self.state = state;

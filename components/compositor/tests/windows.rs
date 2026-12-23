@@ -1003,7 +1003,7 @@ fn the_shell_brings_windows_back_to_their_places() {
         minimized: true,
         ..place(0, 100, 90, 402, 337)
     };
-    stage.act(|desktop| desktop.place_window(name(), 0, small.clone()));
+    stage.act(|desktop| desktop.place_window(name(), 0, small));
     let fifth = stage.window("Fünf", 300, 200);
     assert_eq!(stage.focused(), Some(fourth));
     let windows = stage.desktop.windows();

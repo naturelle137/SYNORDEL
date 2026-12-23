@@ -3,10 +3,10 @@
 use alloc::boxed::Box;
 use alloc::rc::Rc;
 use alloc::string::String;
-use core::cell::RefCell;
+use core::cell::{Cell, RefCell};
 use core::fmt;
 
-use synordel_contracts::common::{ObjectId, Size};
+use synordel_contracts::common::{ObjectId, Rect, Size};
 use synordel_contracts::compositor::shell_control::{Edge, Layer};
 use synordel_contracts::compositor::{Compositor, ShellControl, Surface, SurfaceRole, compositor};
 use synordel_contracts::storage::DataObject;
@@ -97,6 +97,7 @@ pub struct Kit {
     fonts: FontFiles,
     connections: Connections,
     window: WindowHandle,
+    ready: Cell<bool>,
     /// Set this while the application is made.
     pub options: WindowOptions,
 }
@@ -110,6 +111,7 @@ impl Kit {
             fonts,
             connections: Connections::default(),
             window: WindowHandle::default(),
+            ready: Cell::new(false),
             options: WindowOptions::default(),
         })
     }
@@ -189,6 +191,8 @@ pub async fn run<A: App>(
 /// that of a surface.
 const CLOSING: Duration = Duration::from_millis(200);
 const LAST: Duration = Duration::from_millis(60);
+/// How long a layer waits for the one before it.
+const ORDER: Duration = Duration::from_secs(2);
 
 /// Opens a surface with `create`, again after every restart of the compositor.
 fn opener<C, E, F>(link: Link<C>, create: impl Fn(C::Client, Appearance) -> F + 'static) -> Opener
@@ -239,7 +243,9 @@ async fn show<A: App>(kit: &Kit, mut window: Window, app: A) -> Result<A, Failur
         wall: unix_time(),
     };
     let ui = Ui::new(app, fonts, window.state(), time);
-    kit.startup.ready();
+    if !kit.ready.replace(true) {
+        kit.startup.ready();
+    }
     Ok(synordel_ui::run(ui, &mut window).await)
 }
 
@@ -256,6 +262,10 @@ pub struct LayerOptions {
 struct LayerState {
     id: Option<u32>,
     options: LayerOptions,
+    /// Connection the layer belongs to.
+    connection: Option<<ShellControl as Contract>::Client>,
+    /// Layer that is made before this one.
+    before: Option<LayerHandle>,
 }
 
 /// Shows, hides and resizes a layer while it runs, also across restarts of the
@@ -264,13 +274,57 @@ struct LayerState {
 pub struct LayerHandle {
     shell: Link<ShellControl>,
     state: Rc<RefCell<LayerState>>,
+    details: Rc<RefCell<Details>>,
 }
 
 impl LayerHandle {
     pub fn new(shell: &Link<ShellControl>, options: LayerOptions) -> LayerHandle {
         LayerHandle {
             shell: shell.clone(),
-            state: Rc::new(RefCell::new(LayerState { id: None, options })),
+            state: Rc::new(RefCell::new(LayerState {
+                id: None,
+                options,
+                connection: None,
+                before: None,
+            })),
+            details: Rc::default(),
+        }
+    }
+
+    /// Makes this layer after `other`, also when the compositor has restarted:
+    /// bars take their edge from the room that earlier ones have left.
+    pub fn after(self, other: &LayerHandle) -> LayerHandle {
+        self.state.borrow_mut().before = Some(other.clone());
+        self
+    }
+
+    /// Completes when a picture of the layer is on screen, or would be if it
+    /// were visible.
+    pub async fn shown(&self) {
+        loop {
+            let changed = {
+                let details = self.details.borrow();
+                if details.shown {
+                    return;
+                }
+                details.changed.clone()
+            };
+            changed.notified().await;
+        }
+    }
+
+    /// Whether the layer exists on a connection that lasts.
+    fn exists(&self) -> bool {
+        let state = self.state.borrow();
+        let lasts =
+            |client: &<ShellControl as Contract>::Client| !client.as_ref().is_disconnected();
+        state.connection.as_ref().is_some_and(lasts)
+    }
+
+    async fn wait_for_existence(&self) {
+        let changed = self.details.borrow().changed.clone();
+        while !self.exists() {
+            changed.notified().await;
         }
     }
 
@@ -308,10 +362,15 @@ impl LayerHandle {
     }
 
     fn opener(&self) -> Opener {
-        let state = self.state.clone();
+        let (state, details) = (self.state.clone(), self.details.clone());
         opener(self.shell.clone(), move |shell, _| {
-            let state = state.clone();
+            let (state, details) = (state.clone(), details.clone());
             async move {
+                let before = state.borrow().before.clone();
+                if let Some(before) = before {
+                    // One that cannot be made does not hold up the others.
+                    let _ = timeout(ORDER, before.wait_for_existence()).await;
+                }
                 let LayerOptions {
                     layer, edge, size, ..
                 } = state.borrow().options;
@@ -320,7 +379,12 @@ impl LayerHandle {
                     height: size.1,
                 };
                 let created = shell.create_layer(layer, edge, size).await?;
-                state.borrow_mut().id = Some(created.id);
+                {
+                    let mut state = state.borrow_mut();
+                    state.id = Some(created.id);
+                    state.connection = Some(shell.clone());
+                }
+                details.borrow().changed.notify_all();
                 // Overlays are hidden at first, everything else is visible.
                 let visible = state.borrow().options.visible;
                 if visible != (layer != Layer::Overlay) {
@@ -335,8 +399,34 @@ impl LayerHandle {
 /// Runs a part of the desktop on a layer, for the shell. Several of them run
 /// next to each other in one component with `join`; they share the [`Kit`].
 pub async fn run_layer<A: App>(kit: &Kit, layer: &LayerHandle, app: A) -> Result<A, Failure> {
-    let details = Rc::default();
+    let details = layer.details.clone();
     let window = Window::open(kit.startup.clone(), layer.opener(), String::new(), details);
+    let window = window.await.ok_or(Failure::Surface)?;
+    show(kit, window, app).await
+}
+
+/// Runs a small view beside a part of the desktop, for example a label next to
+/// a bar. `anchor` and `size` are device pixels, see `Surface.create_popup`. It
+/// ends with the layer; dropping the future closes it.
+pub async fn run_popup<A: App>(
+    kit: &Kit,
+    layer: &LayerHandle,
+    anchor: Rect,
+    size: Size,
+    app: A,
+) -> Result<A, Failure> {
+    let parent = layer.details.borrow().surface.clone();
+    let parent = RefCell::new(Some(parent.ok_or(Failure::Surface)?));
+    let opener: Opener = Box::new(move |_| {
+        // Once: after a restart of the compositor nobody points there any more.
+        let parent = parent.take();
+        Box::pin(async move {
+            let surface = parent?.create_popup(anchor, size).await.ok()?;
+            Some(surface.into_client())
+        })
+    });
+    let details = Rc::default();
+    let window = Window::open(kit.startup.clone(), opener, String::new(), details);
     let window = window.await.ok_or(Failure::Surface)?;
     show(kit, window, app).await
 }

@@ -291,6 +291,8 @@ fn layers_of_the_shell_share_one_component() {
             };
             let bar = layer(Layer::Panel, Edge::Top, (300, 36), true);
             let intent = layer(Layer::Overlay, Edge::Center, (640, 80), false);
+            // The first of `join`, but made after the other one.
+            let bar = bar.after(&intent);
             given.replace(vec![bar.clone(), intent.clone()]);
             let (first, second) = join(
                 synordel_appkit::run_layer(&kit, &bar, Word("bar")),
@@ -305,7 +307,9 @@ fn layers_of_the_shell_share_one_component() {
         assert_eq!(windows[0].image().height(), 72);
         assert_eq!(windows[1].image().width(), 1280);
         assert!(windows[0].is_visible());
-        let intent = handles.borrow()[1].clone();
+        let (bar, intent) = (handles.borrow()[0].clone(), handles.borrow()[1].clone());
+        assert_eq!((intent.id(), bar.id()), (Some(1), Some(2)));
+        bar.shown().await;
         intent.set_visible(true).await;
         assert!(windows[1].is_visible());
         intent.resize(640, 200).await;

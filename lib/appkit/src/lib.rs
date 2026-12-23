@@ -36,7 +36,7 @@ pub use actions::{
     invoke, object_menu, outcome_toast, preview, undo,
 };
 pub use app::{
-    Failure, Kit, LayerHandle, LayerOptions, WindowHandle, WindowOptions, run, run_layer,
+    Failure, Kit, LayerHandle, LayerOptions, WindowHandle, WindowOptions, run, run_layer, run_popup,
 };
 pub use components::{Recovery, end_component, plain_grants, state_badge, state_name};
 pub use fonts::{FONTS, FontFiles};
