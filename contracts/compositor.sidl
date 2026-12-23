@@ -8,7 +8,8 @@ enum SurfaceRole {
     Window,
     /// Window without resize.
     Dialog,
-    /// Menu or tooltip, placed relative to its parent.
+    /// Menu or tooltip, placed relative to its parent. Only through
+    /// `Surface.create_popup`.
     Popup,
 }
 
@@ -29,15 +30,22 @@ contract synordel.desktop.Compositor version 1 {
 }
 
 /// One surface. A component sees neither other surfaces nor the screen, and
-/// receives keys only while the user has focused it.
+/// receives keys only while the user has focused it. It ends with its
+/// connection; a popup ends with its parent, too.
 contract synordel.desktop.Surface version 1 {
     struct KeyEvent {
+        /// USB HID usage (page 7). Modifier keys arrive as events, too.
         usage: u16, down: bool, repeat: bool,
-        /// Text produced with the active layout, empty for control keys.
+        /// Text produced with the active layout, empty for control keys and
+        /// releases. Also with Ctrl or Alt held: the character without them.
         text: string,
+        /// `alt` is the left key; AltGr is part of the layout.
         shift: bool, control: bool, alt: bool, super_key: bool,
     }
     enum PointerKind { Enter, Leave, Move, Down, Up, Wheel }
+    /// While a button is held, all events go to the surface it was pressed on,
+    /// also from outside of it. `button` counts like `synordel.input.Button`,
+    /// `clicks` is 2 for the second press of a double click.
     struct PointerEvent { kind: PointerKind, x: i32, y: i32, button: u32, clicks: u32, wheel_x: i32, wheel_y: i32 }
     struct State {
         /// Device pixels, like the positions of the pointer.
@@ -57,14 +65,29 @@ contract synordel.desktop.Surface version 1 {
     method attach_buffer(buffer: memory, width: u32, height: u32, stride: u32) -> u32 ! SurfaceError;
     method detach_buffer(buffer: u32) ! SurfaceError;
     /// Shows the buffer. The component must not draw into it again before
-    /// the reply, which arrives when another buffer may be drawn.
+    /// the reply, which arrives when the picture is on screen. The compositor
+    /// has its own copy then, so one buffer is enough; it reads only the
+    /// damaged areas, so the rest must stay as it was. A window appears with
+    /// its first picture.
     method commit(buffer: u32, damage: list<Rect>) ! SurfaceError;
     oneway set_title(title: string);
     oneway set_cursor(shape: CursorShape);
+    /// Both in device pixels, `anchor` relative to this surface. The popup is
+    /// below the anchor, or above it where there is no room. The keyboard stays
+    /// with the parent; a click elsewhere is a `close_requested`.
     method create_popup(anchor: Rect, size: Size) -> client<Surface> ! SurfaceError;
     /// The user pasted: content is granted by that gesture only.
     method copy(text: string);
     method paste() -> option<string>;
+    /// Text behind the title, such as "Version 7 · saved".
+    oneway set_subtitle(text: string);
+    /// The window shows another object now.
+    oneway set_object(object: option<ObjectId>, icon: string);
+    /// UTF-8 text of any length, for more than fits into a message.
+    struct LargeText { text: memory, length: u64 }
+    method copy_large(text: LargeText) ! SurfaceError;
+    /// Works for short texts, too.
+    method paste_large() -> option<LargeText>;
 
     event configure(state: State);
     event key(event: KeyEvent);
@@ -79,19 +102,33 @@ contract synordel.desktop.ShellControl version 1 {
         Background,
         /// Bars at a screen edge; reserves space for windows.
         Panel,
-        /// Above everything, takes the keyboard while visible.
+        /// Above everything, takes the keyboard while visible. A click beside
+        /// it is a `close_requested`.
         Overlay,
+        /// Above windows, for short reports. Never takes the keyboard.
+        Notice,
     }
     enum Edge { Top, Bottom, Left, Right, Fill, Center }
     struct Window {
         id: u64, title: string, icon: string, component: string,
         object: option<ObjectId>, context: u32,
-        focused: bool, minimized: bool, maximized: bool, frame: Rect,
+        focused: bool, minimized: bool, maximized: bool,
+        /// Device pixels.
+        frame: Rect,
+        /// Number of the instance of `component`.
+        instance: u64,
+        /// False: it was asked to close and has not reacted for some seconds.
+        responding: bool,
     }
     error ShellError { NoSuchWindow, BadSize }
 
     /// `size` in logical pixels: the thickness for edges, both for `Center`,
     /// ignored for `Fill`. `id` names the layer in `set_layer_visible`.
+    /// Panels take their edge from the room earlier panels have left. A
+    /// centred layer has twice as much room below it as above. An overlay or
+    /// notice at an edge uses both lengths and is centred along the edge.
+    /// Overlays are hidden at first, everything else is visible. Only overlays
+    /// and notices can be translucent.
     method create_layer(layer: Layer, edge: Edge, size: Size) -> (id: u32, surface: client<Surface>) ! ShellError;
     method set_layer_visible(id: u32, visible: bool) ! ShellError;
     method windows() -> list<Window>;
@@ -105,9 +142,27 @@ contract synordel.desktop.ShellControl version 1 {
     method set_theme(theme: Theme);
     method set_locale(locale: string, keymap: string);
     method screenshot() -> (image: memory, size: Size, stride: u32);
+    /// Percent, 100 to 300.
+    method set_scale(percent: u32) ! ShellError;
+    /// Setting `appearance.motion`.
+    method set_motion(enabled: bool);
+    method resize_layer(id: u32, size: Size) ! ShellError;
+    /// Picture of the content of a window, at most as large as `limit` (device
+    /// pixels); also of minimised ones and those of other contexts.
+    method thumbnail(id: u64, limit: Size) -> (image: memory, size: Size, stride: u32) ! ShellError;
+    /// Removes a window without asking its component, for one that does not
+    /// answer. The component sees the end of the connection.
+    method discard(id: u64) ! ShellError;
 
     event windows_changed();
-    /// Global shortcuts the compositor reserves: `intent`, `overview`,
-    /// `next-window`, `lock`.
+    /// Global shortcuts the compositor reserves:
+    /// - `intent` (Ctrl+Space), `lock` (Ctrl+Alt+L, Super+L)
+    /// - `overview`: Super alone, or Ctrl+Tab while Ctrl stays held
+    /// - `next-window`, `previous-window`: Ctrl(+Shift)+Tab while an overlay is
+    ///   visible; otherwise the compositor changes the window itself
+    /// - `context-1` … `context-9` (Ctrl+Alt+digit), `context-next` and
+    ///   `context-previous` (Ctrl+Alt+PageDown, PageUp)
     event shortcut(name: string);
+    /// `Window.responding` has become false.
+    event unresponsive(id: u64);
 }

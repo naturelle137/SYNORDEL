@@ -10,4 +10,7 @@ contract synordel.input.Sink version 1 {
     oneway button(button: Button, down: bool);
     /// Positive = away from the user; one notch = 120.
     oneway wheel(vertical: i32, horizontal: i32);
+
+    /// Lights of all keyboards. Also sent to every new driver.
+    event lights(num_lock: bool, caps_lock: bool, scroll_lock: bool);
 }
