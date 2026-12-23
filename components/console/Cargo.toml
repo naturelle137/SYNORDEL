@@ -1,0 +1,18 @@
+[package]
+name = "synordel-console"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Command line of Synordel: typed objects and actions instead of text streams"
+
+[package.metadata.synordel]
+name = "console"
+
+[dependencies]
+synordel-appkit.workspace = true
+synordel-i18n.workspace = true
+synordel-idl.workspace = true
+synordel-rt.workspace = true
+
+[dev-dependencies]
+synordel-appkit = { workspace = true, features = ["testing"] }

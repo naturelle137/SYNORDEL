@@ -311,6 +311,9 @@ impl App for Monitor {
                 self.sort = (column, ascending);
                 self.sort_rows();
             }
+            // Also by keyboard, where a disabled button does not hold it back.
+            Message::Restart(id) | Message::End(id) if id == MANAGER || self.busy.contains(&id) => {
+            }
             Message::Restart(id) => {
                 self.busy.insert(id.clone());
                 let answer = self.source.restart(&id);

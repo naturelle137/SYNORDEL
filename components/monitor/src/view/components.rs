@@ -41,6 +41,13 @@ fn memory_text(info: &Info, locale: Locale) -> alloc::string::String {
     }
 }
 
+const RESTART: Shortcut = Shortcut::ctrl('r');
+const END: Shortcut = Shortcut::ctrl('e');
+
+fn with_keys(hint: &str, keys: Shortcut, locale: Locale) -> alloc::string::String {
+    alloc::format!("{hint} ({})", keys.label(locale))
+}
+
 /// Buttons that act on a component.
 fn controls(component: &Component, is_busy: bool, locale: Locale) -> Element<Message> {
     let t = Texts::new(locale);
@@ -52,13 +59,15 @@ fn controls(component: &Component, is_busy: bool, locale: Locale) -> Element<Mes
             .icon("restart")
             .enabled(!own && !is_busy && (runs || !info.application))
             .on_press(Message::Restart(info.id.clone()))
-            .tooltip(t.action_restart_hint()),
+            .tooltip(with_keys(t.action_restart_hint(), RESTART, locale))
+            .shortcut(RESTART, Message::Restart(info.id.clone())),
         button(t.action_end())
             .icon("stop")
             .danger()
             .enabled(!own && !is_busy && runs)
             .on_press(Message::End(info.id.clone()))
-            .tooltip(t.action_end_hint()),
+            .tooltip(with_keys(t.action_end_hint(), END, locale))
+            .shortcut(END, Message::End(info.id.clone())),
     ]
     .gap(8)
     .into()
@@ -163,7 +172,8 @@ impl Monitor {
             })
             .on_activate(|_| Message::Show(super::Tab::Access))
             .names(move |index| names.get(index).map_or_default(|c| c.info.label.clone()))
-            .into()
+            // Letters lead to a component at once.
+            .autofocus()
     }
 
     fn view_details(&self, cx: &Cx) -> Element<Message> {

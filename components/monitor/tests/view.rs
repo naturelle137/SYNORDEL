@@ -454,7 +454,7 @@ fn applications_are_ended_after_a_question() {
 
 #[test]
 fn the_component_manager_cannot_be_ended() {
-    let (mut stage, _) = stage(setup(1000, 650));
+    let (mut stage, played) = stage(setup(1000, 650));
     stage.click("Komponentenverwaltung");
     let outline = stage.outline();
     assert!(
@@ -462,6 +462,19 @@ fn the_component_manager_cannot_be_ended() {
         "{outline}"
     );
     assert!(outline.contains("Button \"Neu starten\" (disabled)"));
+    stage.keys("Ctrl+E");
+    stage.keys("Ctrl+R");
+    assert!(played.asked.borrow().is_empty());
+}
+
+#[test]
+fn a_component_is_ended_by_keyboard_alone() {
+    let (mut stage, played) = stage(setup(1000, 650));
+    stage.type_text("bild");
+    stage.keys("Ctrl+E");
+    stage.rest();
+    stage.type_text("daten");
+    assert_eq!(*played.asked.borrow(), ["end display"]);
 }
 
 #[test]
