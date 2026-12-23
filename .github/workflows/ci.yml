@@ -1,0 +1,92 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  lint-and-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: host-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}-${{ github.sha }}
+          restore-keys: host-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}-
+      # Installs the version and components of rust-toolchain.toml.
+      - run: rustup toolchain install
+      # scripts/dev looks for the emulator before it runs anything directly.
+      - run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends qemu-system-x86
+      - run: scripts/check.sh lint test
+
+  image-and-boot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: boot-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}-${{ github.sha }}
+          restore-keys: boot-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}-
+      - run: rustup toolchain install
+      - run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends qemu-system-x86 ovmf
+      # Without KVM the tests run in software emulation with longer limits.
+      - name: Allow KVM
+        run: |
+          if [ -e /dev/kvm ]; then
+            echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+              | sudo tee /etc/udev/rules.d/99-kvm.rules
+            sudo udevadm control --reload-rules
+            sudo udevadm trigger --name-match=kvm
+            sudo udevadm settle
+          fi
+          ls -l /dev/kvm || echo "no KVM"
+      - run: scripts/check.sh image boot
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: test-results
+          path: |
+            target/synordel/test/**/*.png
+            target/synordel/test/*.log
+            target/synordel/test/summary.json
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v7
+        with:
+          name: synordel-system-image
+          path: target/synordel/system.img
+          if-no-files-found: error
+
+  # The only check that branch protection needs to know.
+  ci-ok:
+    if: always()
+    needs: [lint-and-test, image-and-boot]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          for result in $RESULTS; do
+            [ "$result" = success ] || exit 1
+          done

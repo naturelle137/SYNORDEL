@@ -12,6 +12,7 @@ mod qmp;
 mod run;
 mod session;
 mod shot;
+mod system;
 mod test;
 
 use anyhow::Result;
@@ -29,6 +30,8 @@ struct Cli {
 enum Command {
     /// Compile kernel, loader and all components.
     Build(compile::Options),
+    /// Clippy for loader, kernel and components.
+    Lint,
     /// Build and assemble the system disk image.
     Image(image::Options),
     /// Create an empty data disk (never overwrites one).
@@ -48,6 +51,7 @@ fn main() -> Result<()> {
         Command::Build(options) => {
             compile::build(&options)?;
         }
+        Command::Lint => compile::lint()?,
         Command::Image(options) => {
             let image = image::build(&options)?;
             println!("{}", image.display());

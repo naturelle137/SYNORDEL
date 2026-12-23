@@ -11,7 +11,7 @@ use synordel_boot::config::{BootConfig, Tries};
 use synordel_boot::manifest::{BUNDLE, CORE, FileDigest, Manifest};
 
 use crate::bundle::{self, Contents};
-use crate::{compile, gpt, paths};
+use crate::{compile, gpt, paths, system};
 
 const MIB: u64 = 1024 * 1024;
 const LOADER: &str = "EFI/BOOT/BOOTX64.EFI";
@@ -65,6 +65,7 @@ pub fn build(options: &Options) -> Result<PathBuf> {
     for (name, program) in &artifacts.components {
         contents.insert(format!("component/{name}"), read(program)?);
     }
+    system::add(&mut contents)?;
     let generation = Generation {
         number: options.generation,
         core: read(&artifacts.core)?,

@@ -66,6 +66,22 @@ impl Drop for Workspace {
     }
 }
 
+/// Directories of processes that were killed. `<name>-<process>`
+fn remove_leftovers(machines: &Path) {
+    let Ok(entries) = fs::read_dir(machines) else {
+        return;
+    };
+    for path in entries.filter_map(|entry| Some(entry.ok()?.path())) {
+        let process = path
+            .file_name()
+            .and_then(|name| name.to_str()?.rsplit_once('-')?.1.parse::<u32>().ok());
+        if process.is_some_and(|id| !Path::new(&format!("/proc/{id}")).exists()) {
+            // Another start may be doing the same.
+            let _ = fs::remove_dir_all(&path);
+        }
+    }
+}
+
 impl Session {
     pub fn start(options: &Options) -> Result<Self> {
         let directory = paths::output().join("machines").join(format!(

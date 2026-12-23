@@ -1,7 +1,7 @@
 //! Compiles the three worlds: loader, kernel, components.
 
 use std::collections::BTreeMap;
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::{env, fs};
@@ -14,6 +14,8 @@ use crate::paths;
 const LOADER_TARGET: &str = "x86_64-unknown-uefi";
 const KERNEL_TARGET: &str = "x86_64-unknown-none";
 const COMPONENT_TARGET: &str = "x86_64-synordel";
+const LOADER: [&str; 4] = ["-p", "synordel-boot", "--target", LOADER_TARGET];
+const KERNEL: [&str; 4] = ["-p", "synordel-core", "--target", KERNEL_TARGET];
 
 #[derive(Args, Clone, Default)]
 pub struct Options {
@@ -44,11 +46,11 @@ pub fn build(options: &Options) -> Result<Artifacts> {
     let stripped = paths::output().join("programs");
     fs::create_dir_all(&stripped)?;
 
-    cargo(options, &["-p", "synordel-boot", "--target", LOADER_TARGET])?;
+    cargo("build", options, &LOADER, &[])?;
     let kernel = match &options.core {
         Some(kernel) => kernel.clone(),
         None => {
-            cargo(options, &["-p", "synordel-core", "--target", KERNEL_TARGET])?;
+            cargo("build", options, &KERNEL, &[])?;
             let programs = paths::target().join(KERNEL_TARGET).join(profile);
             programs.join("synordel-core")
         }
@@ -81,21 +83,7 @@ fn compile_components(options: &Options, packages: &[&str]) -> Result<Vec<PathBu
     if packages.is_empty() {
         return Ok(Vec::new());
     }
-    let target = paths::root()
-        .join("targets")
-        .join(COMPONENT_TARGET)
-        .with_extension("json");
-    let mut arguments = vec![
-        "-Zjson-target-spec",
-        "-Zbuild-std=core,alloc,compiler_builtins",
-        "-Zbuild-std-features=compiler-builtins-mem",
-        "--target",
-        target.to_str().context("path is not UTF-8")?,
-    ];
-    for package in packages {
-        arguments.extend(["-p", package]);
-    }
-    cargo(options, &arguments)?;
+    cargo("build", options, &component_arguments(packages)?, &[])?;
     let programs = paths::target()
         .join(COMPONENT_TARGET)
         .join(options.profile());
@@ -109,18 +97,56 @@ fn compile_components(options: &Options, packages: &[&str]) -> Result<Vec<PathBu
         .collect()
 }
 
-fn cargo(options: &Options, arguments: &[&str]) -> Result<()> {
+fn component_arguments(packages: &[&str]) -> Result<Vec<String>> {
+    let target = paths::root()
+        .join("targets")
+        .join(COMPONENT_TARGET)
+        .with_extension("json");
+    let mut arguments = vec![
+        "-Zjson-target-spec".to_owned(),
+        "-Zbuild-std=core,alloc,compiler_builtins".to_owned(),
+        "-Zbuild-std-features=compiler-builtins-mem".to_owned(),
+        "--target".to_owned(),
+        target.to_str().context("path is not UTF-8")?.to_owned(),
+    ];
+    for package in packages {
+        arguments.extend(["-p".to_owned(), (*package).to_owned()]);
+    }
+    Ok(arguments)
+}
+
+/// Clippy for everything that is not compiled for the host.
+pub fn lint() -> Result<()> {
+    let options = Options::default();
+    let deny = ["--", "--deny", "warnings"];
+    cargo("clippy", &options, &LOADER, &deny)?;
+    cargo("clippy", &options, &KERNEL, &deny)?;
+    let packages = find_components(&paths::root().join("components"))?;
+    if !packages.is_empty() {
+        let names: Vec<&str> = packages.values().map(String::as_str).collect();
+        cargo("clippy", &options, &component_arguments(&names)?, &deny)?;
+    }
+    Ok(())
+}
+
+fn cargo(
+    command: &str,
+    options: &Options,
+    arguments: &[impl AsRef<OsStr>],
+    trailing: &[&str],
+) -> Result<()> {
     let cargo = env::var_os("CARGO").unwrap_or_else(|| OsString::from("cargo"));
-    let mut command = Command::new(cargo);
-    command
-        .arg("build")
+    let mut process = Command::new(cargo);
+    process
+        .arg(command)
         .args(arguments)
         .current_dir(paths::root());
     if !options.debug {
-        command.arg("--release");
+        process.arg("--release");
     }
-    let status = command.status().context("cannot start cargo")?;
-    ensure!(status.success(), "compilation failed");
+    process.args(trailing);
+    let status = process.status().context("cannot start cargo")?;
+    ensure!(status.success(), "cargo {command} failed");
     Ok(())
 }
 
