@@ -87,6 +87,7 @@ recovery = "Recovery is empty"
 recovery_hint = "What you delete comes here first. You can bring it back until you erase it here."
 
 [arrange]
+part = "The field shows {shown:number} of {all:number} objects. The list shows all."
 automatic = "Objects arrange themselves here. They have places of their own in collections: drag the object onto one."
 
 [gathered]

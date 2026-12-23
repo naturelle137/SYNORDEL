@@ -67,8 +67,10 @@ pub struct Hunk {
 /// Work above which everything between the common ends counts as one change.
 const MAX_WORK: usize = 4 << 20;
 
+/// Without the line breaks, so that a line that got another one behind it is
+/// still the same.
 fn split(text: &str) -> Vec<&str> {
-    text.split_inclusive('\n').collect()
+    text.split('\n').collect()
 }
 
 /// Shortest list of replaced lines, for texts of usual size.
@@ -144,7 +146,7 @@ pub fn merge(base: &str, ours: &str, theirs: &str) -> Option<String> {
         }));
     }
     all.sort_by_key(|(hunk, _)| (hunk.old.start, hunk.old.end));
-    let mut out = String::new();
+    let mut out: Vec<&str> = Vec::new();
     let mut at = 0;
     let mut last: Option<(Range<usize>, &[&str])> = None;
     for (hunk, lines) in all {
@@ -157,13 +159,13 @@ pub fn merge(base: &str, ours: &str, theirs: &str) -> Option<String> {
                 return None;
             }
         }
-        out.extend(base[at..hunk.old.start].iter().copied());
-        out.extend(lines.iter().copied());
+        out.extend(&base[at..hunk.old.start]);
+        out.extend(lines);
         at = hunk.old.end;
         last = Some((hunk.old, lines));
     }
-    out.extend(base[at..].iter().copied());
-    Some(out)
+    out.extend(&base[at..]);
+    Some(out.join("\n"))
 }
 
 /// Longest quotation in a message.
@@ -308,15 +310,15 @@ mod tests {
             let base = base.concat();
             let (a, b) = (split(&base), split(&ours));
             // The hunks alone make the new text from the old one.
-            let mut again = String::new();
+            let mut again: Vec<&str> = Vec::new();
             let mut at = 0;
             for hunk in hunks(&a, &b) {
-                again.extend(a[at..hunk.old.start].iter().copied());
-                again.extend(b[hunk.new].iter().copied());
+                again.extend(&a[at..hunk.old.start]);
+                again.extend(&b[hunk.new]);
                 at = hunk.old.end;
             }
-            again.extend(a[at..].iter().copied());
-            assert_eq!(again, ours);
+            again.extend(&a[at..]);
+            assert_eq!(again.join("\n"), ours);
             if let Some(both) = merge(&base, &ours, &theirs) {
                 joined += 1;
                 assert_eq!(both.matches('a').count(), ours.matches('a').count());
@@ -337,6 +339,9 @@ mod tests {
         assert_eq!(say("a\nb\n", "a\n"), "Entfernt: „b“");
         assert_eq!(say("a\nb\n", "a\nc\n"), "Geändert: „c“");
         assert_eq!(say("a\nb\n", ""), "Text geleert");
+        // A line break behind the last line does not change it.
+        assert_eq!(say("a", "a\nb"), "Ergänzt: „b“");
+        assert_eq!(say("", "a"), "Ergänzt: „a“");
         assert_eq!(say("a\n", "a\n\n"), "Leerzeilen geändert");
         let long = say("", &"sehr lang ".repeat(20));
         assert!(long.ends_with("…“") && long.chars().count() < 70, "{long}");

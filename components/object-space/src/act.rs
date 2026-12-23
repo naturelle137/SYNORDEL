@@ -11,6 +11,7 @@ use synordel_appkit::contracts::storage::{ObjectStore, Relation, StoreError, tra
 use synordel_appkit::{Explain, Link};
 use synordel_i18n::Locale;
 use synordel_idl::CallError;
+use synordel_rt::info;
 
 use crate::library::CONTAINS;
 
@@ -72,6 +73,8 @@ pub enum Done {
         undo: Option<Undo>,
         /// Object the action has made.
         made: Option<ObjectId>,
+        /// The user sees what has happened without a report.
+        quiet: bool,
     },
     /// The user has to agree in the dialog of the desktop first.
     NeedsConsent(Call),
@@ -91,6 +94,7 @@ pub async fn call(link: &Link<Actions>, call: Call, locale: Locale) -> Done {
             summary,
             undo,
         }) => {
+            info!("done: {}", call.action);
             let made = match value {
                 Value::Object(id) => Some(id),
                 _ => None,
@@ -103,6 +107,7 @@ pub async fn call(link: &Link<Actions>, call: Call, locale: Locale) -> Done {
                     (token, None) => Some(Undo::Action(token)),
                 },
                 made,
+                quiet: call.action == "object.open",
             }
         }
         Err(CallError::Service(ActionError::NeedsConsent)) => Done::NeedsConsent(call),
@@ -136,6 +141,7 @@ fn done(result: Result<u64, CallError<StoreError>>, summary: &str, locale: Local
             summary: summary.to_string(),
             undo: (token != 0).then_some(Undo::Store(token)),
             made: None,
+            quiet: summary.is_empty(),
         },
         Err(error) => Done::Failed(error.explain(locale)),
     }

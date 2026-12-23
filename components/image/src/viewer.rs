@@ -14,6 +14,7 @@ use synordel_appkit::ui::*;
 use synordel_appkit::{Connections, Explain, Kit, Link, WindowHandle, glyph};
 use synordel_idl::CallError;
 use synordel_objects_ui::content::{self, Decoded, Problem};
+use synordel_rt::info;
 
 use crate::canvas::{Canvas, Frame, Zoom};
 use crate::texts::Texts;
@@ -361,6 +362,7 @@ impl App for Viewer {
             Message::Read(result) => {
                 self.phase = match &*result {
                     Ok(decoded) => {
+                        info!("shows a picture");
                         self.transparent = is_transparent(&decoded.picture);
                         Phase::Shown(decoded.clone())
                     }

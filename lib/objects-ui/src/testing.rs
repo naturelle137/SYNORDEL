@@ -204,6 +204,11 @@ impl<A: App> Live<A> {
         self.settle().await;
     }
 
+    /// Without waiting, to measure what a key costs.
+    pub fn keys_now(&mut self, combination: &str) {
+        self.stage.keys(combination);
+    }
+
     pub async fn enter(&mut self, text: &str) {
         self.stage.type_text(text);
         self.settle().await;

@@ -1,0 +1,68 @@
+# Pictures through the decoder, then the configuration: theme, history, system,
+# language and scale take effect in every window.
+wait-line "synordel: desktop ready" 60s
+settle
+key esc
+settle
+key ctrl+space
+type "öffne objektraum"
+wait 300ms
+key enter
+wait-line "synordel: ready object-space"
+settle
+click 200 443
+settle
+click 430 252
+settle
+screenshot 01-pictures
+key enter
+wait-line "shows a picture"
+settle
+screenshot 02-image
+key ctrl+i
+settle
+screenshot 03-information
+key alt+f4
+wait-line "exited with code 0"
+settle
+click 28 728
+wait-line "synordel: ready configuration"
+settle
+key ctrl+2
+settle
+click 1041 221
+wait-line "appearance.theme changed"
+settle
+screenshot 04-light
+key ctrl+6
+settle
+screenshot 05-history
+key ctrl+7
+settle
+screenshot 06-about
+key ctrl+4
+settle
+screenshot 07-intelligence
+key alt+f4
+settle
+click 28 64
+settle
+click 200 323
+settle
+screenshot 08-space-light
+key ctrl+space
+type "Sprache Englisch"
+wait 300ms
+key enter
+wait-line "general.locale changed"
+settle
+key ctrl+2
+settle
+screenshot 09-english
+key ctrl+space
+type "scale 150"
+wait 300ms
+key enter
+wait-line "appearance.scale changed"
+settle
+screenshot 10-large

@@ -446,7 +446,11 @@ fn status(note: &Note, cx: &Cx) -> Element<Message> {
     let t = Texts::new(cx.locale);
     let small = |content: String| text(content).role(TextRole::Small).secondary();
     let (all, part) = {
-        let document = note.buffer.read();
+        let shown = match note.look.as_ref().and_then(|look| look.text.as_ref()) {
+            Some(Ok(old)) => old,
+            _ => &note.buffer,
+        };
+        let document = shown.read();
         let selected = document.selected_text();
         let part = (!selected.trim().is_empty()).then(|| Document::new(&selected).count());
         (document.count(), part)

@@ -161,6 +161,10 @@ pub(crate) fn links(space: &ObjectSpace, shown: &[ObjectId]) -> Vec<(ObjectId, O
     links
 }
 
+/// Tiles a field shows at most. Nobody finds anything among more, and every
+/// one of them is laid out all the time.
+pub(crate) const MOST_TILES: usize = 300;
+
 fn field_of(space: &ObjectSpace, cx: &Cx) -> Element<Message> {
     let t = Texts::new(cx.locale);
     let library = space.library.clone().unwrap_or_default();
@@ -168,7 +172,8 @@ fn field_of(space: &ObjectSpace, cx: &Cx) -> Element<Message> {
         Place::In(id) => library.get(&id).map(|info| space.places(info)),
         _ => None,
     };
-    let ids: Vec<ObjectId> = space.rows.iter().map(|info| info.id).collect();
+    let rows = space.rows.iter().take(MOST_TILES);
+    let ids: Vec<ObjectId> = rows.map(|info| info.id).collect();
     let places = places.unwrap_or_else(Places::default);
     let places = places.arranged(&ids, &links(space, &ids), center_width(space, cx));
     let tiles = space
@@ -178,7 +183,7 @@ fn field_of(space: &ObjectSpace, cx: &Cx) -> Element<Message> {
         .map(|(info, place)| tile(info, place, detail(info, &library, cx)));
     let selected: Vec<ObjectId> = space.selected().iter().map(|info| info.id).collect();
     let chosen: Vec<u64> = selected.iter().map(key).collect();
-    field(tiles.collect::<Vec<_>>())
+    let field = field(tiles.collect::<Vec<_>>())
         .edges(lines(space, &ids, &selected, None, cx))
         .selected(&chosen)
         .label(t.look_field())
@@ -186,7 +191,23 @@ fn field_of(space: &ObjectSpace, cx: &Cx) -> Element<Message> {
         .on_move(Message::Moved)
         .on_activate(open_tile(space))
         .fill()
-        .id("center")
+        .id("center");
+    let all = space.rows.len();
+    if all <= MOST_TILES {
+        return field;
+    }
+    let sentence = t.arrange_part(MOST_TILES as i64, all as i64);
+    col![field.grow(1), foot(sentence)].element().fill()
+}
+
+/// A remark below a view.
+fn foot(sentence: impl Into<String>) -> Element<Message> {
+    row![
+        icon("info").tone(Tone::TextSecondary),
+        text(sentence).role(TextRole::Small).secondary().wrap(),
+    ]
+    .gap(8)
+    .padding_xy(16, 8)
 }
 
 /// Opens the object of a tile.
@@ -467,13 +488,7 @@ fn graph(space: &ObjectSpace, cx: &Cx) -> Element<Message> {
         })
         .fill()
         .id("center");
-    let foot = row![
-        icon("info").tone(Tone::TextSecondary),
-        text(hint).role(TextRole::Small).secondary().wrap(),
-    ]
-    .gap(8)
-    .padding_xy(16, 8);
-    col![field.grow(1), foot].element().fill()
+    col![field.grow(1), foot(hint)].element().fill()
 }
 
 fn results(space: &ObjectSpace, cx: &Cx) -> Element<Message> {

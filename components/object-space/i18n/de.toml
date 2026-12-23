@@ -87,6 +87,7 @@ recovery = "Die Wiederherstellung ist leer"
 recovery_hint = "Was du löschst, kommt zuerst hierher. Du kannst es zurückholen, bis du es hier endgültig löschst."
 
 [arrange]
+part = "Das Feld zeigt {shown:number} von {all:number} Objekten. Die Liste zeigt alle."
 automatic = "Hier ordnen sich die Objekte von selbst. Eigene Plätze haben sie in Sammlungen: Ziehe das Objekt auf eine."
 
 [gathered]

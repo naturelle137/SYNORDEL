@@ -18,6 +18,7 @@ use synordel_objects_ui::difference;
 use synordel_objects_ui::markup::{self, Kind};
 use synordel_objects_ui::versions::{self, Versions, branch_name};
 use synordel_rt::time::{sleep, timeout};
+use synordel_rt::{debug, info};
 
 use crate::edit;
 use crate::keep::{
@@ -284,6 +285,13 @@ impl Note {
         }
         self.phase = Phase::Open;
         self.saved = opened.saved.clone();
+        // Names and texts are nobody's business but the user's.
+        let draft = if opened.draft.is_some() {
+            " with a draft"
+        } else {
+            ""
+        };
+        info!("opened version {}{draft}", self.saved.info.versions);
         let text = opened.draft.as_ref().unwrap_or(&self.saved.text).clone();
         self.buffer = TextBuffer::new(&text);
         self.length = text.len();
@@ -403,6 +411,7 @@ impl Note {
     ) -> Task<Message> {
         match result {
             Ok(true) => {
+                debug!("draft written");
                 self.safe = text;
                 self.unsafe_since = None;
                 self.problem = None;
@@ -442,6 +451,7 @@ impl Note {
                 return self.elsewhere(theirs, cx);
             }
             Ok(Kept::Version(saved)) => {
+                info!("version {} saved", saved.info.versions);
                 self.problem = None;
                 self.safe = saved.text.clone();
                 self.take_info(&saved.info);
@@ -672,6 +682,7 @@ impl Note {
         self.unsafe_since = None;
         let t = Texts::new(cx.locale);
         let undo = t.undo();
+        info!("version {} is current now", self.saved.info.versions);
         let toast = match turn {
             Turn::Restored(number) => {
                 Some(Toast::new(t.restored(number.into())).action(undo, Message::Restore(before)))
@@ -934,8 +945,12 @@ impl Note {
                     Some(number) => Turn::Restored(number),
                     None => Turn::Undone,
                 };
+                let message = match number {
+                    Some(number) => t.restored_message(number.into()),
+                    None => String::new(),
+                };
                 return self.turn(turn, cx, move |link| async move {
-                    keep::restore(&link, version).await
+                    keep::restore(&link, version, &message).await
                 });
             }
             Message::AskBranch(version) => {
@@ -987,12 +1002,12 @@ impl Note {
                     return Task::none();
                 };
                 let ours = self.text();
-                let message = String::from(t.own_version());
+                let messages = (t.own_version(), t.other_version());
                 return self.work(
                     Busy::Other,
                     |link| async move {
                         let before = theirs.info.head;
-                        match keep::adopt(&link, &theirs, ours, &message).await? {
+                        match keep::adopt(&link, &theirs, ours, messages).await? {
                             Kept::Version(saved) => Ok((saved, before)),
                             Kept::Elsewhere(_) => {
                                 let conflict = CallError::Service(StoreError::Conflict);

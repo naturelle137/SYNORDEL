@@ -602,3 +602,47 @@ fn pictures_of_all_variants() {
         }
     });
 }
+
+/// Thousands of objects: every step stays far below what a person notices.
+#[test]
+fn many_objects() {
+    block_on(async {
+        let system = Rc::new(System::new().await);
+        let store = &system.store;
+        let shelf = store.add("system/collection", "Regal", "").await;
+        for number in 0..3_000 {
+            let note = store
+                .add("text/note", &format!("Notiz {number}"), "kurz")
+                .await;
+            if number < 1_000 {
+                store.contain(shelf, note).await;
+            }
+        }
+        let inner = system.clone();
+        play(&system, setup(), async move |mut app| {
+            app.expect("Notiz 0").await;
+            let mut slowest = std::time::Duration::ZERO;
+            let mut step = |app: &mut Live<ObjectSpace>, keys: &str| {
+                let start = std::time::Instant::now();
+                app.keys_now(keys);
+                slowest = slowest.max(start.elapsed());
+            };
+            for keys in [
+                "End", "Up", "Home", "Down", "Ctrl+3", "Ctrl+1", "Right", "Ctrl+2",
+            ] {
+                step(&mut app, keys);
+            }
+            app.press("Regal").await;
+            app.expect("Das Feld zeigt 300 von 1.000 Objekten.").await;
+            step(&mut app, "Down");
+            step(&mut app, "Ctrl+4");
+            let start = std::time::Instant::now();
+            inner.store.add("text/note", "Zuletzt", "").await;
+            app.press("Alle Objekte").await;
+            app.expect("3.002 Objekte").await;
+            println!("slowest step {slowest:?}, a change {:?}", start.elapsed());
+            assert!(slowest < std::time::Duration::from_secs(2), "{slowest:?}");
+        })
+        .await;
+    });
+}

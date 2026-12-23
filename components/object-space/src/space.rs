@@ -15,8 +15,7 @@ use synordel_appkit::contracts::storage::{
 };
 use synordel_appkit::ui::*;
 use synordel_appkit::{
-    ActionList, ActionPrompt, Connections, Explain, Kit, Link, PromptInput, WindowHandle,
-    follow_actions, values,
+    ActionList, ActionPrompt, Connections, Explain, Kit, Link, PromptInput, follow_actions, values,
 };
 use synordel_i18n::{Language, Locale};
 use synordel_idl::CallError;
@@ -208,7 +207,6 @@ pub struct Editing {
 
 pub struct ObjectSpace {
     pub(crate) connections: Connections,
-    window: WindowHandle,
     store: Link<ObjectStore>,
     actions: Link<Actions>,
     decoder: Link<ImageDecoder>,
@@ -227,6 +225,8 @@ pub struct ObjectSpace {
     /// Objects of the place in their order.
     pub(crate) rows: Rc<Vec<Rc<ObjectInfo>>>,
     pub(crate) selection: Selection,
+    /// Something new that is selected as soon as it is here.
+    expected: Option<ObjectId>,
     /// Middle of the graph.
     pub(crate) center: Option<ObjectId>,
     /// Places that are on their way into the store.
@@ -259,7 +259,6 @@ impl ObjectSpace {
     pub fn new(kit: &Kit) -> ObjectSpace {
         ObjectSpace {
             connections: kit.connections().clone(),
-            window: kit.window().clone(),
             store: kit.link("storage"),
             actions: kit.link("actions"),
             decoder: kit.link("decoder"),
@@ -275,6 +274,7 @@ impl ObjectSpace {
             sort: (Column::Name, true),
             rows: Rc::default(),
             selection: Selection::none(),
+            expected: None,
             center: None,
             placing: None,
             drag: Drag::default(),
@@ -607,7 +607,13 @@ impl ObjectSpace {
         if self.center.is_some_and(|id| library.get(&id).is_none()) {
             self.center = None;
         }
+        if let Some(id) = self.expected.take_if(|id| library.get(id).is_some()) {
+            self.select_ids(&[id]);
+        }
         let mut task = Task::none();
+        if first {
+            task = Task::focus("center");
+        }
         if self.subject().map(|info| info.id) != subject || first {
             task = task.and(self.after_selection());
         } else if let Some(id) = subject.filter(|id| concerns(id)) {
@@ -711,11 +717,16 @@ impl ObjectSpace {
                 summary,
                 undo,
                 made,
+                quiet,
             } => {
                 if let Some(undo) = undo {
                     self.undo.push(*undo);
                 }
                 let mut task = Task::none();
+                if let Some(id) = made {
+                    self.expected = Some(*id);
+                    self.select_ids(&[*id]);
+                }
                 match (made, after) {
                     (Some(id), After::Open) => {
                         let call = Call::new("object.open", [objects(&[*id])]);
@@ -729,8 +740,7 @@ impl ObjectSpace {
                     (Some(id), After::Select) => task = Task::message(Message::Choose(*id)),
                     _ => {}
                 }
-                // An opened object shows itself.
-                if summary.is_empty() || undo.is_none() {
+                if *quiet || summary.is_empty() {
                     return task;
                 }
                 let mut toast = Toast::new(summary.as_str());
@@ -836,7 +846,8 @@ impl ObjectSpace {
         }
         let rows = self.rows.clone();
         let width = view::center_width(self, cx);
-        let ids: Vec<ObjectId> = rows.iter().map(|info| info.id).collect();
+        let shown = rows.iter().take(view::MOST_TILES);
+        let ids: Vec<ObjectId> = shown.map(|info| info.id).collect();
         let (collection, places) = match self.place {
             Place::In(id) => {
                 let info = self.library.as_ref().and_then(|l| l.get(&id)).cloned();
@@ -1291,7 +1302,8 @@ impl ObjectSpace {
                     true => t.undone_done().into(),
                     false => sentence,
                 };
-                return Task::toast(Toast::new(sentence).icon("undo"));
+                let toast = Toast::new(sentence).icon("undo");
+                return Task::toast(toast.duration(Duration::from_secs(4)));
             }
             Message::Undone(_, Err(problem)) => return Task::toast(Toast::problem(problem)),
             Message::Discard => {
@@ -1530,14 +1542,6 @@ impl ObjectSpace {
     fn follow_actions(&self, locale: Locale) -> Task<Message> {
         follow_actions(&self.actions, locale, Message::Actions).keyed("actions")
     }
-
-    fn subtitle(&self, cx: &Cx) -> String {
-        let t = Texts::new(cx.locale);
-        match self.library {
-            None => String::new(),
-            Some(_) => t.objects(self.shown().len() as i64),
-        }
-    }
 }
 
 /// Every object once, in the same order.
@@ -1566,7 +1570,7 @@ impl App for ObjectSpace {
                 Err(_) => Message::Connections,
             }));
         }
-        task.and(Task::focus("center"))
+        task
     }
 
     fn view(&self, cx: &Cx) -> Element<Message> {
@@ -1579,9 +1583,7 @@ impl App for ObjectSpace {
             self.language = cx.locale.language;
             task = self.follow_actions(cx.locale);
         }
-        let task = task.and(self.react(message, cx));
-        self.window.set_subtitle(&self.subtitle(cx));
-        task
+        task.and(self.react(message, cx))
     }
 
     fn title(&self, cx: &Cx) -> Option<String> {

@@ -105,7 +105,8 @@ impl Places {
         if !links.is_empty() && known.iter().all(Option::is_none) {
             return layers(members, links, columns);
         }
-        let mut taken: Vec<(i32, i32)> = known.iter().flatten().copied().collect();
+        // The cells do not overlap each other, only what was put somewhere.
+        let taken: Vec<(i32, i32)> = known.iter().flatten().copied().collect();
         let mut next = 0;
         let mut free = || loop {
             let place = cell(next, columns);
@@ -114,7 +115,6 @@ impl Places {
                 (other.0 - place.0).abs() >= TILE.0 || (other.1 - place.1).abs() >= TILE.1
             };
             if taken.iter().all(is_free) {
-                taken.push(place);
                 return place;
             }
         };

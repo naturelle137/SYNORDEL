@@ -268,4 +268,8 @@ impl data_object::Server for Object {
     async fn branches(&self, _: &data_object::Context) -> Result<Vec<String>, StoreError> {
         Err(StoreError::Denied)
     }
+
+    async fn versions(&self, _: &data_object::Context) -> Result<Vec<VersionInfo>, StoreError> {
+        Err(StoreError::Denied)
+    }
 }

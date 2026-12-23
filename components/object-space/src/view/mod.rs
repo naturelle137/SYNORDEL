@@ -19,7 +19,7 @@ use crate::place::{LOOKS, Look, Place};
 use crate::space::{Message, ObjectSpace, look_at};
 use crate::texts::Texts;
 
-pub(crate) use center::links;
+pub(crate) use center::{MOST_TILES, links};
 pub(crate) use words::place_name;
 
 const SIDEBAR: i32 = 216;

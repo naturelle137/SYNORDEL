@@ -261,10 +261,22 @@ pub async fn commit(
 }
 
 /// Goes back to an old version by a new one with its content.
-pub async fn restore(link: &Link<DataObject>, version: VersionId) -> Result<Saved, Problem> {
+pub async fn restore(
+    link: &Link<DataObject>,
+    old: VersionId,
+    message: &str,
+) -> Result<Saved, Problem> {
     let object = client(link).await?;
-    object.restore(version).await?;
-    current(&object).await
+    let text = version(&object, old).await?;
+    // Not `DataObject.restore`, which gives the new version no message.
+    let base = Saved {
+        info: object.info().await?,
+        text: text.clone(),
+    };
+    match commit(link, &base, text, message).await? {
+        Kept::Version(saved) => Ok(saved),
+        Kept::Elsewhere(_) => Err(Problem::Store(CallError::Service(StoreError::Conflict))),
+    }
 }
 
 /// Starts a branch at a version, or goes to one that is there.
@@ -287,10 +299,13 @@ pub async fn adopt(
     link: &Link<DataObject>,
     theirs: &Saved,
     ours: Rc<str>,
-    message: &str,
+    (message, taken): (&str, &str),
 ) -> Result<Kept, Problem> {
     match commit(link, theirs, ours, message).await? {
-        Kept::Version(_) => restore(link, theirs.info.head).await.map(Kept::Version),
+        Kept::Version(_) => {
+            let saved = restore(link, theirs.info.head, taken).await?;
+            Ok(Kept::Version(saved))
+        }
         other => Ok(other),
     }
 }
