@@ -137,12 +137,13 @@ pub fn add(contents: &mut Contents) -> Result<()> {
     extend(contents, "system/system.toml", base)
 }
 
-/// Adds the components of `system/test.toml` to the manifest in the bundle.
-pub fn add_tests(contents: &mut Contents) -> Result<()> {
+/// Adds the components of `file`, such as `system/test.toml`, to the manifest
+/// in the bundle.
+pub fn add_tests(contents: &mut Contents, file: &str) -> Result<()> {
     let manifest = contents.get(ENTRY).context("the image has no manifest")?;
     let base = wire::from_bytes(manifest)
         .map_err(|error| anyhow::anyhow!("cannot read the manifest of the image: {error}"))?;
-    extend(contents, "system/test.toml", base)
+    extend(contents, file, base)
 }
 
 fn extend(contents: &mut Contents, file: &str, base: Manifest) -> Result<()> {
@@ -311,8 +312,9 @@ fn compile_grant(
             GrantKind::Service
         }
         (Kind::Bundle, Some(entry), _) => {
+            // The manifest itself joins the bundle when it is complete.
             ensure!(
-                contents.contains_key(entry),
+                entry == ENTRY || contents.contains_key(entry),
                 "the bundle has no entry {entry}"
             );
             GrantKind::Bundle
@@ -507,6 +509,15 @@ mod tests {
         assert_eq!(manifest.components[2].grants[0].provider, "storage");
         let twice = extend(&more.replace("\"tester\"", "\"note\"")).unwrap_err();
         assert!(format!("{twice:#}").contains("defined twice"));
+    }
+
+    #[test]
+    fn the_manifest_can_be_granted() {
+        let text = GOOD.replace("provider = \"font/test\"", "provider = \"system/manifest\"");
+        assert_eq!(run(&text).unwrap().components[1].grants[1].provider, ENTRY);
+        let unknown = GOOD.replace("provider = \"font/test\"", "provider = \"system/other\"");
+        let error = run(&unknown).unwrap_err();
+        assert!(format!("{error:#}").contains("no entry system/other"));
     }
 
     #[test]
