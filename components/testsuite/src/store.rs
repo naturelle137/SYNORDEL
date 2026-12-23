@@ -7,7 +7,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use synordel_contracts::common::{ObjectId, Origin, Property};
-use synordel_contracts::storage::object_store::{Access, Snapshot, Stats};
+use synordel_contracts::storage::object_store::{Access, Medium, Snapshot, Stats};
 use synordel_contracts::storage::{
     DataObject, ObjectInfo, ObjectStore, Query, Relation, StoreError, Transaction, VersionId,
     VersionInfo, data_object, object_store,
@@ -179,6 +179,10 @@ impl object_store::Server for Store {
 
     async fn delete_snapshot(&self, _: &object_store::Context, _: u64) -> Result<(), StoreError> {
         Err(StoreError::Denied)
+    }
+
+    async fn medium(&self, _: &object_store::Context) -> Medium {
+        Medium::default()
     }
 }
 

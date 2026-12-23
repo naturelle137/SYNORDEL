@@ -53,6 +53,7 @@ struct Query {
     /// Related to this object in any direction.
     related_to: option<ObjectId>,
     include_recovery: bool,
+    /// 0 = no limit.
     limit: u32,
 }
 
@@ -68,11 +69,34 @@ contract synordel.storage.ObjectStore version 1 {
         /// Bytes saved because identical content is stored once.
         deduplicated: u64, generation: u64,
     }
+    /// Where the objects are. Everything except `Disk` means that they are in
+    /// memory and lost when the machine is switched off; the user has to know.
+    enum Place {
+        Disk,
+        /// The machine has no disk with a driver.
+        NoDisk,
+        /// No disk has a partition for Synordel.
+        NoPartition,
+        /// The partition contains something else, which is never overwritten.
+        Foreign,
+        /// Written by a newer version of Synordel.
+        Newer,
+        /// The store on the disk is damaged and was left as it is.
+        Damaged,
+        /// The disk cannot be read.
+        Failed,
+    }
+    struct Medium { place: Place, disk: string }
 
+    /// All properties of an object together take at most 40 KiB.
     method create(kind: string, name: string, content: bytes, properties: list<Property>, origin: Origin, author: string) -> ObjectInfo ! StoreError;
     method info(id: ObjectId) -> ObjectInfo ! StoreError;
+    /// The newest first, but with `text` those with a match in the name before
+    /// the others. As many as fit into a message (some hundred); see `query_page`.
     method query(query: Query) -> list<ObjectInfo> ! StoreError;
-    /// A capability on exactly this object. Hand this to applications.
+    /// A capability on exactly this object. Hand this to applications. Without
+    /// `read` only `info` and changes are allowed, without `write` no changes.
+    /// `delegate` is a promise only: whoever has a channel can pass it on.
     method open(id: ObjectId, access: Access, author: string) -> client<DataObject> ! StoreError;
     method relate(relation: Relation) ! StoreError;
     method unrelate(source: ObjectId, target: ObjectId, kind: string) ! StoreError;
@@ -92,21 +116,29 @@ contract synordel.storage.ObjectStore version 1 {
     /// Reverts a transaction by a new one, with the token from
     /// `Transaction.commit`. `Conflict`, without any effect, if something it
     /// changed was changed again; `NotFound` for a used or outdated token.
+    /// Returns the token that reverts this one again.
     method undo(token: u64, origin: Origin, author: string, message: string) -> u64 ! StoreError;
     /// Like `query`, for results of any size: leaves out the first `skip`
     /// objects and answers with as many as fit into a message.
     method query_page(query: Query, skip: u32) -> (objects: list<ObjectInfo>, more: bool) ! StoreError;
     /// Forgets the snapshot of this generation.
     method delete_snapshot(generation: u64) ! StoreError;
+    /// Whether the objects survive the end of the machine.
+    method medium() -> Medium;
 
+    /// For every object whose information, content or relations have changed,
+    /// also by this client. An `id` of zeros means that events are missing:
+    /// everything may have changed.
     event changed(id: ObjectId, generation: u64);
 }
 
 /// Capability on one object with the access chosen at `open`.
 contract synordel.storage.DataObject version 1 {
     method info() -> ObjectInfo ! StoreError;
+    /// Fewer than `length` bytes at the end, and never more than 60 KiB.
     method read(offset: u64, length: u32) -> bytes ! StoreError;
-    /// Version `id`, or the head when absent.
+    /// Version `id`, or the head when absent, in memory of its own. `Invalid`
+    /// if it is too large for that (more than about 100 MiB): use `read`.
     method content(version: option<VersionId>) -> (data: memory, size: u64) ! StoreError;
     /// Commits a new version. Fails with `Conflict` if `base` is not the
     /// head, so no edit is lost silently.
@@ -114,6 +146,7 @@ contract synordel.storage.DataObject version 1 {
     method commit_memory(base: VersionId, data: memory, size: u64, message: string) -> VersionInfo ! StoreError;
     method rename(name: string) ! StoreError;
     method set_property(property: Property) ! StoreError;
+    /// What led to the head, newest first, as much as fits into a message.
     method history() -> list<VersionInfo> ! StoreError;
     /// Commits the content of an old version as the new head.
     method restore(version: VersionId) -> VersionInfo ! StoreError;
@@ -122,6 +155,7 @@ contract synordel.storage.DataObject version 1 {
     method switch_branch(name: string) ! StoreError;
     method branches() -> list<string> ! StoreError;
 
+    /// Something about the object has changed, not only its content.
     event changed(head: VersionId);
 }
 
