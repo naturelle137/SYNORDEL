@@ -1,0 +1,23 @@
+[package]
+name = "synordel-storage"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Object store service on the first disk with a Synordel partition"
+
+[package.metadata.synordel]
+name = "storage"
+
+[dependencies]
+synordel-contracts.workspace = true
+synordel-idl.workspace = true
+synordel-rt.workspace = true
+synordel-store.workspace = true
+
+[build-dependencies]
+# Writes the example pictures; not in the system.
+png = "0.18"
+
+[lints.clippy]
+await_holding_refcell_ref = "deny"
+undocumented_unsafe_blocks = "deny"

@@ -439,6 +439,11 @@ impl Manager {
         Ok(())
     }
 
+    /// Language of the system, BCP 47.
+    pub(crate) fn language(&self) -> &'static str {
+        if self.german { "de" } else { "en" }
+    }
+
     pub(crate) fn describe(&self, german: bool) -> Vec<Info> {
         let text = |de: &str, en: &str| String::from(if german { de } else { en });
         let describe = |component: &Rc<Component>| {

@@ -111,3 +111,90 @@ name = "log"
 kind = "authority"
 rights = ["log"]
 description = { de = "Ins Systemprotokoll schreiben", en = "Write to the system log" }
+
+[[component]]
+id = "nvme"
+label = { de = "Datenträger", en = "Disk" }
+icon = "storage"
+class = "interactive"
+# Memory for transfers belongs to the device bus.
+memory = "8 MiB"
+restart = "always"
+autostart = true
+provides = ["synordel.device.Block"]
+pci = { class = 1, subclass = 8, interface = 2 }
+
+[[component.grant]]
+name = "device"
+kind = "device"
+description = { de = "Einen Datenträger steuern", en = "Control one disk" }
+
+[[component.grant]]
+name = "log"
+kind = "authority"
+rights = ["log"]
+description = { de = "Ins Systemprotokoll schreiben", en = "Write to the system log" }
+
+# ---- services ----------------------------------------------------------------
+
+[[component]]
+id = "storage"
+label = { de = "Objektspeicher", en = "Object store" }
+icon = "object-space"
+# Caches take 24 MiB, a large change 32 MiB, a store in memory 64 MiB. The rest
+# is for content on its way to clients.
+memory = "256 MiB"
+restart = "always"
+autostart = true
+provides = ["synordel.storage.ObjectStore"]
+
+[[component.grant]]
+name = "disk"
+kind = "service"
+provider = "nvme"
+contract = "synordel.device.Block"
+description = { de = "Alle Datenträger lesen und beschreiben", en = "Read and write all disks" }
+
+[[component.grant]]
+name = "log"
+kind = "authority"
+rights = ["log"]
+description = { de = "Ins Systemprotokoll schreiben", en = "Write to the system log" }
+
+# ---- desktop -----------------------------------------------------------------
+
+[[component]]
+id = "compositor"
+label = { de = "Fensterverwaltung", en = "Compositor" }
+icon = "view"
+class = "deadline"
+# Holds a copy of the picture of every window.
+memory = "512 MiB"
+restart = "always"
+autostart = true
+provides = ["synordel.desktop.Compositor", "synordel.desktop.ShellControl", "synordel.input.Sink"]
+
+[[component.grant]]
+name = "display"
+kind = "service"
+provider = "display"
+contract = "synordel.device.Display"
+description = { de = "Den Bildschirm benutzen", en = "Use the display" }
+
+[[component.grant]]
+name = "font/inter-regular"
+kind = "bundle"
+provider = "font/inter-regular"
+description = { de = "Schrift lesen", en = "Read a font" }
+
+[[component.grant]]
+name = "font/inter-medium"
+kind = "bundle"
+provider = "font/inter-medium"
+description = { de = "Schrift lesen", en = "Read a font" }
+
+[[component.grant]]
+name = "log"
+kind = "authority"
+rights = ["log"]
+description = { de = "Ins Systemprotokoll schreiben", en = "Write to the system log" }

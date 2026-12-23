@@ -1,0 +1,18 @@
+Everywhere
+Ctrl+Space: say what you want to do
+Ctrl+Z: undo the last action
+Tab and Shift+Tab: to the next or previous control
+Enter: choose or confirm
+Esc: close or go back
+
+In lists and in the object space
+Arrow keys: move the selection
+Home and End: to the first or last entry
+
+In texts
+Shift+arrow keys: select
+Ctrl+C, Ctrl+X, Ctrl+V: copy, cut, paste
+Ctrl+Z: undo
+Home and End: to the start or end of the line
+
+In a virtual machine the computer below keeps some keys for itself, above all the Windows key. That is why Synordel does without it.

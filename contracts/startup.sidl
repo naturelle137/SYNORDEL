@@ -17,6 +17,8 @@ struct Startup {
     /// - bundle entry: `size` in bytes, because memory ends with a page
     /// - boot information (no capability): `acpi_rsdp`, `pcie_base`,
     ///   `pcie_first_bus`, `pcie_last_bus`
+    /// and, before all of these, `locale`: the language chosen at boot, `de` or
+    /// `en`, for texts that are made without a client.
     arguments: list<Property>,
     /// Services are not listed here, `Host.connect` opens them.
     grants: list<Grant>,

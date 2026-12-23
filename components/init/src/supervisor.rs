@@ -230,6 +230,11 @@ impl Manager {
         if let Purpose::Launch { arguments, .. } = &instance.purpose {
             launched = arguments;
         }
+        // For texts that are made without a client, who would say what it wants.
+        startup.arguments.push(Property {
+            name: "locale".into(),
+            value: Value::Text(self.language().into()),
+        });
         for grant in &spec.grants {
             let capability = match grant.kind {
                 // Opened through `Host.connect` when the component wants it.

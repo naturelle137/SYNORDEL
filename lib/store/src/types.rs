@@ -13,8 +13,9 @@ pub const MAX_BRANCH: usize = 128;
 pub const MAX_RELATION_KIND: usize = 64;
 pub const MAX_SNAPSHOT_NAME: usize = 512;
 pub const MAX_MESSAGE: usize = 4096;
-/// All properties of one object, encoded.
-pub const MAX_PROPERTIES: usize = 1 << 20;
+/// All properties of one object, encoded. An `ObjectInfo` has to fit into one
+/// message of 64 KiB.
+pub const MAX_PROPERTIES: usize = 40 << 10;
 /// Nesting of `Value::List`.
 pub const MAX_VALUE_DEPTH: usize = 16;
 

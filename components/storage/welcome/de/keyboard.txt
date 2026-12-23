@@ -1,0 +1,18 @@
+Überall
+Strg+Leertaste: sagen, was du tun willst
+Strg+Z: die letzte Aktion rückgängig machen
+Tab und Umschalt+Tab: zum nächsten oder vorigen Bedienelement
+Enter: auswählen oder bestätigen
+Esc: schließen oder zurück
+
+In Listen und im Objektraum
+Pfeiltasten: Auswahl bewegen
+Pos1 und Ende: zum ersten oder letzten Eintrag
+
+Im Text
+Umschalt+Pfeiltasten: markieren
+Strg+C, Strg+X, Strg+V: kopieren, ausschneiden, einfügen
+Strg+Z: rückgängig
+Pos1 und Ende: zum Anfang oder Ende der Zeile
+
+In einer virtuellen Maschine behält der Rechner darunter manche Tasten für sich, vor allem die Windows-Taste. Deshalb kommt Synordel ohne sie aus.
