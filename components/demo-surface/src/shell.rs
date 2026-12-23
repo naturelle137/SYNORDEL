@@ -4,6 +4,7 @@ use alloc::rc::Rc;
 use alloc::string::String;
 
 use synordel_contracts::common::Size;
+use synordel_contracts::components::Components;
 use synordel_contracts::compositor::shell_control::{self, Edge, Layer};
 use synordel_contracts::compositor::surface;
 use synordel_contracts::compositor::{ShellControl, Theme};
@@ -26,7 +27,14 @@ async fn layer(
         height: size.1,
     };
     let made = shell.create_layer(layer, edge, size).await.map_err(text)?;
-    Ok((made.id, Board::new(made.surface.into_client(), font).await?))
+    let name = match layer {
+        Layer::Background => "background",
+        Layer::Panel => "bar",
+        Layer::Overlay => "overlay",
+        Layer::Notice => "notice",
+    };
+    let board = Board::new(name, made.surface.into_client(), font).await?;
+    Ok((made.id, board))
 }
 
 pub async fn run(startup: &Startup) -> Outcome {
@@ -36,6 +44,10 @@ pub async fn run(startup: &Startup) -> Outcome {
         .await
         .map_err(text)?;
     let shell = Rc::new(shell);
+    let components = startup
+        .connect::<Components>("components")
+        .await
+        .map_err(text)?;
     let (_, background) = layer(&shell, font, Layer::Background, Edge::Fill, (0, 0)).await?;
     let (_, top) = layer(&shell, font, Layer::Panel, Edge::Top, (0, 36)).await?;
     let (_, rail) = layer(&shell, font, Layer::Panel, Edge::Left, (56, 0)).await?;
@@ -67,6 +79,9 @@ pub async fn run(startup: &Startup) -> Outcome {
                         let context = u32::from(name.ends_with('2'));
                         shell.set_context(context).await.map_err(text)?;
                     }
+                    // As if they had crashed
+                    "context-3" => components.terminate("xhci").await.map_err(text)?,
+                    "context-4" => components.terminate("compositor").await.map_err(text)?,
                     "context-9" => report(&shell, font).await?,
                     _ => {}
                 }

@@ -23,6 +23,7 @@ const STEPS: &str = "\
 Steps, separated by new lines or `;`, `#` starts a comment:
   wait 500ms | 2s                       pause
   wait-line \"text\" [30s]                until a serial line contains the text
+  wait-seen \"text\" [30s]                the same, earlier lines count, too
   wait-exit [30s]                       until the machine is switched off without an error
   settle [10s]                          until the picture stays the same for 0.6 s
   key ctrl+space                        press keys together (names of a US keyboard)
@@ -39,6 +40,7 @@ Steps, separated by new lines or `;`, `#` starts a comment:
   screenshot NAME                       writes OUT/NAME.png
 
 The first lines of a script can change the system it runs on:
+  #! only init pci display              keeps these components of the system
   #! with system/test-surfaces.toml     adds the components of a file
   #! without shell                      removes components
 
@@ -79,6 +81,7 @@ pub struct Options {
 enum Step {
     Wait(Duration),
     WaitLine(String, Duration),
+    WaitSeen(String, Duration),
     WaitExit(Duration),
     Settle(Duration),
     Key(Chord),
@@ -98,9 +101,12 @@ enum Step {
 type Point = (u32, u32);
 
 /// Differences between the system and what a script needs, from the comments
-/// `#! with FILE` and `#! without ID…` at its beginning.
+/// `#! only ID…`, `#! with FILE` and `#! without ID…` at its beginning, applied
+/// in this order.
 #[derive(Debug, Default, PartialEq)]
 pub struct Changes {
+    /// Components of the system that stay; empty = all.
+    only: Vec<String>,
     with: Vec<String>,
     without: Vec<String>,
 }
@@ -111,6 +117,7 @@ impl Changes {
         for line in script.lines().filter_map(|line| line.strip_prefix("#!")) {
             let mut words = line.split_whitespace().map(str::to_owned);
             match words.next().as_deref() {
+                Some("only") => changes.only.extend(words),
                 Some("with") => changes.with.extend(words),
                 Some("without") => changes.without.extend(words),
                 _ => {}
@@ -127,6 +134,9 @@ impl Changes {
         }
         let (loader, mut system) = image::read_system(image)?;
         let mut contents = bundle::read(&system.bundle)?;
+        if !self.only.is_empty() {
+            system::retain(&mut contents, |id| self.only.iter().any(|own| own == id))?;
+        }
         if !self.with.is_empty() {
             for (name, program) in compile::test_components(compile)? {
                 let data = fs::read(&program)
@@ -137,7 +147,9 @@ impl Changes {
         for file in &self.with {
             system::add_tests(&mut contents, file)?;
         }
-        system::remove(&mut contents, &self.without)?;
+        system::retain(&mut contents, |id| {
+            !self.without.iter().any(|own| own == id)
+        })?;
         system.bundle = bundle::write(system.number, &contents)?;
         let config = BootConfig {
             default: system.number,
@@ -250,6 +262,9 @@ impl Player<'_> {
             Step::Wait(time) => thread::sleep(*time),
             Step::WaitLine(text, timeout) => {
                 self.session.wait_line(text, *timeout * self.patience)?;
+            }
+            Step::WaitSeen(text, timeout) => {
+                self.session.wait_seen(text, *timeout * self.patience)?;
             }
             Step::WaitExit(timeout) => {
                 let status = self
@@ -464,6 +479,8 @@ fn step(words: &[String]) -> Result<Step> {
         ["wait", time] => Step::Wait(duration(time)?),
         ["wait-line", text] => Step::WaitLine(text.to_owned(), Duration::from_secs(30)),
         ["wait-line", text, time] => Step::WaitLine(text.to_owned(), duration(time)?),
+        ["wait-seen", text] => Step::WaitSeen(text.to_owned(), Duration::from_secs(30)),
+        ["wait-seen", text, time] => Step::WaitSeen(text.to_owned(), duration(time)?),
         ["wait-exit"] => Step::WaitExit(Duration::from_secs(30)),
         ["wait-exit", time] => Step::WaitExit(duration(time)?),
         ["settle"] => Step::Settle(Duration::from_secs(10)),
@@ -556,7 +573,9 @@ mod tests {
 
     #[test]
     fn changes_of_the_system() {
-        let changes = Changes::read("#! with a.toml\n# text\n#! without shell note\nwait 1s");
+        let changes =
+            Changes::read("#! only init\n#! with a.toml\n# text\n#! without shell note\nwait 1s");
+        assert_eq!(changes.only, ["init"]);
         assert_eq!(changes.with, ["a.toml"]);
         assert_eq!(changes.without, ["shell", "note"]);
         assert_eq!(Changes::read("wait 1s # with x"), Changes::default());

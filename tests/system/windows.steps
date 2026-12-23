@@ -1,0 +1,72 @@
+#! only init pci display xhci compositor
+#! with system/test-surfaces.toml
+#! without demo-bad
+# Moving, resizing, snapping, order and settings of windows, looked at.
+wait-seen "demo: windows are there"
+wait-seen "port 6: pointer"
+settle
+
+# ---- title bars and edges
+click 420 300
+drag 640 257 400 157
+drag 688 495 788 578
+wait-line "Notiz is 620x403"
+settle
+screenshot 1-resized
+# ---- halves and quarters; the first key brings it back
+drag 810 299 1279 420
+wait-line "Zeiger is 610x727"
+settle
+screenshot 2-half
+key ctrl+alt+left
+wait-line "Zeiger is 480x300"
+key ctrl+alt+left
+key ctrl+alt+up
+wait-line "Zeiger is 610x345"
+settle
+screenshot 3-quarter
+key ctrl+alt+up
+wait-line "Zeiger is 1224x728"
+settle
+screenshot 4-maximised
+key ctrl+alt+down
+wait-line "Zeiger is 480x300"
+
+# ---- order
+key ctrl+tab
+wait-line "Notiz is active"
+key ctrl+tab
+wait-line "Zeiger is active"
+hold ctrl+tab 600ms
+wait-line "demo: shortcut overview"
+key super
+wait-line "demo: shortcut overview"
+
+# ---- light theme, 150 per cent, a report
+key ctrl+alt+l
+wait-line "demo: shortcut lock"
+settle
+screenshot 5-light
+key ctrl+alt+pagedown
+wait-line "demo: shortcut context-next"
+key ctrl+alt+9
+settle
+screenshot 6-scaled
+wait 2200ms
+key ctrl+alt+pagedown
+settle
+
+# ---- another context and back
+key ctrl+alt+2
+settle
+screenshot 7-context
+key ctrl+alt+1
+settle
+
+# ---- minimised and closed
+key ctrl+alt+down
+wait-line "demo: 2 windows"
+key alt+f4
+wait-line "window closes"
+settle
+screenshot 8-closed

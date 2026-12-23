@@ -146,12 +146,12 @@ pub fn add_tests(contents: &mut Contents, file: &str) -> Result<()> {
     extend(contents, file, base)
 }
 
-/// Removes components from the manifest in the bundle, if they are there.
-pub fn remove(contents: &mut Contents, ids: &[String]) -> Result<()> {
+/// Keeps only the components in the manifest of the bundle that `keep` wants.
+pub fn retain(contents: &mut Contents, keep: impl Fn(&str) -> bool) -> Result<()> {
     let manifest = contents.get(ENTRY).context("the image has no manifest")?;
     let mut manifest: Manifest = wire::from_bytes(manifest)
         .map_err(|error| anyhow::anyhow!("cannot read the manifest of the image: {error}"))?;
-    manifest.components.retain(|spec| !ids.contains(&spec.id));
+    manifest.components.retain(|spec| keep(&spec.id));
     let bytes = wire::to_bytes(manifest)
         .map_err(|error| anyhow::anyhow!("cannot write the manifest: {error}"))?;
     contents.insert(ENTRY.to_owned(), bytes);

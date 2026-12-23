@@ -1,8 +1,10 @@
+#! only init pci display xhci compositor
 #! with system/test-surfaces.toml
-#! without demo-bad shell storage nvme
+#! without demo-bad
 # Windows, keys and pointer arrive where they belong. The clients are those of
 # components/demo-surface; they write to the log what reaches them.
-wait-line "demo: windows are there"
+wait-seen "demo: windows are there"
+wait-seen "port 6: pointer"
 settle
 
 # ---- keys: German layout, accents, repetition, shortcuts
@@ -66,8 +68,8 @@ key a
 settle
 
 # ---- pointer: drag, double click, wheel, popup
-drag 640 239 340 159
-drag 700 281 960 380
+drag 640 257 340 177
+drag 700 299 960 398
 settle
 click 800 500
 wait-line "demo: down"

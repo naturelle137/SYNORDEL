@@ -37,6 +37,8 @@ pub async fn run(startup: &Startup) -> Outcome {
         .connect::<Compositor>("compositor")
         .await
         .map_err(text)?;
+    // Its window lies above the others then.
+    sleep(Duration::from_millis(500)).await;
     let options = Options {
         title: "Störer\n\u{7}mit einem sehr langen Titel, der nirgends hineinpasst".into(),
         size: SIZE,

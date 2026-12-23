@@ -14,7 +14,7 @@ use synordel_rt::time::Duration;
 
 use super::metrics::Metrics;
 use super::snap::{Direction, Placement, Step, step};
-use super::surface::{Awaiting, Closing, Edges, Id, Kind, Owner};
+use super::surface::{Awaiting, Closing, Edges, Id, Kind};
 use super::{Desktop, Effect, PATIENCE, decor};
 
 /// A component that was asked to close a window has this long to do anything
@@ -35,14 +35,17 @@ pub use shell_control::ShellError;
 impl Desktop {
     // ---- places -----------------------------------------------------------
 
-    /// Frame of a new window with a content of `size` logical pixels.
+    /// Frame of a new window with a content of `size` logical pixels, with
+    /// regard to those that are older than `id`.
     pub(super) fn initial_frame(
         &self,
-        owner: &Owner,
+        connection: u64,
         size: (i32, i32),
         min: (i32, i32),
         dialog: bool,
+        id: Id,
     ) -> Rect {
+        let older = |other: &&Id| **other < id;
         let metrics = &self.metrics;
         let area = self.area;
         let content = (metrics.px(size.0), metrics.px(size.1));
@@ -61,8 +64,8 @@ impl Desktop {
             )
         };
         if dialog {
-            let parent = self.order.iter().rev().find(|id| {
-                self.is_shown(**id) && self.surfaces[*id].owner.connection == owner.connection
+            let parent = self.order.iter().filter(older).rev().find(|id| {
+                self.is_shown(**id) && self.surfaces[*id].owner.connection == connection
             });
             let around = parent.and_then(|id| Some(self.surfaces[id].window()?.frame));
             return centered(around.unwrap_or(area));
@@ -71,7 +74,7 @@ impl Desktop {
         let shift = metrics.px(CASCADE);
         let taken = |x: i32, y: i32| {
             let near = |frame: Rect| (frame.x - x).abs() < shift && (frame.y - y).abs() < shift;
-            self.order.iter().any(|id| {
+            self.order.iter().filter(older).any(|id| {
                 self.surfaces[id].window().is_some_and(|window| {
                     window.context == self.context && !window.minimized && near(window.target)
                 })
@@ -283,11 +286,22 @@ impl Desktop {
 
     /// Fits all windows into the work area.
     fn replace_windows(&mut self) {
-        for id in self.order.clone() {
-            let Some(window) = self.surfaces[&id].window() else {
+        let mut ids = self.order.clone();
+        ids.sort_unstable();
+        for id in ids {
+            let surface = &self.surfaces[&id];
+            let Some(window) = surface.window() else {
                 continue;
             };
             let placement = window.placement;
+            if !self.started && placement == Placement::Free {
+                // Nobody has seen it: as if the bars had been there first.
+                let (size, min, dialog) = (window.size, window.min, window.dialog);
+                let connection = surface.owner.connection;
+                let frame = self.initial_frame(connection, size, min, dialog, id);
+                self.retarget(id, frame, placement, None);
+                continue;
+            }
             if let Some(target) = self.place(id, placement) {
                 self.retarget(id, target, placement, None);
             }
@@ -707,10 +721,12 @@ impl Desktop {
             return Ok(());
         }
         self.metrics = Metrics::new(Scale::new(percent));
+        // To the nearest pixel, so that nothing is lost on the way back.
         let scaled = |length: i32| {
             let length = i64::from(length) * i64::from(percent);
-            length.div_euclid(i64::from(old)) as i32
+            (length + i64::from(old / 2)).div_euclid(i64::from(old)) as i32
         };
+        let before = Metrics::new(Scale::new(old));
         self.arrange();
         for id in self.order.clone() {
             let (origin, metrics) = (self.area, self.metrics);
@@ -719,11 +735,13 @@ impl Desktop {
             };
             let least = metrics.smallest(window.min);
             let free = window.free;
+            let content = before.content(free, false);
+            let (width, height) = metrics.frame_size((scaled(content.w), scaled(content.h)), false);
             window.free = Rect::new(
                 origin.x + scaled(free.x - area.x),
                 origin.y + scaled(free.y - area.y),
-                scaled(free.w).max(least.0),
-                scaled(free.h).max(least.1),
+                width.max(least.0),
+                height.max(least.1),
             );
             let placement = window.placement;
             if let Some(target) = self.place(id, placement) {

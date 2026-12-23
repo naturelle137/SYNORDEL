@@ -1,0 +1,44 @@
+#! only init pci display xhci compositor
+#! with system/test-surfaces.toml
+#! without demo-bad
+# Input devices come and go, their driver and the compositor crash: afterwards
+# everything works as before.
+wait-seen "demo: windows are there"
+wait-seen "port 6: pointer"
+settle
+
+# ---- a mouse is plugged in and moves the pointer of the tablet
+plug usb-mouse mouse
+wait-line "port 7: pointer"
+move 700 500
+wait 100ms
+nudge 3 2
+nudge -1 0
+key a
+wait-line "demo: pointer at 242,185"
+unplug mouse
+wait-line "port 7: unplugged"
+plug usb-kbd keyboard
+wait-line "port 8: keyboard"
+unplug keyboard
+wait-line "port 8: unplugged"
+
+# ---- the driver ends
+key ctrl+alt+3
+wait-line "synordel: ready xhci"
+wait-line "port 6: pointer"
+click 420 300
+type "wieder da"
+key enter
+wait-line "demo: line \"wieder da\""
+
+# ---- the compositor ends: components open their windows again
+key ctrl+alt+4
+wait-line "synordel: ready compositor"
+wait-line "demo: windows are there"
+settle
+screenshot 1-again
+click 420 300
+type "auch das"
+key enter
+wait-line "demo: line \"auch das\""

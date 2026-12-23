@@ -18,6 +18,9 @@ use crate::hid::{Event, Lights};
 #[derive(Default)]
 pub struct Output {
     client: RefCell<Option<sink::Client>>,
+    /// Where a tablet has pointed last. It speaks only when that changes, so a
+    /// new compositor has to learn it from here.
+    position: Cell<Option<(u32, u32)>>,
     pub lights: Cell<Lights>,
     /// Wakes one task for each keyboard.
     pub lights_changed: Notify,
@@ -37,6 +40,9 @@ impl Output {
                 Err(_) => continue,
             };
             let mut events = client.events();
+            if let Some((x, y)) = self.position.get() {
+                let _ = client.pointer_absolute(x, y);
+            }
             self.client.replace(Some(client));
             while let Some(sink::Event::Lights {
                 num_lock,
@@ -59,6 +65,9 @@ impl Output {
     pub fn send(&self, events: &mut Vec<Event>) {
         let client = self.client.borrow();
         for event in events.drain(..) {
+            if let Event::Position(x, y) = event {
+                self.position.set(Some((x, y)));
+            }
             let Some(client) = &*client else { continue };
             let sent = match event {
                 Event::Key(usage, down) => client.key(usage, down),

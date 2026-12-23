@@ -239,26 +239,33 @@ fn draw(
     if room <= 0 {
         return;
     }
+    let gap = px(GAP);
+    // A warning is more important than the title, which gives way for it.
+    let warning = warning.map(|warning| {
+        let style = theme.text(TextRole::Small);
+        TextLayout::new(fonts, warning, &style, &LayoutOptions::label(room as f32))
+    });
+    let reserved = warning.as_ref().map_or(0, |warning| warning.width() + gap);
     let style = theme.text(TextRole::Label);
-    let options = LayoutOptions::label(room as f32);
+    let options = LayoutOptions::label((room - reserved).max(1) as f32);
     let title = TextLayout::new(fonts, &look.title, &style, &options);
     let y = (bar - title.height()) / 2;
     let baseline = y + title.first_baseline();
     title.draw(canvas, fonts, x, y, theme.color(primary));
     if title.width() > 0 {
-        x += title.width() + px(GAP);
+        x += title.width() + gap;
     }
-    let room = right - px(GAP) - x;
+    let room = right - gap - x;
     let (text, tone) = match warning {
         Some(warning) => (warning, Tone::Warning),
-        None => (look.subtitle.as_str(), secondary),
+        None if look.subtitle.is_empty() || room < px(SUBTITLE) => return,
+        None => {
+            let style = theme.text(TextRole::Small);
+            let options = LayoutOptions::label(room as f32);
+            let text = TextLayout::new(fonts, &look.subtitle, &style, &options);
+            (text, secondary)
+        }
     };
-    if text.is_empty() || room < px(SUBTITLE) {
-        return;
-    }
-    let style = theme.text(TextRole::Small);
-    let options = LayoutOptions::label(room as f32);
-    let text = TextLayout::new(fonts, text, &style, &options);
     let y = baseline - text.first_baseline();
     text.draw(canvas, fonts, x, y, theme.color(tone));
 }

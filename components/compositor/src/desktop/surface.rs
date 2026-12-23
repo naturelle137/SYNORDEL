@@ -95,7 +95,9 @@ pub struct Window {
     pub context: u32,
     /// Fixed size.
     pub dialog: bool,
-    /// Smallest content in logical pixels.
+    /// Content the component has asked for, and the smallest one, in logical
+    /// pixels.
+    pub size: (i32, i32),
     pub min: (i32, i32),
     /// Where it is on screen, with its decoration.
     pub frame: Rect,

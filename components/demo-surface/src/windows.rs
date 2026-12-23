@@ -3,13 +3,13 @@
 
 use alloc::string::String;
 use alloc::vec::Vec;
-use core::cell::Cell;
 
 use synordel_contracts::common::{Rect, Size};
 use synordel_contracts::compositor::compositor::Options;
 use synordel_contracts::compositor::surface::{Event, KeyEvent, PointerKind};
 use synordel_contracts::compositor::{Compositor, CursorShape, SurfaceRole, compositor};
 use synordel_gfx::Rect as Area;
+use synordel_rt::sync::Notify;
 use synordel_rt::{Startup, exec, info};
 
 use crate::board::Board;
@@ -21,11 +21,12 @@ pub async fn run(startup: &Startup) -> Outcome {
         .connect::<Compositor>("compositor")
         .await
         .map_err(text)?;
-    let ready = Cell::new(0);
-    let (first, second) = exec::join(
-        typing(&compositor, font, &ready),
-        pointing(&compositor, font, &ready),
-    )
+    let first_is_there = Notify::new();
+    // The second window is always above the first one.
+    let (first, second) = exec::join(typing(&compositor, font, &first_is_there), async {
+        first_is_there.notified().await;
+        pointing(&compositor, font).await
+    })
     .await;
     first.and(second)
 }
@@ -33,7 +34,7 @@ pub async fn run(startup: &Startup) -> Outcome {
 async fn window(
     compositor: &compositor::Client,
     font: &'static [u8],
-    title: &str,
+    title: &'static str,
     icon: &str,
     size: (u32, u32),
 ) -> Outcome<Board> {
@@ -52,14 +53,7 @@ async fn window(
         object: None,
     };
     let surface = compositor.create_surface(&options).await.map_err(text)?;
-    Board::new(surface.into_client(), font).await
-}
-
-fn shown(ready: &Cell<u32>) {
-    ready.set(ready.get() + 1);
-    if ready.get() == 2 {
-        info!("demo: windows are there");
-    }
+    Board::new(title, surface.into_client(), font).await
 }
 
 /// `strg+umschalt+z` and the like, for keys that are commands.
@@ -89,7 +83,7 @@ fn command(event: &KeyEvent) -> Option<String> {
 async fn typing(
     compositor: &compositor::Client,
     font: &'static [u8],
-    ready: &Cell<u32>,
+    is_there: &Notify,
 ) -> Outcome {
     let mut board = window(compositor, font, "Notiz", "note", (520, 320)).await?;
     board
@@ -119,7 +113,7 @@ async fn typing(
             })
             .await?;
         if core::mem::take(&mut first) {
-            shown(ready);
+            is_there.notify_one();
         }
         let Some(event) = board.next().await else {
             return Ok(());
@@ -185,7 +179,7 @@ async fn dialog(compositor: &compositor::Client, font: &'static [u8]) -> Outcome
         ..Options::default()
     };
     let surface = compositor.create_surface(&options).await.map_err(text)?;
-    let mut board = Board::new(surface.into_client(), font).await?;
+    let mut board = Board::new("dialog", surface.into_client(), font).await?;
     loop {
         let colors = board.colors();
         let margin = board.px(16);
@@ -203,16 +197,14 @@ async fn dialog(compositor: &compositor::Client, font: &'static [u8]) -> Outcome
     }
 }
 
-/// Lines where the pointer was dragged. The right button opens a popup.
-async fn pointing(
-    compositor: &compositor::Client,
-    font: &'static [u8],
-    ready: &Cell<u32>,
-) -> Outcome {
+/// Lines where the pointer was dragged. The right button opens a popup, any
+/// key reports where the pointer is.
+async fn pointing(compositor: &compositor::Client, font: &'static [u8]) -> Outcome {
     let mut board = window(compositor, font, "Zeiger", "field-view", (480, 300)).await?;
     board.surface.set_cursor(CursorShape::Hand).map_err(text)?;
     let mut points: Vec<(i32, i32)> = Vec::new();
     let mut scrolled = 0;
+    let mut position = (0, 0);
     let mut dragging = false;
     let mut first = true;
     loop {
@@ -229,7 +221,7 @@ async fn pointing(
         });
         drawn.await?;
         if core::mem::take(&mut first) {
-            shown(ready);
+            info!("demo: windows are there");
         }
         let Some(event) = board.next().await else {
             return Ok(());
@@ -240,9 +232,14 @@ async fn pointing(
                 info!("demo: pointer window closes");
                 return Ok(());
             }
+            Event::Key { event } if event.down && !event.text.is_empty() => {
+                info!("demo: pointer at {},{}", position.0, position.1);
+                continue;
+            }
             _ => continue,
         };
         let (x, y) = (event.x, event.y);
+        position = (x, y);
         match event.kind {
             PointerKind::Down => {
                 let (button, clicks) = (event.button, event.clicks);
@@ -285,7 +282,7 @@ async fn popup(parent: &Board, font: &'static [u8], (x, y): (i32, i32)) -> Outco
         .create_popup(anchor, size)
         .await
         .map_err(text)?;
-    let mut board = Board::new(surface.into_client(), font).await?;
+    let mut board = Board::new("popup", surface.into_client(), font).await?;
     loop {
         let colors = board.colors();
         let margin = board.px(12);

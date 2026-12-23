@@ -68,8 +68,9 @@ service or driver that needs its own test in the running system gets it there.
 
 Then every file `tests/system/*.steps` is one boot of the complete system and a
 script for `cargo xtask shot`; a step that fails is a failed test. Assert with
-`wait-line`. Lines like `#! with system/test-surfaces.toml` and `#! without
-shell` at its beginning add the components of a file or remove some. Pictures land in `<target>/synordel/test/<name>/`. Lines of the
+`wait-line`. Lines like `#! only init pci display`,
+`#! with system/test-surfaces.toml` and `#! without demo-bad` at its beginning
+change the components of the system. Pictures land in `<target>/synordel/test/<name>/`. Lines of the
 guest like `test <name> ... ok` or `test <name> ... FAILED: <reason>` are
 counted as single tests.
 

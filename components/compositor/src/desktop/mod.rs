@@ -216,7 +216,7 @@ impl Desktop {
         };
         let (size, min) = (limit(options.size), limit(options.min_size));
         let dialog = options.role == SurfaceRole::Dialog;
-        let frame = self.initial_frame(&owner, size, min, dialog);
+        let frame = self.initial_frame(owner.connection, size, min, dialog, Id::MAX);
         let window = Window {
             title: decor::one_line(&options.title),
             subtitle: String::new(),
@@ -225,6 +225,7 @@ impl Desktop {
             object: options.object,
             context: self.context,
             dialog,
+            size,
             min: if dialog { (1, 1) } else { min },
             frame,
             frame_maximized: false,

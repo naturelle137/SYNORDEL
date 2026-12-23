@@ -227,6 +227,25 @@ impl Session {
         self.running.stop();
     }
 
+    /// Waits until any line contains `text`, also an earlier one. For things
+    /// that happen in no particular order.
+    pub fn wait_seen(&mut self, text: &str, timeout: Duration) -> Result<()> {
+        let deadline = Instant::now() + timeout;
+        while !self.log()?.lines().any(|line| line.contains(text)) {
+            ensure!(
+                self.exited()?.is_none(),
+                "the machine ended before `{text}`"
+            );
+            ensure!(
+                Instant::now() < deadline,
+                "no line with `{text}` after {} s",
+                timeout.as_secs_f32()
+            );
+            thread::sleep(POLL);
+        }
+        Ok(())
+    }
+
     /// Waits for the end of the machine; `None` after `timeout`.
     pub fn wait_exit(&mut self, timeout: Duration) -> Result<Option<ExitStatus>> {
         self.running.wait_timeout(timeout)

@@ -917,3 +917,34 @@ fn the_desktop_appears_as_a_whole() {
     assert_eq!(stage.drawn, 800 * 600);
     stage.check("the first picture");
 }
+
+#[test]
+fn windows_that_are_early_get_the_same_place() {
+    let place = |early: bool| {
+        let mut stage = Stage::new(1000, 700);
+        stage.desktop.set_motion(false);
+        let mut frames = Vec::new();
+        if early {
+            frames = vec![
+                stage.window("Eins", 300, 200),
+                stage.window("Zwei", 320, 180),
+            ];
+        }
+        stage.layer(Layer::Background, Edge::Fill, 0, 0);
+        stage.layer(Layer::Panel, Edge::Top, 0, 36);
+        stage.layer(Layer::Panel, Edge::Left, 56, 0);
+        stage.settle();
+        if !early {
+            frames = vec![
+                stage.window("Eins", 300, 200),
+                stage.window("Zwei", 320, 180),
+            ];
+        }
+        stage.settle();
+        frames
+            .into_iter()
+            .map(|id| stage.frame_of(id))
+            .collect::<Vec<Rect>>()
+    };
+    assert_eq!(place(true), place(false));
+}

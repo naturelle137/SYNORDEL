@@ -5,11 +5,13 @@ use synordel_contracts::compositor::Theme;
 use synordel_contracts::compositor::surface::{Client, Event, Events, State};
 use synordel_gfx::text::LayoutOptions;
 use synordel_gfx::{Canvas, Color, FontId, FontSystem, TextLayout, TextStyle};
-use synordel_rt::{Access, Mapping, Memory};
+use synordel_rt::{Access, Mapping, Memory, info};
 
 use crate::{Outcome, text};
 
 pub struct Board {
+    /// For the log.
+    name: &'static str,
     pub surface: Client,
     pub events: Events,
     pub state: State,
@@ -29,10 +31,11 @@ pub struct Colors {
 }
 
 impl Board {
-    pub async fn new(surface: Client, font: &'static [u8]) -> Outcome<Board> {
+    pub async fn new(name: &'static str, surface: Client, font: &'static [u8]) -> Outcome<Board> {
         let mut fonts = FontSystem::new();
         let font = fonts.add(font).map_err(text)?;
         Ok(Board {
+            name,
             events: surface.events(),
             state: surface.state().await.map_err(text)?,
             surface,
@@ -103,10 +106,12 @@ impl Board {
     pub async fn next(&mut self) -> Option<Event> {
         let event = self.events.next().await?;
         if let Event::Configure { state } = &event {
-            if state.size != self.state.size
-                && let Some((id, _)) = self.buffer.take()
-            {
-                let _ = self.surface.detach_buffer(id).await;
+            let size = state.size;
+            if size != self.state.size {
+                info!("demo: {} is {}x{}", self.name, size.width, size.height);
+                if let Some((id, _)) = self.buffer.take() {
+                    let _ = self.surface.detach_buffer(id).await;
+                }
             }
             self.state = state.clone();
         }
