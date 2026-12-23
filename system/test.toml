@@ -65,6 +65,18 @@ kind = "service"
 provider = "test-poor"
 contract = "synordel.test.Probe"
 
+[[component.grant]]
+name = "objects"
+kind = "service"
+provider = "storage"
+contract = "synordel.storage.ObjectStore"
+
+[[component.grant]]
+name = "disk"
+kind = "service"
+provider = "nvme"
+contract = "synordel.device.Block"
+
 # A service that restarts.
 [[component]]
 id = "counter"
@@ -73,20 +85,6 @@ label = { de = "Zähler", en = "Counter" }
 memory = "16 MiB"
 restart = "always"
 provides = ["synordel.example.Counter"]
-
-[[component.grant]]
-name = "log"
-kind = "authority"
-rights = ["log"]
-
-# Stands in for the object store; see components/testsuite/src/store.rs.
-[[component]]
-id = "test-store"
-program = "component/testsuite"
-label = { de = "Teststore", en = "Test store" }
-memory = "16 MiB"
-restart = "always"
-provides = ["synordel.storage.ObjectStore"]
 
 [[component.grant]]
 name = "log"

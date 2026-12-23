@@ -36,6 +36,11 @@ pub struct Options {
     pub command_line: Option<String>,
     /// Data disk to use; `None` creates an empty one for this session.
     pub data: Option<PathBuf>,
+    /// See `Machine::data_log`.
+    pub data_log: Option<PathBuf>,
+    pub without_data: bool,
+    /// Further empty NVMe disks: MiB and properties of the device.
+    pub disks: Vec<(u64, String)>,
     pub accel: Option<Accel>,
     pub size: (u32, u32),
     pub cpus: u32,
@@ -51,6 +56,9 @@ impl Options {
             image: image.to_owned(),
             command_line: None,
             data: None,
+            data_log: None,
+            without_data: false,
+            disks: Vec::new(),
             accel: None,
             size: (1280, 800),
             cpus: 4,
@@ -120,16 +128,24 @@ impl Session {
             Some(path) => path.clone(),
             None => directory.join("data.img"),
         };
-        if !data.exists() {
+        if !options.without_data && !data.exists() {
             image::create_data(&DataOptions {
                 path: data.clone(),
                 size: 16,
             })?;
         }
+        let mut disks = Vec::new();
+        for (index, (size, properties)) in options.disks.iter().enumerate() {
+            let path = directory.join(format!("disk{index}.img"));
+            File::create(&path)?.set_len(size << 20)?;
+            disks.push((path, properties.clone()));
+        }
         let machine = Machine {
             directory,
             system,
-            data: Some(data),
+            data: (!options.without_data).then_some(data),
+            data_log: options.data_log.clone(),
+            disks,
             accel: options.accel.unwrap_or_else(Accel::detect),
             cpus: options.cpus,
             memory_mib: options.memory_mib,
@@ -204,6 +220,11 @@ impl Session {
             );
             thread::sleep(POLL);
         }
+    }
+
+    /// Ends the machine without warning. What it has said stays readable.
+    pub fn cut_power(&mut self) {
+        self.running.stop();
     }
 
     /// Waits for the end of the machine; `None` after `timeout`.

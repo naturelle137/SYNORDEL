@@ -1,0 +1,21 @@
+# Added to system.toml for `cargo xtask test storage`. Same format.
+# Writes to the object store until the power is cut, and checks at the next
+# start what is left; see components/testsuite/src/load.rs.
+
+[[component]]
+id = "test-load"
+program = "component/testsuite"
+label = { de = "Schreiblast", en = "Load on the store" }
+memory = "64 MiB"
+autostart = true
+
+[[component.grant]]
+name = "objects"
+kind = "service"
+provider = "storage"
+contract = "synordel.storage.ObjectStore"
+
+[[component.grant]]
+name = "log"
+kind = "authority"
+rights = ["log"]

@@ -151,6 +151,12 @@ impl Registers {
         self.read(offset::STATUS) & state::SHUTDOWN == state::SHUTDOWN_COMPLETE
     }
 
+    /// The device is not there any more, or the bus service has switched it
+    /// off already.
+    pub fn is_gone(&self) -> bool {
+        self.read(offset::STATUS) == u32::MAX
+    }
+
     pub fn is_ready(&self) -> bool {
         self.read(offset::STATUS) & state::READY != 0
     }

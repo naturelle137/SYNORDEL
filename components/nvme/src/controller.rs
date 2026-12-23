@@ -454,8 +454,9 @@ impl Controller {
 
     /// Lets the controller put everything in order before the power goes.
     pub async fn shut_down(&self, limit: Duration) {
-        self.registers.shut_down();
-        if !wait_until(limit, || self.registers.is_shut_down()).await {
+        let registers = &self.registers;
+        registers.shut_down();
+        if !wait_until(limit, || registers.is_shut_down() || registers.is_gone()).await {
             warn!("the disk does not finish in time");
         }
     }

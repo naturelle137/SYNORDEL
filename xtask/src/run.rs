@@ -84,6 +84,8 @@ pub fn run(options: &Options) -> Result<()> {
         directory,
         system,
         data: Some(data.clone()),
+        data_log: None,
+        disks: Vec::new(),
         accel: options.accel.unwrap_or_else(Accel::detect),
         cpus: options.cpus,
         memory_mib: options.memory,

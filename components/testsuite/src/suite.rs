@@ -7,7 +7,7 @@ use alloc::vec::Vec;
 use core::time::Duration;
 
 use synordel_contracts::CallError;
-use synordel_contracts::common::{ObjectId, Property, Rect, Value};
+use synordel_contracts::common::{ObjectId, Origin, Property, Rect, Value};
 use synordel_contracts::components::Components;
 use synordel_contracts::components::components::{self, ComponentError, Info, State};
 use synordel_contracts::display::Display;
@@ -16,6 +16,7 @@ use synordel_contracts::example::Counter;
 use synordel_contracts::example::counter::{self, CounterError, Reading};
 use synordel_contracts::pci::{PciBus, PciError};
 use synordel_contracts::startup::host::HostError;
+use synordel_contracts::storage::ObjectStore;
 use synordel_contracts::test::{Probe, probe};
 use synordel_rt::abi::authority;
 use synordel_rt::exec::{join, join_all};
@@ -23,7 +24,7 @@ use synordel_rt::time::{Instant, sleep, timeout};
 use synordel_rt::{Access, Domain, Error, Memory, Service, Startup, error, info, raw, signals};
 
 use crate::probes::ask;
-use crate::{Outcome, check, own, store, text};
+use crate::{Outcome, check, own, storage, text};
 
 /// Longest wait for something that should happen soon. Generous, because the
 /// host may be busy and software emulation is slow.
@@ -88,7 +89,11 @@ pub async fn run(startup: Startup) -> i32 {
         document,
         devices,
         revoked_registers,
+        disk,
+        objects,
         drivers_restart,
+        disk_driver_ends,
+        object_store_ends,
         reconnection,
         orderly_restart,
         crashes,
@@ -211,7 +216,7 @@ impl Suite {
     // ---- grants -----------------------------------------------------------------
 
     async fn nothing_undeclared(&self) -> Outcome {
-        for name in ["storage", "test-store", "pci", "log", "host", ""] {
+        for name in ["storage", "nvme", "pci", "log", "host", ""] {
             let result = self.startup.connect::<Counter>(name).await;
             let refused = matches!(result, Err(CallError::Service(HostError::NotGranted)));
             check!(refused, "`{name}` is reachable");
@@ -307,10 +312,24 @@ impl Suite {
             result.await
         };
         let refused = |error| Err(CallError::Service(error));
-        check!(launch(store::PICTURE).await == refused(ComponentError::Denied));
+        let store = self.startup.connect::<ObjectStore>("objects").await;
+        let store = store.map_err(text)?;
+        let create = async |kind| {
+            let content = b"for test-app";
+            let made = store.create(kind, "Chosen", content, &[], Origin::User, "");
+            Ok::<_, String>(made.await.map_err(text)?.id)
+        };
+        let (note, picture) = (create("text/note").await?, create("image/png").await?);
+        check!(launch(picture).await == refused(ComponentError::Denied));
         check!(launch(ObjectId::default()).await == refused(ComponentError::Failed));
-        launch(store::TEXT).await.map_err(text)?;
+        launch(note).await.map_err(text)?;
         self.wait_state("test-app", State::Stopped).await?;
+        let changed = store.info(note).await.map_err(text)?;
+        check!(changed.versions == 2, "{changed:?}");
+        for id in [note, picture] {
+            store.set_recovery(id, true).await.map_err(text)?;
+            store.erase(id).await.map_err(text)?;
+        }
         self.launch("no-document").await?;
         self.wait_state("test-app", State::Stopped).await?;
         let service = self.control.launch("counter", None, &[]).await;
@@ -423,6 +442,22 @@ impl Suite {
             .await;
         check!(unavailable(&other));
         Ok(())
+    }
+
+    async fn disk(&self) -> Outcome {
+        storage::disk(&self.startup).await
+    }
+
+    async fn objects(&self) -> Outcome {
+        storage::objects(&self.startup).await
+    }
+
+    async fn disk_driver_ends(&self) -> Outcome {
+        storage::driver_ends(&self.startup, &self.control).await
+    }
+
+    async fn object_store_ends(&self) -> Outcome {
+        storage::store_ends(&self.startup, &self.control).await
     }
 
     /// What a service has lent ends when it takes it back, also in the address

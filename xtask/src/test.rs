@@ -5,6 +5,7 @@
 //! - `core`: self test of the kernel (`core-selftest`)
 //! - `abi`: system calls and component runtime, from programs that take the
 //!   place of `init`
+//! - `storage`: the object store across losses of power
 //! - `system`: the tests of `components/testsuite` in the running system, then
 //!   one boot for every script in `tests/system/*.steps` (steps of `cargo
 //!   xtask shot`)
@@ -28,6 +29,8 @@ use crate::session::{MachineOptions, Picture, Session};
 use crate::symbols::Symbols;
 use crate::{bundle, compile, paths, shot, system};
 
+mod storage;
+
 /// Suite `abi`: name of the boot and crate that takes the place of `init`.
 const INIT_TESTS: [(&str, &str); 2] = [
     ("syscalls", "synordel-abi-test"),
@@ -35,6 +38,10 @@ const INIT_TESTS: [(&str, &str); 2] = [
 ];
 /// Devices for the drivers in `system/test.toml`.
 const TEST_DEVICES: [&str; 2] = ["edu,dma_mask=0xffffffffffffffff", "igb,romfile="];
+/// A disk without partitions for tests of its driver, in MiB, with blocks of
+/// another size than the data disk.
+const TEST_DISK_SIZE: u64 = 1024;
+const TEST_DISK: &str = "serial=SYNORDEL-TEST,logical_block_size=4096,physical_block_size=4096";
 /// `components/testsuite` shows its picture; see `check_test_picture`.
 const TEST_PICTURE: &str = "synordel: test picture";
 /// The component manager's last words.
@@ -64,6 +71,7 @@ enum Suite {
     Loader,
     Core,
     Abi,
+    Storage,
     System,
 }
 
@@ -120,6 +128,7 @@ pub fn test(options: &Options) -> Result<()> {
             Suite::Loader => runner.loader(),
             Suite::Core => runner.core(),
             Suite::Abi => runner.abi(),
+            Suite::Storage => runner.storage(),
             Suite::System => runner.system()?,
         }
     }
@@ -274,13 +283,14 @@ impl Runner<'_> {
         self.boot(Suite::System, "components", |runner, log| {
             let (loader, mut system) = image::read_system(&runner.image)?;
             let mut contents = runner.test_contents(&system)?;
-            system::add_tests(&mut contents)?;
+            system::add_tests(&mut contents, "system/test.toml")?;
             system.bundle = bundle::write(system.number, &contents)?;
             let image = runner.variant("system.img", &loader, &[system], None)?;
 
             let mut options = runner.options.machine.session("test", &image);
             options.command_line = Some("test=system".to_owned());
             options.devices = TEST_DEVICES.map(str::to_owned).to_vec();
+            options.disks = vec![(TEST_DISK_SIZE, TEST_DISK.to_owned())];
             let mut session = Session::start(&options)?;
             let result = (|| {
                 session.wait_line(TEST_PICTURE, runner.timeout())?;

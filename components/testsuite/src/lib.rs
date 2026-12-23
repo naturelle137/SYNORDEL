@@ -5,7 +5,7 @@
 //! |---|---|
 //! | `testsuite` | runs the tests, reports on the serial port, switches off |
 //! | `test-app` | does what its argument `mode` says |
-//! | `test-store` | object store with two fixed objects |
+//! | `test-load` | writes to the object store, checks it after a loss of power |
 //! | `test-poor`, `test-failing`, `test-circle-*` | see there |
 //! | `test-edu`, `test-network` | drivers for devices of QEMU |
 #![no_std]
@@ -14,8 +14,10 @@ extern crate alloc;
 
 mod app;
 mod drivers;
+mod load;
 mod own;
 mod probes;
+mod storage;
 pub mod store;
 mod suite;
 
@@ -49,7 +51,7 @@ pub async fn run(startup: Startup) -> i32 {
     match startup.component() {
         "testsuite" => return suite::run(startup).await,
         "test-app" => return app::run(startup).await,
-        "test-store" => store::run(startup).await,
+        "test-load" => return load::component(startup).await,
         "test-poor" => probes::poor(startup).await,
         "test-failing" => return 3,
         "test-circle-1" => probes::circle(startup, 2).await,

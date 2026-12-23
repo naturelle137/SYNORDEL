@@ -1,6 +1,6 @@
 //! An object store with fixed objects and no memory of changes. It stands in
-//! for the storage service where a test is about something else: opening the
-//! object an application was started with.
+//! for the storage service in the host tests of the component manager, which
+//! open the object an application was started with.
 
 use alloc::format;
 use alloc::string::String;

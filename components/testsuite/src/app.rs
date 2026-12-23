@@ -8,7 +8,7 @@ use synordel_contracts::example::{Counter, counter};
 use synordel_contracts::storage::DataObject;
 use synordel_rt::{Memory, Startup, error, warn};
 
-use crate::{Outcome, check, store, text};
+use crate::{Outcome, check, text};
 
 pub async fn run(startup: Startup) -> i32 {
     startup.ready();
@@ -45,9 +45,13 @@ async fn document(startup: &Startup) -> Outcome {
         .take_client::<DataObject>("document")
         .map_err(text)?;
     let info = document.info().await.map_err(text)?;
-    check!(info.id == store::TEXT, "{info:?}");
-    let author = document.read(0, 100).await.map_err(text)?;
-    check!(author == b"test-app", "opened for {author:?}");
+    check!(info.name == "Chosen", "{info:?}");
+    let content = document.read(0, 100).await.map_err(text)?;
+    check!(content == b"for test-app", "{content:?}");
+    let version = document.commit(info.head, b"changed", "").await;
+    let version = version.map_err(text)?;
+    check!(version.author == "test-app", "{version:?}");
+    let info = document.info().await.map_err(text)?;
     // As after a restart of the store.
     let again = startup
         .connect::<DataObject>("document")

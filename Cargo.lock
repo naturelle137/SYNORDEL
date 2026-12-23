@@ -491,6 +491,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "synordel-actions"
+version = "0.1.0"
+dependencies = [
+ "synordel-action-kit",
+ "synordel-contracts",
+ "synordel-i18n",
+ "synordel-interpreter",
+ "synordel-rt",
+ "synordel-settings",
+ "synordel-teststore",
+]
+
+[[package]]
 name = "synordel-appkit"
 version = "0.1.0"
 dependencies = [
@@ -546,6 +559,15 @@ name = "synordel-core"
 version = "0.1.0"
 dependencies = [
  "synordel-abi",
+]
+
+[[package]]
+name = "synordel-demo-surface"
+version = "0.1.0"
+dependencies = [
+ "synordel-contracts",
+ "synordel-gfx",
+ "synordel-rt",
 ]
 
 [[package]]
@@ -613,6 +635,17 @@ dependencies = [
  "synordel-idl",
  "synordel-rt",
  "synordel-testsuite",
+]
+
+[[package]]
+name = "synordel-interpreter"
+version = "0.1.0"
+dependencies = [
+ "synordel-action-kit",
+ "synordel-actions",
+ "synordel-contracts",
+ "synordel-i18n",
+ "unicode-normalization",
 ]
 
 [[package]]
@@ -717,6 +750,14 @@ dependencies = [
  "synordel-i18n",
  "synordel-ui",
  "unicode-segmentation",
+]
+
+[[package]]
+name = "synordel-xhci"
+version = "0.1.0"
+dependencies = [
+ "synordel-contracts",
+ "synordel-rt",
 ]
 
 [[package]]
@@ -887,6 +928,7 @@ dependencies = [
  "synordel-boot",
  "synordel-contracts",
  "synordel-idl",
+ "synordel-store",
  "toml",
 ]
 

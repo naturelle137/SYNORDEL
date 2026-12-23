@@ -43,6 +43,11 @@ pub struct Machine {
     pub directory: PathBuf,
     pub system: PathBuf,
     pub data: Option<PathBuf>,
+    /// Every write to the data disk is also recorded in this file, in the
+    /// format of the Linux target `dm-log-writes`.
+    pub data_log: Option<PathBuf>,
+    /// Further NVMe disks: file and properties of the device.
+    pub disks: Vec<(PathBuf, String)>,
     pub accel: Accel,
     pub cpus: u32,
     pub memory_mib: u32,
@@ -123,8 +128,24 @@ impl Machine {
             "virtio-blk-pci,drive=system,serial=SYNORDEL-SYSTEM,bootindex=0",
         ]);
         if let Some(data) = &self.data {
-            command.args(["-drive", &drive("data", data, "none,discard=unmap")?]);
+            match &self.data_log {
+                None => command.args(["-drive", &drive("data", data, "none,discard=unmap")?]),
+                Some(log) => command.args([
+                    "-blockdev",
+                    &format!(
+                        "driver=blklogwrites,node-name=data,file.driver=file,file.filename={},\
+                         log.driver=file,log.filename={}",
+                        option_path(data)?,
+                        option_path(log)?
+                    ),
+                ]),
+            };
             command.args(["-device", "nvme,drive=data,serial=SYNORDEL-DATA"]);
+        }
+        for (index, (file, properties)) in self.disks.iter().enumerate() {
+            let id = format!("disk{index}");
+            command.args(["-drive", &drive(&id, file, "none,discard=unmap")?]);
+            command.args(["-device", &format!("nvme,drive={id},{properties}")]);
         }
 
         command.args(["-device", "qemu-xhci,id=usb"]);
