@@ -26,8 +26,8 @@ use synordel_appkit::contracts::components::components::{
 };
 use synordel_appkit::contracts::settings::Settings;
 use synordel_appkit::testing::{Desktop, save};
-use synordel_appkit::ui::App;
 use synordel_appkit::ui::testing::{Setup, Stage};
+use synordel_appkit::ui::{App, Role};
 use synordel_rt::testing::{Builder, Component};
 use synordel_rt::time::{Instant, sleep};
 use synordel_rt::{Channel, exec};
@@ -183,6 +183,19 @@ impl<A: App> Live<A> {
 
     pub async fn press(&mut self, label: &str) {
         self.stage.click(label);
+        self.settle().await;
+    }
+
+    /// Goes to a tab, counted from 0, by keyboard.
+    pub async fn press_tab(&mut self, index: usize) {
+        let all = self.stage.ui.describe();
+        let mut tabs = all.iter().filter(|d| d.semantics.role == Role::Tabs);
+        let label = tabs.next().expect("tabs").semantics.label.clone();
+        self.stage.click(&label);
+        self.stage.keys("Home");
+        for _ in 0..index {
+            self.stage.keys("Right");
+        }
         self.settle().await;
     }
 

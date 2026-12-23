@@ -1,0 +1,86 @@
+//! Names of places, relations and properties.
+
+use alloc::string::String;
+
+use synordel_appkit::contracts::common::{ObjectId, Origin};
+use synordel_appkit::contracts::storage::Relation;
+use synordel_i18n::Locale;
+
+use crate::library::CONTAINS;
+use crate::place::{Kind, Place};
+use crate::space::ObjectSpace;
+use crate::texts::Texts;
+
+pub(crate) fn place_name(space: &ObjectSpace, place: Place, locale: Locale) -> String {
+    let t = Texts::new(locale);
+    match place {
+        Place::All => t.place_all(),
+        Place::Recent => t.place_recent(),
+        Place::Kind(Kind::Notes) => t.place_notes(),
+        Place::Kind(Kind::Pictures) => t.place_pictures(),
+        Place::Kind(Kind::Others) => t.place_others(),
+        Place::Kind(Kind::Internal) => t.place_internal(),
+        Place::Recovery => t.place_recovery(),
+        Place::In(id) => {
+            let library = space.library.as_deref();
+            let info = library.and_then(|library| library.get(&id));
+            return info.map_or_else(|| t.place_all().into(), |info| info.name.clone());
+        }
+    }
+    .into()
+}
+
+pub(super) fn place_icon(place: Place) -> &'static str {
+    match place {
+        Place::All => "object-space",
+        Place::Recent => "clock",
+        Place::Kind(Kind::Notes) => "note",
+        Place::Kind(Kind::Pictures) => "image",
+        Place::Kind(Kind::Others) => "object",
+        Place::Kind(Kind::Internal) => "component",
+        Place::Recovery => "recovery",
+        Place::In(_) => "collection",
+    }
+}
+
+/// A relation seen from one of its ends: `abgeleitet von`.
+pub(super) fn relation_name(relation: &Relation, from: ObjectId, locale: Locale) -> String {
+    let t = Texts::new(locale);
+    let outward = relation.source == from;
+    match (relation.kind.as_str(), outward) {
+        (CONTAINS, true) => t.relation_contains(),
+        (CONTAINS, false) => t.relation_inside(),
+        ("derived-from", true) => t.relation_derived(),
+        ("derived-from", false) => t.relation_origin(),
+        ("about", true) => t.relation_about(),
+        ("about", false) => t.relation_subject(),
+        ("related", _) => t.relation_related(),
+        (kind, true) => return kind.into(),
+        (kind, false) => return t.relation_back(kind),
+    }
+    .into()
+}
+
+/// Who says that it is so.
+pub(super) fn relation_origin(relation: &Relation, locale: Locale) -> String {
+    let t = Texts::new(locale);
+    match (relation.origin, relation.confidence) {
+        (Origin::User, _) => t.origin_user().into(),
+        (Origin::System, 100..) => t.origin_system().into(),
+        (Origin::Application, 100..) => t.origin_application().into(),
+        (_, confidence) => t.origin_guess(locale.percent(f64::from(confidence.min(100)) / 100.0)),
+    }
+}
+
+/// Whether nobody has stated it.
+pub(super) fn is_guess(relation: &Relation) -> bool {
+    relation.origin != Origin::User && relation.confidence < 100
+}
+
+/// From where something comes to what became of it, for lines.
+pub(super) fn direction(relation: &Relation) -> (ObjectId, ObjectId) {
+    match relation.kind == CONTAINS {
+        true => (relation.source, relation.target),
+        false => (relation.target, relation.source),
+    }
+}

@@ -1,0 +1,210 @@
+loading = "Loading objects …"
+undo = "Undo"
+cancel = "Cancel"
+back = "Back"
+name = "Name"
+rename = "Rename"
+open = "Open"
+actions = "Actions"
+create = "New"
+new_note = "New note"
+new_collection = "New collection …"
+places = "Places"
+objects = { zero = "No objects", one = "{count} object", other = "{count} objects" }
+selected = "{count:number} selected"
+selected_hint = "{size} together. What you do now applies to all of them."
+quoted = "“{name}”"
+and_more = "and {count:number} more"
+recover = "Recover"
+erase = "Erase"
+erase_more = "Erase …"
+erase_all = "Erase everything …"
+gather = "Add to collection …"
+tag = "Tag …"
+discard = "Delete"
+preview = "Preview"
+search = "Search"
+searching = "Searching …"
+found = { one = "{count} result for “{query}”", other = "{count} results for “{query}”" }
+results = "Results"
+panel = "Details"
+
+[place]
+all = "All objects"
+recent = "Recently changed"
+notes = "Notes"
+pictures = "Pictures"
+others = "Others"
+internal = "System objects"
+recovery = "Recovery"
+
+[group]
+contexts = "Contexts"
+collections = "Collections"
+kinds = "Kinds"
+
+[look]
+field = "Field"
+list = "List"
+days = "Days"
+graph = "Relations"
+
+[column]
+name = "Name"
+kind = "Kind"
+modified = "Changed"
+size = "Size"
+versions = "Versions"
+
+[day]
+today = "Today"
+yesterday = "Yesterday"
+
+[search]
+place = "Search names and contents"
+clear = "Clear the search"
+
+[scope]
+all = "Everywhere"
+here = "Only here"
+everywhere = "Search everywhere"
+
+[found]
+nothing = "Nothing with “{query}”"
+nothing_hint = "The search looks for beginnings of words in names, properties and texts. Try fewer or shorter words."
+nothing_here = "Maybe it is somewhere else."
+
+[empty]
+all = "No objects yet"
+all_hint = "Everything you work with is here. Start with a note."
+collection = "This collection is empty"
+collection_hint = "Create a note, or drag objects from a list onto this collection in the sidebar."
+pictures = "No pictures"
+pictures_hint = "Pictures in PNG format appear here as soon as there are some."
+kind = "None of these"
+kind_hint = "Objects of this kind appear here as soon as there are some."
+recovery = "Recovery is empty"
+recovery_hint = "What you delete comes here first. You can bring it back until you erase it here."
+
+[arrange]
+automatic = "Objects arrange themselves here. They have places of their own in collections: drag the object onto one."
+
+[gathered]
+known = "That is in “{name}” already."
+circle = "A collection cannot be inside itself: “{name}”."
+done = { one = "One object added to “{name}”.", other = "{count} objects added to “{name}”." }
+removed = "Removed from “{name}”."
+
+[undone]
+done = "Undone."
+nothing = "There is nothing to undo."
+
+[medium]
+lost = "Nothing here survives switching off. {reason}"
+no_disk = "There is no disk."
+no_partition = "No disk is set up for Synordel."
+foreign = "The disk contains something else and is left alone."
+newer = "The disk was written by a newer version."
+damaged = "The object store on the disk is damaged."
+failed = "The disk cannot be read."
+
+[details]
+empty = "Nothing selected"
+empty_hint = "Select an object to see its content, versions and relations."
+
+[tab]
+overview = "Overview"
+versions = "Versions"
+relations = "Relations"
+
+[shown]
+empty = "No content yet"
+damaged = "The picture is damaged."
+
+[contents]
+title = "Contents"
+empty = "Nothing in it yet"
+
+[tags]
+title = "Tags"
+new = "Add a tag"
+remove = "Remove tag “{tag}”"
+
+[fact]
+title = "Properties"
+kind = "Kind"
+size = "Size"
+modified = "Changed"
+created = "Created"
+history = "History"
+versions = { one = "{count} version", other = "{count} versions" }
+inside = "Is in"
+
+[property]
+title = "Own properties"
+new = "Add a property …"
+edit = "Change “{name}”"
+remove = "Remove “{name}”"
+hint = "Enter keeps, Esc cancels. Empty removes the property."
+
+[version]
+title = "Version {number:number} · {time}"
+restore = "Restore"
+switch = "Switch to “{name}”"
+branch = "Branch from this version …"
+
+[versions]
+hint = "Choose a version to look at it."
+branches = "Choose a version to look at it. Versions of other branches are set to the side."
+none = "No versions"
+none_hint = "Whatever has content has versions. For collections every change can be undone on its own."
+
+[relation]
+contains = "contains"
+inside = "is in"
+derived = "derived from"
+origin = "source of"
+about = "is about"
+subject = "subject of"
+related = "related to"
+back = "{kind} (reversed)"
+new = "Add a relation …"
+remove = "Remove the relation to “{name}”"
+guess = "Assumed, not confirmed. Remove the relation if it is wrong."
+
+[relations]
+own = "Relations"
+none = "No relations to other objects yet."
+inside = "Is in"
+nowhere = "In no collection."
+graph = "Show as a picture"
+
+[origin]
+user = "by you"
+system = "by the system"
+application = "by an application"
+guess = "assumed ({share})"
+
+[graph]
+hint = "Above, what it comes from; below, what became of it. A double click puts another object in the middle."
+alone = "This object has no relations yet."
+
+[pick]
+collection = "Add to a collection"
+collection_place = "Search a collection or enter a new name"
+object = "Add a relation"
+object_place = "Search an object"
+no_collection = "There is no fitting collection yet. Enter a name to create one."
+creates = "Creates the collection “{name}”."
+nothing = "No object has this name."
+relation = "Kind of relation (optional)"
+gather = "Add"
+create = "Create and add"
+relate = "Relate"
+
+[consent]
+title = { one = "Erase for good?", other = "Erase {count} objects for good?" }
+effect = "All versions are lost. This cannot be undone."
+text = "Synordel asks you about this in a dialog of its own. Agree there, then choose “Erase now”."
+again = "Your consent is still missing. Synordel has just asked you again: agree there, then choose “Erase now”."
+run = "Erase now"

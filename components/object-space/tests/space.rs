@@ -1,0 +1,604 @@
+//! The object space with the real store, actions and decoder. Pictures land
+//! in `build/object-space`.
+
+use std::rc::Rc;
+
+use synordel_appkit::contracts::common::{ObjectId, Origin, Property, Value};
+use synordel_appkit::contracts::image::ImageDecoder;
+use synordel_appkit::contracts::storage::object_store::Access;
+use synordel_appkit::contracts::storage::{ObjectInfo, Relation, data_object};
+use synordel_appkit::ui::Modifiers;
+use synordel_appkit::ui::testing::Setup;
+use synordel_i18n::Language;
+use synordel_object_space::ObjectSpace;
+use synordel_objects_ui::places::Places;
+use synordel_objects_ui::testing::{Live, System};
+use synordel_rt::exec::block_on;
+use synordel_rt::testing::Component;
+
+fn setup() -> Setup {
+    Setup {
+        width: 1120,
+        height: 720,
+        ..Setup::default()
+    }
+}
+
+async fn play(system: &System, setup: Setup, play: impl AsyncFnOnce(Live<ObjectSpace>) + 'static) {
+    let decoder = Component::spawn("decoder-png", synordel_decoder_png::run);
+    decoder.ready().await;
+    let grants = system.grants().service::<ImageDecoder>("decoder", &decoder);
+    let run = system.run(
+        "object-space",
+        grants,
+        setup,
+        |kit| ObjectSpace::new(kit),
+        play,
+    );
+    run.await;
+}
+
+fn sketch() -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut encoder = png::Encoder::new(&mut out, 600, 360);
+    encoder.set_color(png::ColorType::Rgb);
+    let mut writer = encoder.write_header().unwrap();
+    let mut data = Vec::new();
+    for y in 0..360u32 {
+        for x in 0..600u32 {
+            let shelf = (y / 40) % 2 == 0 && (60..540).contains(&x);
+            data.extend(if shelf { [57, 127, 203] } else { [24, 34, 46] });
+        }
+    }
+    writer.write_image_data(&data).unwrap();
+    writer.finish().unwrap();
+    out
+}
+
+/// What a new system has: a project with relations and a history.
+struct Example {
+    project: ObjectId,
+    plan: ObjectId,
+    shopping: ObjectId,
+    welcome: ObjectId,
+}
+
+async fn object(system: &System, id: ObjectId) -> data_object::Client {
+    let access = Access {
+        read: true,
+        write: true,
+        delegate: false,
+    };
+    let opened = system.store.client().open(id, access, "note").await;
+    opened.unwrap().into_client()
+}
+
+async fn info(system: &System, id: ObjectId) -> ObjectInfo {
+    system.store.client().info(id).await.unwrap()
+}
+
+async fn example(system: &System) -> Example {
+    let store = &system.store;
+    let project = store
+        .add("system/collection", "Beispiel: Balkon bepflanzen", "")
+        .await;
+    let idea = store
+        .add(
+            "text/note",
+            "Idee für den Balkon",
+            "# Idee\nDer Balkon soll grün werden, mit Lavendel und Thymian.",
+        )
+        .await;
+    let plan = store
+        .add("text/note", "Pflanzplan", "Kasten 1: 4 Geranien")
+        .await;
+    let shopping = store
+        .add(
+            "text/note",
+            "Einkaufsliste Balkon",
+            "- [ ] Lavendel\n- [ ] Erde, 40 l\n- [x] Töpfe",
+        )
+        .await;
+    let client = store.client();
+    let file = sketch();
+    let made = client.create(
+        "image/png",
+        "Skizze vom Balkon",
+        &file,
+        &[],
+        Origin::User,
+        "test",
+    );
+    let sketch = made.await.unwrap().id;
+    let steps = store.add("system/collection", "Erste Schritte", "").await;
+    let welcome = store
+        .add(
+            "text/note",
+            "Willkommen bei Synordel",
+            "# Willkommen\nAlles ist ein Objekt.",
+        )
+        .await;
+    for member in [idea, plan, shopping, sketch] {
+        store.contain(project, member).await;
+    }
+    store.contain(steps, welcome).await;
+    for (source, kind, target, origin, confidence) in [
+        (plan, "derived-from", idea, Origin::User, 100),
+        (shopping, "derived-from", plan, Origin::System, 100),
+        (sketch, "about", plan, Origin::Agent, 72),
+    ] {
+        let relation = Relation {
+            source,
+            target,
+            kind: kind.into(),
+            origin,
+            confidence,
+            time: 0,
+        };
+        client.relate(&relation).await.unwrap();
+    }
+    let plan_object = object(system, plan).await;
+    let commit = async |text: &str, message: &str| {
+        let head = plan_object.info().await.unwrap().head;
+        plan_object
+            .commit(head, text.as_bytes(), message)
+            .await
+            .unwrap()
+            .id
+    };
+    let second = commit(
+        "Kasten 1: 4 Geranien\nKasten 2: 2 Thymian",
+        "Mengen und Plätze ergänzt",
+    )
+    .await;
+    commit(
+        "Kasten 1: 4 Lavendel\nKasten 2: 2 Thymian",
+        "Lavendel statt Geranien",
+    )
+    .await;
+    plan_object.branch("Mehr Schatten", second).await.unwrap();
+    commit("Kasten 1: Farn", "Variante für den Schatten").await;
+    plan_object.switch_branch("main").await.unwrap();
+    Example {
+        project,
+        plan,
+        shopping,
+        welcome,
+    }
+}
+
+async fn system() -> (Rc<System>, Rc<Example>) {
+    let system = Rc::new(System::new().await);
+    let example = Rc::new(example(&system).await);
+    (system, example)
+}
+
+#[test]
+fn every_view_of_a_collection() {
+    block_on(async {
+        let (system, _) = system().await;
+        play(&system, setup(), async move |mut app| {
+            app.expect("Willkommen bei Synordel").await;
+            app.save("object-space", "list");
+            app.press("Beispiel: Balkon bepflanzen").await;
+            app.expect("4 Objekte").await;
+            app.save("object-space", "field");
+            app.keys("Ctrl+2").await;
+            app.press("Pflanzplan").await;
+            app.expect("Liegt in").await;
+            app.save("object-space", "collection-list");
+            app.keys("Ctrl+3").await;
+            app.expect("Heute").await;
+            app.save("object-space", "days");
+            app.press("Pflanzplan").await;
+            app.keys("Ctrl+4").await;
+            app.expect("abgeleitet von").await;
+            app.save("object-space", "graph");
+            assert!(app.repaint_error().0 <= 2);
+        })
+        .await;
+    });
+}
+
+#[test]
+fn searching_marks_what_it_has_found() {
+    block_on(async {
+        let (system, _) = system().await;
+        play(&system, setup(), async move |mut app| {
+            app.expect("Pflanzplan").await;
+            app.press("Suchen").await;
+            app.enter("lavendel").await;
+            app.expect("3 Treffer").await;
+            app.expect("Der Balkon soll grün werden").await;
+            app.save("object-space", "search");
+            // Down into the results and open the first.
+            app.press("Suche leeren").await;
+            app.press("Suchen").await;
+            app.enter("gibt es nicht").await;
+            app.expect("Gesucht wird nach").await;
+            app.save("object-space", "nothing-found");
+            app.keys("Escape").await;
+            app.expect("Alle Objekte").await;
+        })
+        .await;
+    });
+}
+
+#[test]
+fn organising_with_undo() {
+    block_on(async {
+        let (system, example) = system().await;
+        let inner = system.clone();
+        play(&system, setup(), async move |mut app| {
+            app.expect("Pflanzplan").await;
+            app.press("Willkommen bei Synordel").await;
+            // Into a collection by name.
+            app.press("Aktionen").await;
+            app.save("object-space", "menu");
+            for _ in 0..4 {
+                app.keys("Down").await;
+            }
+            app.keys("Enter").await;
+            app.expect("In eine Sammlung legen").await;
+            app.enter("balk").await;
+            app.save("object-space", "pick-collection");
+            app.keys("Enter").await;
+            app.expect("Rückgängig").await;
+            let members = inner.store.members(example.project).await;
+            assert!(members.contains(&example.welcome));
+            app.keys("Ctrl+Z").await;
+            app.expect("Rückgängig gemacht").await;
+            let members = inner.store.members(example.project).await;
+            assert!(!members.contains(&example.welcome));
+            // Into one that does not exist yet, several at once.
+            app.press("Pflanzplan").await;
+            app.hold(Modifiers {
+                control: true,
+                ..Modifiers::NONE
+            });
+            app.click("Einkaufsliste Balkon");
+            app.hold(Modifiers::NONE);
+            app.settle().await;
+            app.expect("2 ausgewählt").await;
+            app.save("object-space", "several");
+            app.press("In Sammlung legen …").await;
+            app.enter("Garten").await;
+            app.expect("Legt die Sammlung").await;
+            app.keys("Enter").await;
+            app.settle().await;
+            let garden = inner.store.all("system/collection").await;
+            let garden = garden.iter().find(|info| info.name == "Garten").unwrap().id;
+            let mut members = inner.store.members(garden).await;
+            let mut wanted = vec![example.plan, example.shopping];
+            members.sort();
+            wanted.sort();
+            assert_eq!(members, wanted);
+        })
+        .await;
+    });
+}
+
+#[test]
+fn dragging_onto_collections_and_to_places() {
+    block_on(async {
+        let (system, example) = system().await;
+        let inner = system.clone();
+        play(&system, setup(), async move |mut app| {
+            app.expect("Willkommen bei Synordel").await;
+            // From the list onto a collection in the sidebar.
+            let row = app.find("Willkommen bei Synordel").unwrap().rect;
+            let target = app.find("Beispiel: Balkon bepflanzen").unwrap().rect;
+            let middle = |r: synordel_appkit::ui::gfx::Rect| (r.x + 30, r.y + r.h / 2);
+            app.drag(middle(row), middle(target));
+            app.settle().await;
+            app.expect("Rückgängig").await;
+            let members = inner.store.members(example.project).await;
+            assert!(members.contains(&example.welcome));
+            // A tile to another place, which stays there.
+            app.press("Beispiel: Balkon bepflanzen").await;
+            app.settle().await;
+            let tile = app.find("Pflanzplan").unwrap().rect;
+            let from = middle(tile);
+            app.drag(from, (from.0 + 120, from.1 + 240));
+            app.settle().await;
+            let project = info(&inner, example.project).await;
+            let place = Places::of(&project).get(&example.plan).unwrap();
+            assert!(
+                place.1 >= 240 && place.0 % 8 == 0 && place.1 % 8 == 0,
+                "{place:?}"
+            );
+            app.save("object-space", "moved");
+            app.keys("Ctrl+Z").await;
+            app.settle().await;
+            let project = info(&inner, example.project).await;
+            assert_eq!(Places::of(&project), Places::default());
+        })
+        .await;
+    });
+}
+
+#[test]
+fn details_can_be_edited() {
+    block_on(async {
+        let (system, example) = system().await;
+        let price = Property {
+            name: "Kosten".into(),
+            value: Value::Int(40),
+        };
+        object(&system, example.plan)
+            .await
+            .set_property(&price)
+            .await
+            .unwrap();
+        let inner = system.clone();
+        play(&system, setup(), async move |mut app| {
+            app.expect("Pflanzplan").await;
+            app.press("Pflanzplan").await;
+            app.expect("Kosten").await;
+            app.save("object-space", "overview");
+            app.press("Schlagwort hinzufügen").await;
+            app.enter("garten").await;
+            app.keys("Enter").await;
+            app.expect("Schlagwort „garten“ entfernen").await;
+            app.press("Schlagwort hinzufügen").await;
+            app.enter("wichtig").await;
+            app.keys("Enter").await;
+            app.expect("Schlagwort „wichtig“ entfernen").await;
+            app.press("Schlagwort „garten“ entfernen").await;
+            app.expect_gone("Schlagwort „garten“ entfernen").await;
+            // The value stays a number.
+            app.press("„Kosten“ ändern").await;
+            app.keys("Ctrl+A").await;
+            app.enter("viel").await;
+            app.keys("Enter").await;
+            app.keys("Ctrl+A").await;
+            app.enter("55").await;
+            app.keys("Enter").await;
+            let property = |name: &'static str| {
+                let (store, plan) = (inner.store.client(), example.plan);
+                async move {
+                    let info = store.info(plan).await.unwrap();
+                    info.properties
+                        .into_iter()
+                        .find(|p| p.name == name)
+                        .map(|p| p.value)
+                }
+            };
+            assert_eq!(property("Kosten").await, Some(Value::Int(55)));
+            // The name.
+            app.keys("F2").await;
+            app.keys("Ctrl+A").await;
+            app.enter("Pflanzplan 2027").await;
+            app.keys("Enter").await;
+            app.expect("Pflanzplan 2027").await;
+            assert_eq!(info(&inner, example.plan).await.name, "Pflanzplan 2027");
+            app.keys("Ctrl+Z").await;
+            app.settle().await;
+            assert_eq!(info(&inner, example.plan).await.name, "Pflanzplan");
+            app.save("object-space", "edited");
+        })
+        .await;
+    });
+}
+
+#[test]
+fn versions_and_branches() {
+    block_on(async {
+        let (system, example) = system().await;
+        let inner = system.clone();
+        play(&system, setup(), async move |mut app| {
+            app.press("Pflanzplan").await;
+            app.press_tab(1).await;
+            app.expect("Mengen und Plätze ergänzt").await;
+            app.press("Mengen und Plätze ergänzt").await;
+            app.expect("Version 2").await;
+            app.save("object-space", "versions");
+            app.press("Wiederherstellen").await;
+            app.expect("zurückgesetzt").await;
+            assert!(
+                inner
+                    .store
+                    .text(example.plan)
+                    .await
+                    .contains("Geranien\nKasten 2")
+            );
+            app.press("Rückgängig").await;
+            app.settle().await;
+            assert!(inner.store.text(example.plan).await.contains("Lavendel"));
+            // A version of another branch leads there.
+            app.press("Variante für den Schatten").await;
+            app.expect("Zu „Mehr Schatten“ wechseln").await;
+            app.press("Zu „Mehr Schatten“ wechseln").await;
+            app.settle().await;
+            assert_eq!(info(&inner, example.plan).await.branch, "Mehr Schatten");
+            // And a new one from an old version.
+            app.press("Mengen und Plätze ergänzt").await;
+            app.press("Zweig ab dieser Version …").await;
+            app.enter("Dritter").await;
+            app.save("object-space", "new-branch");
+            app.keys("Enter").await;
+            app.settle().await;
+            let plan = info(&inner, example.plan).await;
+            assert_eq!(plan.branch, "Dritter");
+            assert!(inner.store.text(example.plan).await.contains("2 Thymian"));
+        })
+        .await;
+    });
+}
+
+#[test]
+fn relations_are_shown_made_and_removed() {
+    block_on(async {
+        let (system, example) = system().await;
+        let inner = system.clone();
+        play(&system, setup(), async move |mut app| {
+            app.press("Pflanzplan").await;
+            app.press_tab(2).await;
+            app.expect("Idee für den Balkon").await;
+            app.expect("vermutet (72").await;
+            app.save("object-space", "relations");
+            app.press("Beziehung zu „Skizze vom Balkon“ lösen").await;
+            app.expect_gone("vermutet (72").await;
+            app.press("Beziehung herstellen …").await;
+            app.enter("willk").await;
+            app.save("object-space", "pick-object");
+            app.keys("Enter").await;
+            app.expect("von dir").await;
+            let all = inner.store.client().relations(example.plan).await.unwrap();
+            assert!(
+                all.iter()
+                    .any(|r| r.target == example.welcome && r.kind == "related")
+            );
+            assert!(!all.iter().any(|r| r.kind == "about"));
+        })
+        .await;
+    });
+}
+
+#[test]
+fn recovery_and_erasing_with_consent() {
+    block_on(async {
+        let (system, example) = system().await;
+        let inner = system.clone();
+        let consent = system.consent();
+        play(&system, setup(), async move |mut app| {
+            app.press("Einkaufsliste Balkon").await;
+            app.keys("Delete").await;
+            app.expect("in die Wiederherstellung verschoben").await;
+            assert!(info(&inner, example.shopping).await.recovery);
+            app.press("Wiederherstellung").await;
+            app.press("Einkaufsliste Balkon").await;
+            app.save("object-space", "recovery");
+            app.press("Wiederherstellen").await;
+            app.expect("Die Wiederherstellung ist leer").await;
+            app.save("object-space", "recovery-empty");
+            assert!(!info(&inner, example.shopping).await.recovery);
+            app.keys("Ctrl+Z").await;
+            app.expect("Einkaufsliste Balkon").await;
+            // Erasing needs the word of the user, given to the desktop.
+            app.press("Alles endgültig löschen …").await;
+            app.expect("Endgültig löschen?").await;
+            app.save("object-space", "consent");
+            app.press("Jetzt löschen").await;
+            app.expect("Deine Zustimmung fehlt noch.").await;
+            assert!(info(&inner, example.shopping).await.recovery);
+            let open = consent.requests().await.unwrap();
+            assert_eq!(open.len(), 1);
+            assert!(open[0].preview.contains("Einkaufsliste Balkon"));
+            consent.answer(open[0].id, true).await.unwrap();
+            app.press("Jetzt löschen").await;
+            app.expect("Die Wiederherstellung ist leer").await;
+            assert!(inner.store.client().info(example.shopping).await.is_err());
+        })
+        .await;
+    });
+}
+
+#[test]
+fn making_things_and_opening_them() {
+    block_on(async {
+        let (system, example) = system().await;
+        let inner = system.clone();
+        play(&system, setup(), async move |mut app| {
+            app.press("Beispiel: Balkon bepflanzen").await;
+            app.keys("Ctrl+N").await;
+            app.settle().await;
+            // It is in the collection and open in its application.
+            let launched = inner.manager.launched.borrow().clone();
+            let (application, note) = launched.last().cloned().unwrap();
+            assert_eq!(application, "note");
+            let members = inner.store.members(example.project).await;
+            assert!(members.contains(&note.unwrap()));
+            app.expect("Neue Notiz").await;
+            app.keys("Ctrl+Shift+N").await;
+            app.enter("Reisen").await;
+            app.save("object-space", "new-collection");
+            app.keys("Enter").await;
+            app.expect("Reisen").await;
+            app.settle().await;
+            // Undoing a note that was changed since moves it to Recovery.
+            let object = object(&inner, note.unwrap()).await;
+            let head = object.info().await.unwrap().head;
+            object.commit(head, b"Text", "").await.unwrap();
+            app.keys("Ctrl+Z").await;
+            app.keys("Ctrl+Z").await;
+            app.settle().await;
+            assert!(info(&inner, note.unwrap()).await.recovery);
+            // Everything else opens by a double click or Enter.
+            app.press("Bilder").await;
+            app.press("Skizze vom Balkon").await;
+            app.expect("Vorschau").await;
+            app.save("object-space", "picture");
+            app.keys("Enter").await;
+            let last = inner.manager.launched.borrow().last().cloned().unwrap();
+            assert_eq!(last.0, "image");
+        })
+        .await;
+    });
+}
+
+#[test]
+fn an_empty_store_says_what_to_do() {
+    block_on(async {
+        let system = Rc::new(System::new().await);
+        play(&system, setup(), async move |mut app| {
+            app.expect("Noch keine Objekte").await;
+            app.save("object-space", "empty");
+        })
+        .await;
+    });
+}
+
+/// The store ends while the window is open.
+#[test]
+fn a_restart_of_the_store_changes_nothing() {
+    block_on(async {
+        let (system, _) = system().await;
+        let inner = system.clone();
+        play(&system, setup(), async move |mut app| {
+            app.press("Pflanzplan").await;
+            inner.store.restart();
+            app.settle().await;
+            inner.store.add("text/note", "Nach dem Neustart", "").await;
+            app.expect("Nach dem Neustart").await;
+            app.press("Pflanzplan").await;
+            app.press_tab(1).await;
+            app.expect("Lavendel statt Geranien").await;
+        })
+        .await;
+    });
+}
+
+#[test]
+fn pictures_of_all_variants() {
+    block_on(async {
+        let (system, _) = system().await;
+        for (name, language, dark, scale, width) in [
+            ("light", Language::German, false, 100, 1120),
+            ("english", Language::English, true, 100, 1120),
+            ("large", Language::German, true, 150, 1000),
+            ("narrow", Language::German, true, 100, 680),
+        ] {
+            let setup = Setup {
+                language,
+                dark,
+                scale,
+                width,
+                ..setup()
+            };
+            play(&system, setup, async move |mut app| {
+                app.settle().await;
+                if name != "narrow" {
+                    app.press("Beispiel: Balkon bepflanzen").await;
+                }
+                app.press("Pflanzplan").await;
+                app.settle().await;
+                app.save("object-space", &format!("{name}-field"));
+                app.keys("Ctrl+2").await;
+                app.press_tab(1).await;
+                app.save("object-space", &format!("{name}-list"));
+            })
+            .await;
+        }
+    });
+}

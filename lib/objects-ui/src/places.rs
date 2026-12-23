@@ -5,9 +5,10 @@
 //! in logical pixels. Objects without a place get a free one from
 //! [`Places::arranged`].
 
-use alloc::collections::BTreeSet;
+use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::format;
 use alloc::string::String;
+use alloc::vec;
 use alloc::vec::Vec;
 
 use synordel_appkit::contracts::common::{ObjectId, Property, Value};
@@ -90,34 +91,100 @@ impl Places {
     }
 
     /// Places for all `members` in a field `width` pixels wide: the known ones,
-    /// and for the others the first free ones in rows.
-    pub fn arranged(&self, members: &[ObjectId], width: i32) -> Vec<(i32, i32)> {
+    /// and for the others the first free ones in rows. If nothing has a place
+    /// yet, objects with relations stand in layers, from what something comes
+    /// from down to what became of it (`links`: from, to).
+    pub fn arranged(
+        &self,
+        members: &[ObjectId],
+        links: &[(ObjectId, ObjectId)],
+        width: i32,
+    ) -> Vec<(i32, i32)> {
         let columns = ((width - MARGIN) / STEP.0).max(1);
-        let mut taken: Vec<(i32, i32)> = members.iter().filter_map(|id| self.get(id)).collect();
+        let known: Vec<Option<(i32, i32)>> = members.iter().map(|id| self.get(id)).collect();
+        if !links.is_empty() && known.iter().all(Option::is_none) {
+            return layers(members, links, columns);
+        }
+        let mut taken: Vec<(i32, i32)> = known.iter().flatten().copied().collect();
         let mut next = 0;
-        members
-            .iter()
-            .map(|id| {
-                if let Some(place) = self.get(id) {
-                    return place;
-                }
-                loop {
-                    let place = (
-                        MARGIN + next % columns * STEP.0,
-                        MARGIN + next / columns * STEP.1,
-                    );
-                    next += 1;
-                    let is_free = |other: &(i32, i32)| {
-                        (other.0 - place.0).abs() >= TILE.0 || (other.1 - place.1).abs() >= TILE.1
-                    };
-                    if taken.iter().all(is_free) {
-                        taken.push(place);
-                        return place;
-                    }
-                }
-            })
+        let mut free = || loop {
+            let place = cell(next, columns);
+            next += 1;
+            let is_free = |other: &(i32, i32)| {
+                (other.0 - place.0).abs() >= TILE.0 || (other.1 - place.1).abs() >= TILE.1
+            };
+            if taken.iter().all(is_free) {
+                taken.push(place);
+                return place;
+            }
+        };
+        known
+            .into_iter()
+            .map(|place| place.unwrap_or_else(&mut free))
             .collect()
     }
+}
+
+fn cell(index: i32, columns: i32) -> (i32, i32) {
+    (
+        MARGIN + index % columns * STEP.0,
+        MARGIN + index / columns * STEP.1,
+    )
+}
+
+/// Room for the line and its name between two layers.
+const LAYER: i32 = 112;
+
+fn layers(members: &[ObjectId], links: &[(ObjectId, ObjectId)], columns: i32) -> Vec<(i32, i32)> {
+    let index: BTreeMap<ObjectId, usize> = members.iter().copied().zip(0..).collect();
+    let links: Vec<(usize, usize)> = links
+        .iter()
+        .filter_map(|(from, to)| Some((*index.get(from)?, *index.get(to)?)))
+        .filter(|(from, to)| from != to)
+        .collect();
+    let mut depth = vec![0usize; members.len()];
+    // Circles end after as many rounds as there are objects.
+    for _ in 0..members.len() {
+        let mut changed = false;
+        for &(from, to) in &links {
+            if depth[to] <= depth[from] && depth[from] + 1 < members.len() {
+                depth[to] = depth[from] + 1;
+                changed = true;
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+    let linked = |i: usize| links.iter().any(|(from, to)| *from == i || *to == i);
+    let mut places = vec![(0, 0); members.len()];
+    let mut top = MARGIN;
+    let deepest = depth.iter().copied().max().unwrap_or(0);
+    for layer in 0..=deepest {
+        let mut own: Vec<usize> = (0..members.len())
+            .filter(|i| depth[*i] == layer && linked(*i))
+            .collect();
+        // Below what they come from.
+        own.sort_by_key(|i| {
+            let mut above = links.iter().filter(|(_, to)| to == i);
+            above.next().map(|(from, _)| places[*from].0)
+        });
+        if own.is_empty() {
+            continue;
+        }
+        for (at, i) in own.iter().enumerate() {
+            let (x, y) = cell(at as i32, columns);
+            places[*i] = (x, top + y - MARGIN);
+        }
+        let rows = (own.len() as i32 - 1) / columns;
+        top += rows * STEP.1 + LAYER;
+    }
+    let others = (0..members.len()).filter(|i| !linked(*i));
+    for (at, i) in others.enumerate() {
+        let (x, y) = cell(at as i32, columns);
+        places[i] = (x, top + y - MARGIN);
+    }
+    places
 }
 
 /// Number of an object for widgets. Identities are random, so half of one is
@@ -175,7 +242,7 @@ mod tests {
         let mut places = Places::default();
         places.set(id(3), (100, 30));
         let members: Vec<ObjectId> = (1..12).map(id).collect();
-        let all = places.arranged(&members, 700);
+        let all = places.arranged(&members, &[], 700);
         assert_eq!(all[2], (100, 30));
         for (i, a) in all.iter().enumerate() {
             for b in &all[i + 1..] {
@@ -184,6 +251,38 @@ mod tests {
             assert!(a.0 >= 0 && a.0 + TILE.0 <= 700);
         }
         // Too narrow for a single tile.
-        assert_eq!(places.arranged(&members[..2], 10), [(24, 24), (24, 104)]);
+        assert_eq!(
+            places.arranged(&members[..2], &[], 10),
+            [(24, 24), (24, 104)]
+        );
+    }
+
+    #[test]
+    fn related_objects_stand_in_layers() {
+        let members: Vec<ObjectId> = (1..=6).map(id).collect();
+        // 2 comes from 1; 3 and 4 come from 2; 5 and 6 are alone.
+        let links = [(id(1), id(2)), (id(2), id(3)), (id(2), id(4))];
+        let all = Places::default().arranged(&members, &links, 560);
+        assert_eq!(
+            all,
+            [
+                (24, 24),
+                (24, 136),
+                (24, 248),
+                (256, 248),
+                (24, 360),
+                (256, 360)
+            ]
+        );
+        // Circles and unknown objects do no harm.
+        let links = [
+            (id(1), id(2)),
+            (id(2), id(1)),
+            (id(3), id(3)),
+            (id(9), id(1)),
+        ];
+        let all = Places::default().arranged(&members, &links, 560);
+        let unique: BTreeSet<(i32, i32)> = all.iter().copied().collect();
+        assert_eq!(unique.len(), 6);
     }
 }

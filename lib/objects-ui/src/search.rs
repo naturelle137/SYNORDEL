@@ -5,6 +5,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::ops::Range;
 
+use crate::markup;
 use synordel_appkit::ui::{RichText, TextSpan, Tone, rich_text, span};
 use unicode_normalization::char::{canonical_combining_class, decompose_canonical};
 
@@ -94,6 +95,8 @@ impl Wanted {
     pub fn excerpt(&self, text: &str, longest: usize) -> Option<String> {
         let mut best: Option<(usize, &str, usize)> = None;
         for line in text.lines() {
+            // Without the sign of a heading or list.
+            let line = &line[markup::line(line).text..];
             let places = self.places(line);
             if let Some(first) = places.first()
                 && best.is_none_or(|(count, ..)| places.len() > count)

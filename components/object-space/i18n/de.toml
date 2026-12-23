@@ -1,0 +1,210 @@
+loading = "Objekte werden geladen …"
+undo = "Rückgängig"
+cancel = "Abbrechen"
+back = "Zurück"
+name = "Name"
+rename = "Umbenennen"
+open = "Öffnen"
+actions = "Aktionen"
+create = "Neu"
+new_note = "Neue Notiz"
+new_collection = "Neue Sammlung …"
+places = "Orte"
+objects = { zero = "Keine Objekte", one = "{count} Objekt", other = "{count} Objekte" }
+selected = "{count:number} ausgewählt"
+selected_hint = "Zusammen {size}. Was du jetzt tust, gilt für alle."
+quoted = "„{name}“"
+and_more = "und {count:number} weitere"
+recover = "Wiederherstellen"
+erase = "Endgültig löschen"
+erase_more = "Endgültig löschen …"
+erase_all = "Alles endgültig löschen …"
+gather = "In Sammlung legen …"
+tag = "Schlagwort …"
+discard = "Löschen"
+preview = "Vorschau"
+search = "Suchen"
+searching = "Wird gesucht …"
+found = { one = "{count} Treffer für „{query}“", other = "{count} Treffer für „{query}“" }
+results = "Treffer"
+panel = "Details"
+
+[place]
+all = "Alle Objekte"
+recent = "Zuletzt geändert"
+notes = "Notizen"
+pictures = "Bilder"
+others = "Andere"
+internal = "Systemobjekte"
+recovery = "Wiederherstellung"
+
+[group]
+contexts = "Kontexte"
+collections = "Sammlungen"
+kinds = "Arten"
+
+[look]
+field = "Feld"
+list = "Liste"
+days = "Tage"
+graph = "Beziehungen"
+
+[column]
+name = "Name"
+kind = "Art"
+modified = "Geändert"
+size = "Größe"
+versions = "Versionen"
+
+[day]
+today = "Heute"
+yesterday = "Gestern"
+
+[search]
+place = "Namen und Inhalte durchsuchen"
+clear = "Suche leeren"
+
+[scope]
+all = "Überall"
+here = "Nur hier"
+everywhere = "Überall suchen"
+
+[found]
+nothing = "Nichts mit „{query}“"
+nothing_hint = "Gesucht wird nach Wortanfängen in Namen, Eigenschaften und Texten. Versuche es mit weniger oder kürzeren Wörtern."
+nothing_here = "Vielleicht liegt es woanders."
+
+[empty]
+all = "Noch keine Objekte"
+all_hint = "Alles, womit du arbeitest, liegt hier. Fang mit einer Notiz an."
+collection = "Diese Sammlung ist leer"
+collection_hint = "Lege eine Notiz an oder ziehe Objekte aus einer Liste auf diese Sammlung in der Seitenleiste."
+pictures = "Keine Bilder"
+pictures_hint = "Bilder im Format PNG erscheinen hier, sobald es welche gibt."
+kind = "Nichts davon vorhanden"
+kind_hint = "Objekte dieser Art erscheinen hier, sobald es welche gibt."
+recovery = "Die Wiederherstellung ist leer"
+recovery_hint = "Was du löschst, kommt zuerst hierher. Du kannst es zurückholen, bis du es hier endgültig löschst."
+
+[arrange]
+automatic = "Hier ordnen sich die Objekte von selbst. Eigene Plätze haben sie in Sammlungen: Ziehe das Objekt auf eine."
+
+[gathered]
+known = "Das liegt schon in „{name}“."
+circle = "Eine Sammlung kann nicht in sich selbst liegen: „{name}“."
+done = { one = "Ein Objekt in „{name}“ gelegt.", other = "{count} Objekte in „{name}“ gelegt." }
+removed = "Aus „{name}“ genommen."
+
+[undone]
+done = "Rückgängig gemacht."
+nothing = "Es gibt nichts, was sich zurücknehmen lässt."
+
+[medium]
+lost = "Nichts hier überlebt das Ausschalten. {reason}"
+no_disk = "Es gibt keinen Datenträger."
+no_partition = "Kein Datenträger ist für Synordel eingerichtet."
+foreign = "Der Datenträger enthält etwas anderes und bleibt unberührt."
+newer = "Der Datenträger stammt von einer neueren Version."
+damaged = "Der Objektspeicher auf dem Datenträger ist beschädigt."
+failed = "Der Datenträger lässt sich nicht lesen."
+
+[details]
+empty = "Nichts ausgewählt"
+empty_hint = "Wähle ein Objekt aus, um seinen Inhalt, seine Versionen und Beziehungen zu sehen."
+
+[tab]
+overview = "Überblick"
+versions = "Versionen"
+relations = "Beziehungen"
+
+[shown]
+empty = "Noch ohne Inhalt"
+damaged = "Das Bild ist beschädigt."
+
+[contents]
+title = "Inhalt"
+empty = "Noch nichts darin"
+
+[tags]
+title = "Schlagwörter"
+new = "Schlagwort hinzufügen"
+remove = "Schlagwort „{tag}“ entfernen"
+
+[fact]
+title = "Eigenschaften"
+kind = "Art"
+size = "Größe"
+modified = "Geändert"
+created = "Angelegt"
+history = "Verlauf"
+versions = { one = "{count} Version", other = "{count} Versionen" }
+inside = "Liegt in"
+
+[property]
+title = "Eigene Eigenschaften"
+new = "Eigenschaft hinzufügen …"
+edit = "„{name}“ ändern"
+remove = "„{name}“ entfernen"
+hint = "Enter übernimmt, Esc bricht ab. Leer entfernt die Eigenschaft."
+
+[version]
+title = "Version {number:number} · {time}"
+restore = "Wiederherstellen"
+switch = "Zu „{name}“ wechseln"
+branch = "Zweig ab dieser Version …"
+
+[versions]
+hint = "Wähle eine Version, um sie anzusehen."
+branches = "Wähle eine Version, um sie anzusehen. Versionen anderer Zweige stehen versetzt."
+none = "Ohne Versionen"
+none_hint = "Versionen hat, was einen Inhalt hat. Bei Sammlungen lässt sich jede Änderung einzeln rückgängig machen."
+
+[relation]
+contains = "enthält"
+inside = "liegt in"
+derived = "abgeleitet von"
+origin = "Vorlage für"
+about = "handelt von"
+subject = "Thema von"
+related = "verbunden mit"
+back = "{kind} (umgekehrt)"
+new = "Beziehung herstellen …"
+remove = "Beziehung zu „{name}“ lösen"
+guess = "Vermutet, nicht bestätigt. Entferne die Beziehung, wenn sie nicht stimmt."
+
+[relations]
+own = "Beziehungen"
+none = "Noch keine Beziehung zu anderen Objekten."
+inside = "Liegt in"
+nowhere = "In keiner Sammlung."
+graph = "Als Bild zeigen"
+
+[origin]
+user = "von dir"
+system = "vom System"
+application = "von einer Anwendung"
+guess = "vermutet ({share})"
+
+[graph]
+hint = "Oben, woraus es entstanden ist; unten, was daraus wurde. Ein Doppelklick stellt ein anderes Objekt in die Mitte."
+alone = "Dieses Objekt hat noch keine Beziehungen."
+
+[pick]
+collection = "In eine Sammlung legen"
+collection_place = "Sammlung suchen oder neuen Namen eingeben"
+object = "Beziehung herstellen"
+object_place = "Objekt suchen"
+no_collection = "Es gibt noch keine passende Sammlung. Gib einen Namen ein, um eine anzulegen."
+creates = "Legt die Sammlung „{name}“ an."
+nothing = "Kein Objekt heißt so."
+relation = "Art der Beziehung (optional)"
+gather = "Hineinlegen"
+create = "Anlegen und hineinlegen"
+relate = "Verbinden"
+
+[consent]
+title = { one = "Endgültig löschen?", other = "{count} Objekte endgültig löschen?" }
+effect = "Alle Versionen gehen verloren. Das lässt sich nicht rückgängig machen."
+text = "Synordel fragt dich dazu in einem eigenen Dialog. Stimme dort zu und wähle dann „Jetzt löschen“."
+again = "Deine Zustimmung fehlt noch. Synordel hat dich gerade noch einmal gefragt: Stimme dort zu und wähle dann „Jetzt löschen“."
+run = "Jetzt löschen"
