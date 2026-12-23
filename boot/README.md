@@ -44,11 +44,10 @@ cmdline=lang=de video=1920x1080
   (`LOADER_RECLAIMABLE`), CR0.WP and EFER.NXE set, 4-level paging.
 - GDT with selector 0x08 (64 bit code) and 0x10 (data) in `BOOT` memory; the
   IDT is empty: install one before anything can fault.
-- **Physical map** (`PHYSICAL_MAP_BASE + physical`): only ranges listed in
-  the memory regions except `MMIO`, writable, NX, write-back, pages of 1 GiB,
-  2 MiB or 4 KiB as they fit. Device registers and the framebuffer are *not*
-  mapped (LAPIC, IOAPIC, HPET, ECAM): the kernel maps them with its own cache
-  mode.
+- **Physical map** (`PHYSICAL_MAP_BASE + physical`): all memory regions except
+  `MMIO` and `RESERVED`, writable, NX, write-back, pages of 1 GiB, 2 MiB or
+  4 KiB as they fit. Device registers and the framebuffer are *not* mapped
+  (LAPIC, IOAPIC, HPET, ECAM): the kernel maps them with its own cache mode.
 - **Kernel**: linked at or above `KERNEL_BASE`, `ET_EXEC`, page-aligned
   `PT_LOAD` segments, none writable and executable. 4 KiB pages with the
   rights of the segment, BSS zeroed. `kernel_base`/`kernel_size` are the
@@ -70,9 +69,7 @@ The last one is `loader: entering core generation <n>`. A fatal problem is
 
 ## Conventions used by `cargo xtask test`
 
-- Command line `test=<suite>` selects a self test.
-- End of a test run: write `u32` to the I/O port `0xf4` (QEMU
-  `isa-debug-exit`): `0x10` = passed, `0x11` = failed.
+- Words of the command line and exit values: `core/README.md`.
 - Result lines on serial (anywhere in a line, so log prefixes are fine):
   `test <name> ... ok`, `test <name> ... FAILED: <reason>`,
   `test <name> ... skipped: <reason>`.

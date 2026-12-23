@@ -1,5 +1,23 @@
 [package]
 name = "synordel-boot"
+description = "UEFI loader of Synordel"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+
+# The library holds everything that works without firmware; it is tested on
+# the host and used by xtask to write the files the loader reads.
+[lib]
+name = "synordel_boot"
+
+[[bin]]
+name = "synordel-boot"
+test = false
+
+[dependencies]
+synordel-abi.workspace = true
+
+[target.'cfg(target_os = "uefi")'.dependencies]
+# Portable code only: the target has no SSE registers.
+blake3 = { version = "1.8", default-features = false, features = ["pure", "no_sse2", "no_sse41", "no_avx2", "no_avx512"] }
+uefi = { version = "0.42", features = ["alloc", "global_allocator"] }

@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Runs a command in the development environment: directly if the toolchain is
+# available, otherwise inside the distrobox. Usage: scripts/dev cargo xtask run
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+box=${SYNORDEL_BOX:-synordel-dev}
+# rustup's environment is not part of every shell.
+if ! command -v cargo >/dev/null && [[ -f $HOME/.cargo/env ]]; then
+    . "$HOME/.cargo/env"
+fi
+if command -v cargo >/dev/null && command -v qemu-system-x86_64 >/dev/null; then
+    exec "$@"
+fi
+if ! command -v distrobox >/dev/null; then
+    echo "scripts/dev: needs cargo and qemu-system-x86_64, or distrobox" >&2
+    exit 1
+fi
+if [[ -n ${SYNORDEL_IN_BOX:-} ]]; then
+    echo "scripts/dev: cargo or qemu-system-x86_64 is missing in $box" >&2
+    exit 1
+fi
+exec distrobox enter "$box" -- env SYNORDEL_IN_BOX=1 \
+    ${CARGO_TARGET_DIR:+CARGO_TARGET_DIR="$CARGO_TARGET_DIR"} \
+    ${CARGO_BUILD_JOBS:+CARGO_BUILD_JOBS="$CARGO_BUILD_JOBS"} \
+    ${SYNORDEL_VM_DIR:+SYNORDEL_VM_DIR="$SYNORDEL_VM_DIR"} \
+    "$PWD/scripts/dev" "$@"

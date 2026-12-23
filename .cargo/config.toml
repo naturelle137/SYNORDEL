@@ -1,2 +1,6 @@
 [alias]
 xtask = "run --quiet --package xtask --release --"
+
+# Back traces of the kernel walk the frame pointers.
+[target.x86_64-unknown-none]
+rustflags = ["-Cforce-frame-pointers=yes"]
