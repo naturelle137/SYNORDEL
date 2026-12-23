@@ -781,6 +781,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "synordel-settings-view"
+version = "0.1.0"
+dependencies = [
+ "synordel-appkit",
+ "synordel-i18n",
+ "synordel-idl",
+ "synordel-objects-ui",
+ "synordel-rt",
+]
+
+[[package]]
 name = "synordel-shell"
 version = "0.1.0"
 dependencies = [

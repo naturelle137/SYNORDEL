@@ -1,0 +1,15 @@
+# Configuration
+
+Component `configuration`. Settings, their groups, texts and choices come from
+`contracts/settings.sidl`; a new setting of the service appears by itself.
+Values are set through `Settings.set`, versions of the configuration are
+restored through the action `object.restore_version`, both with undo.
+
+The page about intelligence states what is true of this version (no model, no
+network, mandates) and lists from the audit log what others than the user have
+done. Change its texts when a model, or a network driver, is added.
+
+`src/licences.rs` lists the software and fonts of others with their licence
+texts (`licences/`). A test compares the list with `Cargo.lock`: a new crate in
+the system needs its text there, one that only builds or tests an entry in
+`NOT_INSIDE`.

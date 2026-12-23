@@ -1,79 +1,92 @@
-//! Where the members of a collection lie in its field.
+//! Where the members of a collection or context lie in its field.
 //!
-//! The places are the property [`PROPERTY`] of the collection: a list with
-//! `[object, x, y]` for each object that has one, in logical pixels. Objects
-//! without a place get a free one from [`Places::arranged`].
+//! The places are the property [`PROPERTY`] of the collection, as the shell
+//! writes it for the desktop: a line `object x y` for each object that has one,
+//! in logical pixels. Objects without a place get a free one from
+//! [`Places::arranged`].
 
-use alloc::collections::{BTreeMap, BTreeSet};
-use alloc::vec;
+use alloc::collections::BTreeSet;
+use alloc::format;
+use alloc::string::String;
 use alloc::vec::Vec;
 
 use synordel_appkit::contracts::common::{ObjectId, Property, Value};
 use synordel_appkit::contracts::storage::ObjectInfo;
+use synordel_appkit::values::{object_id, parse_object_id};
 
-pub const PROPERTY: &str = "field";
+pub const PROPERTY: &str = "tiles";
+/// First line of the value.
+const VERSION: &str = "1";
 
 /// Size of a tile and the distance from one to the next.
-pub const TILE: (i32, i32) = (200, 56);
-const STEP: (i32, i32) = (224, 80);
+pub const TILE: (i32, i32) = (208, 56);
+const STEP: (i32, i32) = (232, 80);
 const MARGIN: i32 = 24;
-/// Nobody finds things further away.
-const FURTHEST: i32 = 20_000;
+/// Positions beyond any display.
+const FURTHEST: i32 = 1 << 15;
 /// The properties of an object have 40 KiB.
-const MOST: usize = 500;
+const MOST: usize = 400;
 
+/// In the order they are drawn: the one moved last is in front.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Places(BTreeMap<ObjectId, (i32, i32)>);
+pub struct Places(Vec<(ObjectId, (i32, i32))>);
 
 impl Places {
     pub fn of(collection: &ObjectInfo) -> Places {
         let property = collection.properties.iter().find(|p| p.name == PROPERTY);
-        let Some(Value::List(entries)) = property.map(|p| &p.value) else {
+        let Some(Value::Bytes(bytes)) = property.map(|p| &p.value) else {
             return Places::default();
         };
-        let entry = |entry: &Value| match entry {
-            Value::List(parts) => match parts.as_slice() {
-                [Value::Object(id), Value::Int(x), Value::Int(y)] => {
-                    let near = |v: i64| v.clamp(0, FURTHEST.into()) as i32;
-                    Some((*id, (near(*x), near(*y))))
-                }
-                _ => None,
-            },
-            _ => None,
-        };
-        Places(entries.iter().take(MOST).filter_map(entry).collect())
+        let mut lines = core::str::from_utf8(bytes).unwrap_or("").lines();
+        if lines.next() != Some(VERSION) {
+            return Places::default();
+        }
+        let mut places = Places::default();
+        for line in lines.take(MOST) {
+            let mut words = line.split(' ');
+            let mut place = || {
+                let id = parse_object_id(words.next()?)?;
+                let mut number = || words.next()?.parse::<i32>().ok();
+                Some((id, (number()?, number()?)))
+            };
+            if let Some((id, at)) = place()
+                && places.get(&id).is_none()
+            {
+                places.set(id, at);
+            }
+        }
+        places
     }
 
     pub fn property(&self) -> Property {
-        let entries = self.0.iter().take(MOST).map(|(id, (x, y))| {
-            Value::List(vec![
-                Value::Object(*id),
-                Value::Int((*x).into()),
-                Value::Int((*y).into()),
-            ])
-        });
+        let mut text = String::from(VERSION);
+        for (id, (x, y)) in self.0.iter().take(MOST) {
+            text.push_str(&format!("\n{} {x} {y}", object_id(id)));
+        }
         Property {
             name: PROPERTY.into(),
             value: match self.0.is_empty() {
                 true => Value::None,
-                false => Value::List(entries.collect()),
+                false => Value::Bytes(text.into_bytes()),
             },
         }
     }
 
     pub fn set(&mut self, id: ObjectId, (x, y): (i32, i32)) {
-        self.0
-            .insert(id, (x.clamp(0, FURTHEST), y.clamp(0, FURTHEST)));
+        self.0.retain(|(other, _)| *other != id);
+        let near = |v: i32| v.clamp(-FURTHEST, FURTHEST);
+        self.0.push((id, (near(x), near(y))));
     }
 
     pub fn get(&self, id: &ObjectId) -> Option<(i32, i32)> {
-        self.0.get(id).copied()
+        let found = self.0.iter().find(|(other, _)| other == id);
+        found.map(|(_, place)| *place)
     }
 
     /// Forgets objects that are not in the collection any more.
     pub fn keep(&mut self, members: impl IntoIterator<Item = ObjectId>) {
         let members: BTreeSet<ObjectId> = members.into_iter().collect();
-        self.0.retain(|id, _| members.contains(id));
+        self.0.retain(|(id, _)| members.contains(id));
     }
 
     /// Places for all `members` in a field `width` pixels wide: the known ones,
@@ -126,31 +139,34 @@ mod tests {
 
     #[test]
     fn places_survive_as_a_property() {
+        let with = |value| ObjectInfo {
+            properties: Vec::from([Property {
+                name: PROPERTY.into(),
+                value,
+            }]),
+            ..ObjectInfo::default()
+        };
         let mut places = Places::default();
         assert_eq!(places.property().value, Value::None);
         places.set(id(1), (24, 24));
         places.set(id(2), (-5, 99_999));
-        let collection = ObjectInfo {
-            properties: vec![places.property()],
-            ..ObjectInfo::default()
+        assert_eq!(Places::of(&with(places.property().value)), places);
+        assert_eq!(places.get(&id(2)), Some((-5, FURTHEST)));
+        // The format of the desktop.
+        let Value::Bytes(bytes) = places.property().value else {
+            panic!("bytes")
         };
-        assert_eq!(Places::of(&collection), places);
-        assert_eq!(places.get(&id(2)), Some((0, FURTHEST)));
+        let text = String::from_utf8(bytes).unwrap();
+        assert!(text.starts_with("1\n01010101010101010101010101010101 24 24\n0202"));
         places.keep([id(2)]);
         assert_eq!(places.get(&id(1)), None);
-        // Something else under this name.
-        for value in [
+        for nonsense in [
             Value::Int(3),
-            Value::List(vec![Value::Int(1), Value::List(vec![Value::Object(id(1))])]),
+            Value::Bytes(b"2\nx".to_vec()),
+            Value::Bytes([0xFF, 0xFE].to_vec()),
+            Value::Bytes(b"1\nabc 1 2\n01010101010101010101010101010101 x 2\n".to_vec()),
         ] {
-            let collection = ObjectInfo {
-                properties: vec![Property {
-                    name: PROPERTY.into(),
-                    value,
-                }],
-                ..ObjectInfo::default()
-            };
-            assert_eq!(Places::of(&collection), Places::default());
+            assert_eq!(Places::of(&with(nonsense)), Places::default());
         }
     }
 
