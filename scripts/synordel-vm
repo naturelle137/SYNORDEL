@@ -84,7 +84,8 @@ update() {
         return
     fi
     local log=$home/update.log
-    if ! (exec 9>&-; wake_box && build_and_test "$commit") >"$log" 2>&1; then
+    # A process of its own: inside of a condition `set -e` has no effect.
+    if ! "$BASH_SOURCE" _build "$commit" >"$log" 2>&1 9>&-; then
         printf '%s' "$commit" >"$home/failed"
         record "failed ${commit:0:9}, still using $(current | cut -c1-9), see $log"
         return 1
@@ -216,6 +217,7 @@ case ${1:-start} in
 start) shift || true; start "$@" ;;
 fresh) shift; start --ephemeral "$@" ;;
 update) shift; update "$@" ;;
+_build) wake_box; build_and_test "$2" ;;
 status) status ;;
 install) install_all ;;
 uninstall) uninstall_all ;;
