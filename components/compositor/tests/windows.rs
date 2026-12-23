@@ -1,0 +1,919 @@
+//! What the user can do with windows, keys and pointer, step by step.
+
+mod common;
+
+use common::Stage;
+use synordel_compositor::desktop::{Desktop, Format, Snap, Source};
+use synordel_contracts::common::Size;
+use synordel_contracts::compositor::SurfaceRole;
+use synordel_contracts::compositor::shell_control::{Edge, Layer, ShellError};
+use synordel_contracts::compositor::surface::{PointerKind, SurfaceError};
+use synordel_gfx::Rect;
+use synordel_keymap::usage::*;
+
+const A: u16 = 0x04;
+const C: u16 = 0x06;
+const V: u16 = 0x19;
+/// Z on a German keyboard
+const Z: u16 = 0x1C;
+
+/// Work area of `Stage::with_shell`.
+const AREA: Rect = Rect::new(56, 36, 944, 664);
+
+#[test]
+fn a_window_appears_with_its_picture() {
+    let mut stage = Stage::with_shell();
+    let options = synordel_contracts::compositor::compositor::Options {
+        title: "Notiz".into(),
+        size: Size {
+            width: 400,
+            height: 300,
+        },
+        ..Default::default()
+    };
+    let id = stage
+        .act(|desktop| desktop.create_window(Stage::owner(2), options))
+        .unwrap();
+    stage.admit(id);
+    stage.settle();
+    assert!(stage.desktop.windows().is_empty());
+    let state = stage.clients[&id].state.clone().unwrap();
+    assert_eq!((state.size.width, state.size.height), (400, 300));
+    assert!(!state.focused && !state.maximized);
+    stage.draw(id);
+    stage.settle();
+    assert_eq!(stage.focused(), Some(id));
+    let frame = stage.frame_of(id);
+    assert_eq!((frame.w, frame.h), (402, 337));
+    assert!(AREA.contains_rect(&frame));
+    // In the middle of the work area
+    assert_eq!(frame.x - AREA.x, AREA.right() - frame.right());
+    stage.check("a window");
+}
+
+#[test]
+fn new_windows_do_not_hide_title_bars() {
+    let mut stage = Stage::with_shell();
+    let mut frames: Vec<Rect> = Vec::new();
+    for index in 0..8 {
+        let id = stage.window("Fenster", 300 + index * 20, 200 + index * 10);
+        let frame = stage.frame_of(id);
+        assert!(AREA.contains_rect(&frame));
+        for other in &frames {
+            let near = (other.x - frame.x).abs() < 32 && (other.y - frame.y).abs() < 32;
+            assert!(!near, "{frame:?} covers {other:?}");
+        }
+        frames.push(frame);
+    }
+}
+
+#[test]
+fn a_dialog_is_above_its_window_and_keeps_its_size() {
+    let mut stage = Stage::with_shell();
+    let window = stage.window("Fenster", 300, 200);
+    stage.drag((500, 270), (300, 170));
+    let around = stage.frame_of(window);
+    let dialog = stage.window_of(2, "Frage", 220, 80, SurfaceRole::Dialog);
+    let frame = stage.frame_of(dialog);
+    assert!((frame.x + frame.w / 2 - around.x - around.w / 2).abs() <= 1);
+    // Neither edges nor a double click change it.
+    let corner = (frame.right() - 1, frame.bottom() - 1);
+    stage.drag(corner, (corner.0 + 50, corner.1 + 50));
+    stage.click(frame.x + 60, frame.y + 10);
+    stage.click(frame.x + 60, frame.y + 10);
+    stage.settle();
+    assert_eq!(stage.frame_of(dialog), frame);
+    // It can be moved, but not to a half.
+    stage.drag((frame.x + 60, frame.y + 10), (57, 300));
+    let moved = stage.frame_of(dialog);
+    assert_eq!((moved.w, moved.h), (frame.w, frame.h));
+    stage.check("dialog");
+}
+
+#[test]
+fn keys_go_to_the_window_with_the_focus() {
+    let mut stage = Stage::with_shell();
+    let first = stage.window("Eins", 300, 200);
+    let second = stage.window("Zwei", 300, 200);
+    assert_eq!(stage.focused(), Some(second));
+    stage.chord(&[A]);
+    let frame = stage.frame_of(first);
+    // Visible beside the second window
+    stage.click(frame.x + 5, frame.y + 60);
+    assert_eq!(stage.focused(), Some(first));
+    stage.chord(&[LEFT_SHIFT, A]);
+    stage.chord(&[LEFT_CONTROL, Z]);
+    assert_eq!(stage.typed(second), "a");
+    assert_eq!(stage.typed(first), "Az");
+    assert_eq!(stage.desktop.windows()[0].id, u64::from(first));
+    // The background gives nobody the keys of a window.
+    stage.click(70, 690);
+    assert_eq!(stage.desktop.active(), None);
+    stage.chord(&[A]);
+    assert_eq!(stage.typed(first) + &stage.typed(second), "");
+}
+
+#[test]
+fn modifiers_are_known_after_a_change_of_the_focus() {
+    let mut stage = Stage::with_shell();
+    let first = stage.window("Eins", 300, 200);
+    let second = stage.window("Zwei", 300, 200);
+    stage.clients.get_mut(&first).unwrap().keys.clear();
+    stage.key(LEFT_CONTROL, true);
+    let frame = stage.frame_of(first);
+    stage.press(frame.x + 5, frame.y + 60);
+    // The old window sees Ctrl released, the new one pressed, before the
+    // click: that makes it a Ctrl+click.
+    let old = stage.clients[&second].keys.last().unwrap();
+    assert!(old.usage == LEFT_CONTROL && !old.down);
+    let new = stage.clients[&first].keys.last().unwrap();
+    assert!(new.usage == LEFT_CONTROL && new.down && new.control);
+    stage.release();
+    stage.key(LEFT_CONTROL, false);
+    let new = stage.clients[&first].keys.last().unwrap();
+    assert!(new.usage == LEFT_CONTROL && !new.down);
+}
+
+#[test]
+fn keys_repeat() {
+    let mut stage = Stage::with_shell();
+    let id = stage.window("Fenster", 300, 200);
+    stage.key(A, true);
+    stage.wait(399);
+    assert_eq!(stage.typed(id), "a");
+    stage.wait(1);
+    assert_eq!(stage.typed(id), "a");
+    stage.wait(1000);
+    assert_eq!(stage.typed(id).len(), 30);
+    stage.key(A, false);
+    stage.wait(1000);
+    assert_eq!(stage.typed(id), "");
+    // A modifier does not repeat, another key takes over.
+    stage.key(LEFT_SHIFT, true);
+    stage.key(A, true);
+    stage.key(C, true);
+    stage.wait(500);
+    assert_eq!(stage.typed(id), "ACCCCC");
+    // Another window does not get the rest.
+    stage.window("Neu", 200, 100);
+    let new = stage.focused().unwrap();
+    stage.wait(1000);
+    assert_eq!(stage.typed(id) + &stage.typed(new), "");
+}
+
+#[test]
+fn windows_move() {
+    let mut stage = Stage::with_shell();
+    let id = stage.window("Fenster", 300, 200);
+    let before = stage.frame_of(id);
+    let title = (before.x + 100, before.y + 15);
+    // A click that shakes does not move it.
+    stage.drag(title, (title.0 + 3, title.1 + 2));
+    assert_eq!(stage.frame_of(id), before);
+    stage.wait(1000);
+    stage.drag(title, (title.0 - 120, title.1 + 90));
+    assert_eq!(stage.frame_of(id), before.translate(-120, 90));
+    stage.check("moved");
+    // The title bar stays within reach.
+    let frame = stage.frame_of(id);
+    stage.drag((frame.x + 100, frame.y + 15), (500, 699));
+    let frame = stage.frame_of(id);
+    assert!(frame.y <= AREA.bottom() - 36, "{frame:?}");
+    // Nothing of that reached the component.
+    let kinds: Vec<PointerKind> = stage.clients[&id].pointer.iter().map(|e| e.kind).collect();
+    assert!(!kinds.contains(&PointerKind::Down), "{kinds:?}");
+}
+
+#[test]
+fn windows_resize_at_every_edge() {
+    let mut stage = Stage::with_shell();
+    let id = stage.window("Fenster", 400, 300);
+    let start = stage.frame_of(id);
+    let (left, top) = (start.x, start.y);
+    let (right, bottom) = (start.right() - 1, start.bottom() - 1);
+    let (x, y) = (left + 200, top + 150);
+    for (from, change) in [
+        ((right, y), Rect::new(0, 0, 40, 0)),
+        ((x, bottom), Rect::new(0, 0, 0, 40)),
+        ((left, y), Rect::new(40, 0, -40, 0)),
+        ((x, top), Rect::new(0, 40, 0, -40)),
+        ((right, bottom), Rect::new(0, 0, 40, 40)),
+        ((left, top + 13), Rect::new(40, 40, -40, -40)),
+        // Outside of the frame the edge can be taken, too.
+        ((right + 5, y), Rect::new(0, 0, 40, 0)),
+    ] {
+        stage.drag(from, (from.0 + 40, from.1 + 40));
+        let expected = Rect::new(
+            start.x + change.x,
+            start.y + change.y,
+            start.w + change.w,
+            start.h + change.h,
+        );
+        assert_eq!(stage.frame_of(id), expected, "from {from:?}");
+        stage.check("resized");
+        let size = stage.clients[&id].state.as_ref().unwrap().size;
+        assert_eq!(
+            (size.width as i32, size.height as i32),
+            (expected.w - 2, expected.h - 37)
+        );
+        // Back again
+        let to = (from.0 + 40, from.1 + 40);
+        stage.drag(to, from);
+        assert_eq!(stage.frame_of(id), start);
+    }
+}
+
+#[test]
+fn a_window_does_not_become_too_small() {
+    let mut stage = Stage::with_shell();
+    let options = synordel_contracts::compositor::compositor::Options {
+        title: "Fenster".into(),
+        size: Size {
+            width: 500,
+            height: 300,
+        },
+        min_size: Size {
+            width: 320,
+            height: 180,
+        },
+        ..Default::default()
+    };
+    let id = stage
+        .act(|desktop| desktop.create_window(Stage::owner(2), options))
+        .unwrap();
+    stage.admit(id);
+    stage.draw(id);
+    stage.settle();
+    let frame = stage.frame_of(id);
+    stage.drag((frame.x, frame.y + 13), (999, 699));
+    let small = stage.frame_of(id);
+    assert_eq!((small.w, small.h), (322, 217));
+    // The opposite corner has not moved.
+    assert_eq!(
+        (small.right(), small.bottom()),
+        (frame.right(), frame.bottom())
+    );
+}
+
+#[test]
+fn a_window_waits_for_the_new_size_but_not_for_ever() {
+    let mut stage = Stage::with_shell();
+    let id = stage.window("Fenster", 300, 200);
+    stage.obedient = false;
+    let before = stage.frame_of(id);
+    let whole = stage.whole();
+    stage
+        .act(|desktop| desktop.maximize(u64::from(id), true))
+        .unwrap();
+    stage.frame();
+    // The component knows, the picture is still the old one.
+    let state = stage.clients[&id].state.clone().unwrap();
+    assert!(state.maximized && state.size.width == AREA.w as u32);
+    assert!(stage.screen == whole, "a gap is visible");
+    stage.draw(id);
+    stage.frame();
+    assert_ne!(stage.screen, whole);
+    stage.check("the new size");
+
+    stage
+        .act(|desktop| desktop.maximize(u64::from(id), false))
+        .unwrap();
+    stage.wait(99);
+    stage.frame();
+    let maximized = stage.screen.clone();
+    stage.wait(2);
+    stage.frame();
+    assert_ne!(stage.screen, maximized);
+    assert_eq!(stage.frame_of(id), before);
+    stage.check("without the component");
+}
+
+#[test]
+fn halves_and_quarters() {
+    let mut stage = Stage::with_shell();
+    let id = stage.window("Fenster", 300, 200);
+    let free = stage.frame_of(id);
+    let half = |snap: Snap| snap.frame(AREA);
+    for (target, expected) in [
+        ((0, 300), half(Snap::Left)),
+        ((999, 300), half(Snap::Right)),
+        ((58, 40), half(Snap::TopLeft)),
+        ((999, 20), half(Snap::TopRight)),
+        ((10, 699), half(Snap::BottomLeft)),
+        ((999, 699), half(Snap::BottomRight)),
+        ((500, 0), AREA),
+    ] {
+        let title = (free.x + 100, free.y + 15);
+        stage.wait(1000);
+        stage.press(title.0, title.1);
+        stage.point(title.0, title.1 + 10);
+        stage.point(target.0, target.1);
+        stage.settle();
+        stage.check("preview");
+        // Only when it is dropped
+        assert_ne!(stage.frame_of(id), expected);
+        stage.release();
+        stage.settle();
+        assert_eq!(stage.frame_of(id), expected, "{target:?}");
+        assert_eq!(stage.window_info(id).maximized, expected == AREA);
+        stage.check("snapped");
+        // Back to where it was
+        stage
+            .act(|desktop| desktop.maximize(u64::from(id), false))
+            .unwrap();
+        stage.settle();
+        assert_eq!(stage.frame_of(id), free);
+    }
+}
+
+#[test]
+fn a_maximised_window_gets_its_size_back_when_it_is_dragged() {
+    let mut stage = Stage::with_shell();
+    let id = stage.window("Fenster", 300, 200);
+    let free = stage.frame_of(id);
+    let title = (free.x + 100, free.y + 15);
+    stage.click(title.0, title.1);
+    stage.click(title.0, title.1);
+    stage.settle();
+    assert_eq!(stage.frame_of(id), AREA);
+    assert_eq!(
+        stage.clients[&id].state.as_ref().unwrap().size,
+        Size {
+            width: AREA.w as u32,
+            height: AREA.h as u32 - 36
+        }
+    );
+    // Three quarters of its width stay to the left of the pointer.
+    let grip = AREA.x + AREA.w * 3 / 4;
+    stage.wait(1000);
+    stage.drag((grip, 50), (grip - 100, 300));
+    let frame = stage.frame_of(id);
+    assert_eq!((frame.w, frame.h), (free.w, free.h));
+    let share = (grip - 100 - frame.x) * 100 / frame.w;
+    assert!((73..=76).contains(&share), "{share}");
+    assert_eq!(frame.y, 300 - 14);
+}
+
+#[test]
+fn placing_with_the_keyboard() {
+    let mut stage = Stage::with_shell();
+    let id = stage.window("Fenster", 300, 200);
+    let free = stage.frame_of(id);
+    for modifiers in [&[LEFT_CONTROL, LEFT_ALT][..], &[LEFT_SUPER]] {
+        let go = |stage: &mut Stage, key: u16| {
+            let mut keys = modifiers.to_vec();
+            keys.push(key);
+            stage.chord(&keys);
+            stage.settle();
+        };
+        go(&mut stage, LEFT);
+        assert_eq!(stage.frame_of(id), Snap::Left.frame(AREA));
+        go(&mut stage, UP);
+        assert_eq!(stage.frame_of(id), Snap::TopLeft.frame(AREA));
+        go(&mut stage, UP);
+        assert_eq!(stage.frame_of(id), AREA);
+        go(&mut stage, DOWN);
+        assert_eq!(stage.frame_of(id), free);
+        go(&mut stage, DOWN);
+        assert!(stage.window_info(id).minimized);
+        assert_eq!(stage.desktop.active(), None);
+        stage.act(|desktop| desktop.activate(id.into())).unwrap();
+        stage.settle();
+    }
+    assert!(stage.typed(id).is_empty());
+    assert!(stage.shortcuts.is_empty(), "{:?}", stage.shortcuts);
+
+    // Alt+F7 moves, Alt+F8 resizes; Escape takes it back.
+    stage.chord(&[LEFT_ALT, F7]);
+    stage.chord(&[RIGHT]);
+    stage.chord(&[LEFT_CONTROL, DOWN]);
+    stage.settle();
+    assert_eq!(stage.frame_of(id), free.translate(16, 1));
+    stage.chord(&[ENTER]);
+    stage.chord(&[LEFT_ALT, F8]);
+    stage.chord(&[RIGHT]);
+    stage.settle();
+    assert_eq!(stage.frame_of(id).w, free.w + 16);
+    stage.chord(&[ESCAPE]);
+    stage.settle();
+    assert_eq!(stage.frame_of(id), free.translate(16, 1));
+    stage.chord(&[A]);
+    assert_eq!(stage.typed(id), "a");
+}
+
+#[test]
+fn next_window_and_overview() {
+    let mut stage = Stage::with_shell();
+    let ids: Vec<u32> = (0..3).map(|_| stage.window("Fenster", 200, 100)).collect();
+    // A short press changes between the two last ones.
+    stage.chord(&[LEFT_CONTROL, TAB]);
+    assert_eq!(stage.focused(), Some(ids[1]));
+    stage.chord(&[LEFT_CONTROL, TAB]);
+    assert_eq!(stage.focused(), Some(ids[2]));
+    // Twice with Ctrl held: one further.
+    stage.key(LEFT_CONTROL, true);
+    stage.chord(&[TAB]);
+    stage.chord(&[TAB]);
+    assert_eq!(stage.focused(), Some(ids[0]));
+    stage.key(LEFT_CONTROL, false);
+    // The others have kept their order.
+    let order: Vec<u64> = stage.desktop.windows().iter().map(|w| w.id).collect();
+    assert_eq!(order, [ids[0], ids[2], ids[1]].map(u64::from));
+    stage.chord(&[LEFT_CONTROL, LEFT_SHIFT, TAB]);
+    assert_eq!(stage.focused(), Some(ids[1]));
+    assert!(stage.shortcuts.is_empty());
+    // Held longer: the overview of the shell
+    stage.key(LEFT_CONTROL, true);
+    stage.key(TAB, true);
+    stage.key(TAB, false);
+    stage.wait(400);
+    assert_eq!(stage.shortcuts, ["overview"]);
+    let overlay = stage.layer(Layer::Overlay, Edge::Fill, 0, 0);
+    stage
+        .act(|desktop| desktop.set_layer_visible(overlay, true))
+        .unwrap();
+    assert_eq!(stage.focused(), Some(overlay));
+    stage.chord(&[TAB]);
+    stage.chord(&[LEFT_SHIFT, TAB]);
+    stage.key(LEFT_CONTROL, false);
+    assert_eq!(
+        stage.shortcuts,
+        ["overview", "next-window", "previous-window"]
+    );
+    // The overlay sees that Ctrl is released.
+    let last = stage.clients[&overlay].keys.last().unwrap();
+    assert!(last.usage == LEFT_CONTROL && !last.down);
+}
+
+#[test]
+fn shortcuts_of_the_desktop() {
+    let mut stage = Stage::with_shell();
+    let id = stage.window("Fenster", 300, 200);
+    stage.chord(&[LEFT_CONTROL, SPACE]);
+    stage.chord(&[LEFT_SUPER]);
+    stage.chord(&[LEFT_CONTROL, LEFT_ALT, 0x0F]);
+    stage.chord(&[LEFT_SUPER, 0x0F]);
+    stage.chord(&[LEFT_CONTROL, LEFT_ALT, 0x20]);
+    stage.chord(&[LEFT_CONTROL, LEFT_ALT, PAGE_UP]);
+    let expected = [
+        "intent",
+        "overview",
+        "lock",
+        "lock",
+        "context-3",
+        "context-previous",
+    ];
+    assert_eq!(stage.shortcuts, expected);
+    // The component got the modifiers only, all released again.
+    let keys = core::mem::take(&mut stage.clients.get_mut(&id).unwrap().keys);
+    assert!(keys.iter().all(|event| is_modifier(event.usage)));
+    // AltGr belongs to the text, not to shortcuts.
+    stage.chord(&[RIGHT_ALT, 0x14]);
+    let keys = &stage.clients[&id].keys;
+    let at = keys.iter().find(|event| event.text == "@").unwrap();
+    assert!(!at.alt && !at.control);
+    // Super together with something else is no shortcut.
+    stage.shortcuts.clear();
+    stage.key(LEFT_SUPER, true);
+    stage.chord(&[A]);
+    stage.key(LEFT_SUPER, false);
+    assert!(stage.shortcuts.is_empty());
+}
+
+#[test]
+fn an_overlay_gets_what_was_typed_before_it_was_there() {
+    let mut stage = Stage::with_shell();
+    let id = stage.window("Fenster", 300, 200);
+    let overlay = stage.layer(Layer::Overlay, Edge::Center, 400, 80);
+    assert_eq!(stage.focused(), Some(id));
+    stage.chord(&[LEFT_CONTROL, SPACE]);
+    stage.chord(&[A]);
+    stage
+        .act(|desktop| desktop.set_layer_visible(overlay, true))
+        .unwrap();
+    stage.chord(&[C]);
+    assert_eq!(stage.typed(overlay), "ac");
+    assert_eq!(stage.typed(id), "");
+    // The window stays the active one.
+    assert!(stage.window_info(id).focused);
+    // A click beside it is a wish to close it, and nothing else.
+    let frame = stage.frame_of(id);
+    stage.click(frame.x + 10, frame.bottom() - 10);
+    assert_eq!(stage.clients[&overlay].close, 1);
+    assert!(
+        stage.clients[&id]
+            .pointer
+            .iter()
+            .all(|event| event.kind != PointerKind::Down)
+    );
+    stage
+        .act(|desktop| desktop.set_layer_visible(overlay, false))
+        .unwrap();
+    assert_eq!(stage.focused(), Some(id));
+
+    // A shell that does not react keeps the keys only for a moment.
+    stage.chord(&[LEFT_CONTROL, SPACE]);
+    stage.chord(&[A]);
+    assert_eq!(stage.typed(id), "");
+    stage.wait(250);
+    assert_eq!(stage.typed(id), "a");
+}
+
+#[test]
+fn layers_share_the_screen() {
+    let mut stage = Stage::with_shell();
+    let area = |stage: &Stage, id| stage.desktop.content(id).unwrap();
+    let ids: Vec<u32> = stage.clients.keys().copied().collect();
+    assert_eq!(area(&stage, ids[0]), AREA);
+    assert_eq!(area(&stage, ids[1]), Rect::new(0, 0, 1000, 36));
+    assert_eq!(area(&stage, ids[2]), Rect::new(0, 36, 56, 664));
+    // A window that is maximised follows.
+    let window = stage.window("Fenster", 300, 200);
+    stage
+        .act(|desktop| desktop.maximize(window.into(), true))
+        .unwrap();
+    stage.settle();
+    let bottom = stage.layer(Layer::Panel, Edge::Bottom, 0, 20);
+    stage.settle();
+    assert_eq!(area(&stage, bottom), Rect::new(56, 680, 944, 20));
+    assert_eq!(stage.frame_of(window), Rect::new(56, 36, 944, 644));
+    stage.remove(bottom);
+    stage.settle();
+    assert_eq!(stage.frame_of(window), AREA);
+    // Twice as much room below as above
+    let overlay = stage.layer(Layer::Overlay, Edge::Center, 600, 100);
+    assert_eq!(area(&stage, overlay), Rect::new(200, 200, 600, 100));
+    let notice = stage.layer(Layer::Notice, Edge::Bottom, 300, 40);
+    assert_eq!(area(&stage, notice), Rect::new(378, 644, 300, 40));
+    assert_eq!(stage.focused(), Some(window));
+    let grow = Size {
+        width: 600,
+        height: 400,
+    };
+    stage
+        .act(|desktop| desktop.resize_layer(overlay, grow))
+        .unwrap();
+    assert_eq!(area(&stage, overlay), Rect::new(200, 100, 600, 400));
+    let nothing = stage.act(|desktop| desktop.resize_layer(overlay, Size::default()));
+    assert_eq!(nothing, Err(ShellError::BadSize));
+}
+
+#[test]
+fn clicks_and_drags_inside_of_a_surface() {
+    let mut stage = Stage::with_shell();
+    let id = stage.window("Fenster", 300, 200);
+    let content = stage.desktop.content(id).unwrap();
+    let clicks = |stage: &mut Stage| -> Vec<u32> {
+        let events = core::mem::take(&mut stage.clients.get_mut(&id).unwrap().pointer);
+        let down = events.into_iter().filter(|e| e.kind == PointerKind::Down);
+        down.map(|event| event.clicks).collect()
+    };
+    let (x, y) = (content.x + 50, content.y + 40);
+    for (dx, wait) in [(0, 100), (1, 100), (1, 100), (30, 100), (30, 500), (30, 0)] {
+        stage.click(x + dx, y);
+        stage.wait(wait);
+    }
+    assert_eq!(clicks(&mut stage), [1, 2, 3, 1, 2, 1]);
+
+    // Held, the surface gets everything, also from outside.
+    stage.press(x, y);
+    stage.point(5, 5);
+    let last = *stage.clients[&id].pointer.last().unwrap();
+    assert_eq!(last.kind, PointerKind::Move);
+    assert_eq!((last.x, last.y), (5 - content.x, 5 - content.y));
+    stage.release();
+    let kinds: Vec<PointerKind> = stage.clients[&id].pointer.iter().map(|e| e.kind).collect();
+    assert!(kinds.ends_with(&[PointerKind::Up, PointerKind::Leave]));
+
+    // The wheel goes to what is below the pointer, without the focus.
+    let other = stage.window("Zwei", 100, 100);
+    stage.act(|desktop| desktop.activate(id.into())).unwrap();
+    stage.settle();
+    let below = stage.desktop.content(id).unwrap();
+    stage.point(below.x + 2, below.y + 2);
+    stage.act(|desktop| desktop.wheel(-120, 0));
+    let wheel = stage.clients[&id].pointer.last().unwrap();
+    assert_eq!((wheel.kind, wheel.wheel_y), (PointerKind::Wheel, -120));
+    assert!(stage.clients[&other].pointer.is_empty());
+}
+
+#[test]
+fn a_mouse_moves_the_pointer() {
+    let mut stage = Stage::with_shell();
+    let id = stage.window("Fenster", 600, 400);
+    stage.point(500, 300);
+    let position = |stage: &Stage| {
+        let event = stage.clients[&id].pointer.last().unwrap();
+        let content = stage.desktop.content(id).unwrap();
+        (event.x + content.x, event.y + content.y)
+    };
+    // Slow movements are exact, fast ones go further.
+    for _ in 0..10 {
+        stage.act(|desktop| desktop.pointer_relative(1, -2));
+    }
+    assert_eq!(position(&stage), (510, 280));
+    stage.act(|desktop| desktop.pointer_relative(40, 0));
+    assert!(position(&stage).0 > 560);
+    stage.act(|desktop| desktop.pointer_relative(i32::MIN, i32::MAX));
+    stage.settle();
+    stage.check("in the corner");
+}
+
+#[test]
+fn popups() {
+    let mut stage = Stage::with_shell();
+    let id = stage.window("Fenster", 300, 200);
+    let content = stage.desktop.content(id).unwrap();
+    let anchor = Rect::new(10, 10, 80, 20);
+    let popup = stage.popup(id, anchor, 120, 150).unwrap();
+    let place = stage.desktop.content(popup).unwrap();
+    assert_eq!(place, Rect::new(content.x + 10, content.y + 30, 120, 150));
+    // It moves with its window and does not take the keyboard.
+    assert_eq!(stage.focused(), Some(id));
+    let frame = stage.frame_of(id);
+    stage.drag((frame.x + 100, frame.y + 10), (frame.x + 100, 660));
+    let content = stage.desktop.content(id).unwrap();
+    assert_eq!(stage.desktop.content(popup).unwrap().y, content.y + 30);
+    stage.check("popup");
+    assert_eq!(stage.clients[&popup].close, 1, "a click in the title bar");
+    // Without room below it is above.
+    let anchor = Rect::new(-500, 10, 2000, 20);
+    let second = stage.popup(id, anchor, 120, 150).unwrap();
+    let place = stage.desktop.content(second).unwrap();
+    assert_eq!(place.bottom(), content.y + 10);
+    assert_eq!(place.x, 0);
+    // A popup of a popup; a click in it closes no parent.
+    let third = stage
+        .popup(second, Rect::new(0, 0, 10, 10), 40, 40)
+        .unwrap();
+    let place = stage.desktop.content(third).unwrap();
+    stage.click(place.x + 5, place.y + 5);
+    assert_eq!(stage.clients[&second].close, 0);
+    assert_eq!(stage.clients[&third].close, 0);
+    // They end together with the window.
+    stage.remove(id);
+    assert_eq!(stage.gone.len(), 3);
+    stage.settle();
+    stage.check("all gone");
+}
+
+#[test]
+fn the_clipboard_needs_the_user() {
+    let mut stage = Stage::with_shell();
+    let first = stage.window_of(2, "Eins", 300, 200, SurfaceRole::Window);
+    let second = stage.window_of(3, "Zwei", 300, 200, SurfaceRole::Window);
+    let copy = |stage: &mut Stage, id, text: &str| stage.act(|d| d.copy(id, text.into()));
+    let paste = |stage: &mut Stage, id| {
+        let text = stage.act(|desktop| desktop.paste(id));
+        text.map(|text| text.to_string())
+    };
+    // Nothing without a key or click in the own window
+    assert!(!copy(&mut stage, second, "heimlich"));
+    stage.chord(&[LEFT_CONTROL, C]);
+    assert!(!copy(&mut stage, first, "heimlich"));
+    assert!(copy(&mut stage, second, "Text"));
+    // Typing does not open the clipboard.
+    stage.chord(&[A]);
+    assert_eq!(paste(&mut stage, second), None);
+    stage.chord(&[LEFT_CONTROL, V]);
+    assert_eq!(paste(&mut stage, first), None);
+    assert_eq!(paste(&mut stage, second).as_deref(), Some("Text"));
+    // Once for each time
+    assert_eq!(paste(&mut stage, second), None);
+    for keys in [&[LEFT_SHIFT, INSERT][..], &[ENTER], &[LEFT_CONTROL, V]] {
+        stage.chord(keys);
+        assert!(paste(&mut stage, second).is_some());
+    }
+    // And only for a moment
+    stage.chord(&[LEFT_CONTROL, V]);
+    stage.wait(2001);
+    assert_eq!(paste(&mut stage, second), None);
+    // A click, for example on an entry of a menu
+    let content = stage.desktop.content(second).unwrap();
+    stage.click(content.x + 9, content.y + 9);
+    assert!(paste(&mut stage, second).is_some());
+}
+
+#[test]
+fn a_component_that_does_not_answer() {
+    let mut stage = Stage::with_shell();
+    let good = stage.window("Gut", 300, 200);
+    let bad = stage.window("Schlecht", 300, 200);
+    let close = |stage: &mut Stage, id| {
+        let frame = stage.frame_of(id);
+        stage.click(frame.right() - 18, frame.y + 18);
+    };
+    close(&mut stage, bad);
+    assert_eq!(stage.clients[&bad].close, 1);
+    stage.wait(4999);
+    assert!(stage.window_info(bad).responding);
+    stage.wait(1);
+    assert!(!stage.window_info(bad).responding);
+    assert_eq!(stage.unresponsive, [bad]);
+    stage.settle();
+    stage.check("a silent window");
+    // It lives after all.
+    stage.change(bad, Rect::new(0, 0, 10, 10), 0xffff_ffff);
+    assert!(stage.window_info(bad).responding);
+    // Asked again it is silent for good: the next click ends it.
+    close(&mut stage, bad);
+    stage.wait(6000);
+    close(&mut stage, bad);
+    assert_eq!(stage.gone, [bad]);
+    assert_eq!(stage.focused(), Some(good));
+    // Alt+F4 asks as well.
+    stage.chord(&[LEFT_ALT, F4]);
+    assert_eq!(stage.clients[&good].close, 1);
+    // Messages that do not arrive say the same at once.
+    stage.act(|desktop| desktop.is_deaf(good));
+    assert!(!stage.window_info(good).responding);
+}
+
+#[test]
+fn title_bar_buttons() {
+    let mut stage = Stage::with_shell();
+    let id = stage.window("Fenster", 300, 200);
+    let frame = stage.frame_of(id);
+    let button = |index: i32| (frame.right() - 18 - 36 * index, frame.y + 18);
+    // Released beside it nothing happens.
+    let (x, y) = button(0);
+    stage.press(x, y);
+    stage.point(x, y + 60);
+    stage.release();
+    assert_eq!(stage.clients[&id].close, 0);
+    let (x, y) = button(1);
+    stage.click(x, y);
+    stage.settle();
+    assert_eq!(stage.frame_of(id), AREA);
+    stage.click(AREA.right() - 54, AREA.y + 18);
+    stage.settle();
+    assert_eq!(stage.frame_of(id), frame);
+    let (x, y) = button(2);
+    stage.click(x, y);
+    stage.settle();
+    assert!(stage.window_info(id).minimized);
+    stage.check("minimised");
+}
+
+#[test]
+fn contexts() {
+    let mut stage = Stage::with_shell();
+    let first = stage.window("Eins", 300, 200);
+    stage.act(|desktop| desktop.set_context(5));
+    stage.settle();
+    assert_eq!(stage.desktop.active(), None);
+    let second = stage.window("Zwei", 300, 200);
+    assert_eq!(stage.window_info(second).context, 5);
+    assert_eq!(stage.focused(), Some(second));
+    stage.check("another context");
+    // Choosing a window leads to its context.
+    stage.act(|desktop| desktop.activate(first.into())).unwrap();
+    stage.settle();
+    assert_eq!(stage.focused(), Some(first));
+    assert!(!stage.desktop.is_shown(second));
+    stage
+        .act(|desktop| desktop.move_to_context(second.into(), 0))
+        .unwrap();
+    assert!(stage.desktop.is_shown(second));
+    let unknown = stage.act(|desktop| desktop.activate(9999));
+    assert_eq!(unknown, Err(ShellError::NoSuchWindow));
+    let huge = stage.act(|desktop| desktop.activate(u64::MAX));
+    assert_eq!(huge, Err(ShellError::NoSuchWindow));
+}
+
+#[test]
+fn scale_and_display() {
+    let mut stage = Stage::with_shell();
+    let id = stage.window("Fenster", 300, 200);
+    let before = stage.frame_of(id);
+    stage.act(|desktop| desktop.set_scale(200)).unwrap();
+    stage.settle();
+    let state = stage.clients[&id].state.clone().unwrap();
+    assert_eq!(state.scale, 200);
+    assert_eq!((state.size.width, state.size.height), (600, 400));
+    stage.check("200 %");
+    stage.act(|desktop| desktop.set_scale(100)).unwrap();
+    stage.settle();
+    let after = stage.frame_of(id);
+    assert!((after.w - before.w).abs() <= 1 && (after.h - before.h).abs() <= 1);
+    for percent in [0, 99, 301, u32::MAX] {
+        let refused = stage.act(|desktop| desktop.set_scale(percent));
+        assert_eq!(refused, Err(ShellError::BadSize));
+    }
+    // A smaller display
+    stage.size = (640, 400);
+    stage.screen = vec![0; 640 * 400];
+    stage.act(|desktop| desktop.resize(640, 400));
+    stage.settle();
+    stage.check("a smaller display");
+    let area = Rect::new(56, 36, 584, 364);
+    assert!(area.contains_rect(&stage.frame_of(id)) || stage.frame_of(id).x < 640);
+}
+
+struct Nothing;
+
+impl Source for Nothing {
+    fn read(&self, _: usize, _: &mut [u32]) -> bool {
+        false
+    }
+}
+
+struct Plain;
+
+impl Source for Plain {
+    fn read(&self, _: usize, buffer: &mut [u32]) -> bool {
+        buffer.fill(0xff40_4040);
+        true
+    }
+}
+
+#[test]
+fn components_cannot_take_everything() {
+    let mut stage = Stage::with_shell();
+    let id = stage.window("Fenster", 300, 200);
+    let format = Format {
+        width: 300,
+        height: 200,
+        stride: 1200,
+    };
+    let commit = |desktop: &mut Desktop, format| desktop.commit(id, &Plain, format, [].into_iter());
+    assert_eq!(stage.act(|d| commit(d, format)), Ok(()));
+    for wrong in [
+        Format {
+            width: 1001,
+            stride: 4004,
+            ..format
+        },
+        Format {
+            height: 701,
+            ..format
+        },
+        Format {
+            stride: 1196,
+            ..format
+        },
+        Format { width: 0, ..format },
+    ] {
+        let result = stage.act(|desktop| commit(desktop, wrong));
+        assert_eq!(result, Err(SurfaceError::BadBuffer), "{wrong:?}");
+    }
+    // Memory that is gone
+    let everything = [Rect::new(0, 0, 300, 200)];
+    let result = stage.act(|d| d.commit(id, &Nothing, format, everything.into_iter()));
+    assert_eq!(result, Err(SurfaceError::BadBuffer));
+    stage.settle();
+    stage.check("after errors");
+
+    // Windows without number, but only so many for one connection
+    let options = || synordel_contracts::compositor::compositor::Options {
+        size: Size {
+            width: 1000,
+            height: 700,
+        },
+        ..Default::default()
+    };
+    let mut made = 0;
+    while let Ok(id) = stage.act(|d| d.create_window(Stage::owner(7), options())) {
+        stage.admit(id);
+        made += 1;
+        assert!(made < 1000);
+    }
+    assert!(made >= 32);
+    // Somebody else still gets one.
+    let other = stage.act(|desktop| desktop.create_window(Stage::owner(8), options()));
+    assert!(other.is_ok());
+    let nonsense = synordel_contracts::compositor::compositor::Options {
+        role: SurfaceRole::Popup,
+        ..options()
+    };
+    assert!(
+        stage
+            .act(|d| d.create_window(Stage::owner(8), nonsense))
+            .is_err()
+    );
+}
+
+#[test]
+fn the_desktop_appears_as_a_whole() {
+    let mut stage = Stage::new(800, 600);
+    let owner = Stage::owner(1);
+    let size = |width, height| Size { width, height };
+    let mut layer = |layer, edge, size| {
+        let id = stage.desktop.create_layer(owner.clone(), layer, edge, size);
+        let id = id.unwrap();
+        stage.admit(id);
+        id
+    };
+    let background = layer(Layer::Background, Edge::Fill, size(0, 0));
+    let bar = layer(Layer::Panel, Edge::Top, size(0, 36));
+    layer(Layer::Overlay, Edge::Center, size(300, 80));
+    let progress = stage.desktop.start_progress();
+    stage.draw(background);
+    stage.frame();
+    assert_eq!(stage.drawn, 0, "the picture of the loader stays");
+    assert!(stage.desktop.start_progress() > progress);
+    stage.draw(bar);
+    stage.frame();
+    assert_eq!(stage.drawn, 800 * 600);
+    stage.check("the first picture");
+}

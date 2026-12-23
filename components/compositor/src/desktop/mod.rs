@@ -114,6 +114,8 @@ pub struct Desktop {
     cursors: cursor::Cursors,
     /// Cursor as it is on screen.
     cursor: Option<(CursorShape, Rect)>,
+    /// Place for a dragged window as it is on screen.
+    place: Option<Rect>,
     /// Something wants a frame besides `damage`: a commit without visible
     /// changes that is to be answered, or a new size.
     pending: bool,
@@ -153,6 +155,7 @@ impl Desktop {
             ghosts: Vec::new(),
             cursors: cursor::Cursors::default(),
             cursor: None,
+            place: None,
             pending: false,
             started: false,
             begin: now,
@@ -494,6 +497,7 @@ impl Desktop {
             self.settle_size(id, size);
         } else if surface.is_layer(Layer::Background) {
             self.background_since.get_or_insert(now);
+            self.update_focus();
         } else if surface.is_layer(Layer::Overlay) || surface.is_layer(Layer::Notice) {
             surface.appear(now, motion);
         }

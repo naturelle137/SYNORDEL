@@ -68,6 +68,8 @@ impl Desktop {
             self.damage.clear();
             return Region::new();
         }
+        self.refresh_bars();
+        self.refresh_place();
         self.advance();
         self.move_cursor();
         core::mem::take(&mut self.damage)

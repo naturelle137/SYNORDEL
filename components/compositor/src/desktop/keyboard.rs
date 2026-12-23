@@ -190,10 +190,14 @@ impl Desktop {
 
     // ---- focus ------------------------------------------------------------
 
-    /// `id` loses the keyboard: to it all keys are released.
-    pub(super) fn keys_leave(&mut self, id: Id) {
+    /// Somebody else gets the keyboard: what was begun does not go on there.
+    pub(super) fn keys_stop(&mut self) {
         self.keys.repeat = None;
         self.keys.keyboard.cancel_accent();
+    }
+
+    /// `id` loses the keyboard: to it all keys are released.
+    pub(super) fn keys_leave(&mut self, id: Id) {
         while let Some(at) = self.keys.delivered.iter().position(|key| key.2 == id) {
             let (_, usage, _) = self.keys.delivered.swap_remove(at);
             self.release_key(id, usage);

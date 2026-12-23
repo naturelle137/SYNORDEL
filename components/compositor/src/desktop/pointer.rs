@@ -181,13 +181,8 @@ impl Desktop {
             Hit::Nothing
         };
         let before = core::mem::replace(&mut self.pointer.over, hit);
-        if before != hit {
-            for hit in [before, hit] {
-                if let Hit::Button(id, _) = hit {
-                    self.damage_bar(id);
-                }
-            }
-        }
+        // Title bars mark the button below the pointer.
+        self.pending |= before != hit;
         // While a surface has hold of the pointer, it stays inside for it.
         if matches!(self.pointer.action, Action::Surface(_)) {
             return;
@@ -231,7 +226,9 @@ impl Desktop {
                 }
                 return match self.button_at(window, x, y) {
                     Some(button) => Hit::Button(id, button),
-                    None => Hit::Title(id),
+                    None if y < frame.y + metrics.bar => Hit::Title(id),
+                    // The line around a dialog
+                    None => Hit::Nothing,
                 };
             }
             if resizable && frame.inset(-metrics.reach).contains(x, y) {
@@ -352,7 +349,6 @@ impl Desktop {
                 self.choose(id);
                 if left {
                     self.pointer.action = Action::Button(id, which);
-                    self.damage_bar(id);
                 }
             }
             Hit::Border(id, edges) => {
@@ -455,7 +451,6 @@ impl Desktop {
                 before,
                 ..
             } if released => {
-                self.damage_place(Some(place));
                 self.pointer.action = Action::None;
                 if let Some(window) = self.surfaces.get_mut(&window).and_then(|s| s.window_mut()) {
                     window.free = before;
@@ -464,7 +459,6 @@ impl Desktop {
             }
             Action::Button(id, which) if released => {
                 self.pointer.action = Action::None;
-                self.damage_bar(id);
                 if self.hit(self.pointer.x, self.pointer.y) == Hit::Button(id, which) {
                     match which {
                         Button::Minimize => self.set_minimized(id, true),
@@ -499,7 +493,6 @@ impl Desktop {
             window: id,
             from,
             moving,
-            zone: last_zone,
             ..
         } = self.pointer.action
         else {
@@ -531,10 +524,6 @@ impl Desktop {
         let corner = (x - grip.0, y - grip.1);
         let target = self.reachable(Rect::new(corner.0, corner.1, free.w, free.h));
         self.retarget(id, target, Placement::Free, None);
-        if next_zone != last_zone {
-            self.damage_place(last_zone);
-            self.damage_place(next_zone);
-        }
     }
 
     pub(super) fn place_rect(&self, placement: Placement) -> Rect {
@@ -542,13 +531,6 @@ impl Desktop {
             Placement::Free => Rect::EMPTY,
             Placement::Maximized => self.area,
             Placement::Snapped(snap) => snap.frame(self.area),
-        }
-    }
-
-    fn damage_place(&mut self, placement: Option<Placement>) {
-        if let Some(placement) = placement {
-            let rect = self.place_rect(placement);
-            self.add_damage(rect);
         }
     }
 
@@ -561,8 +543,19 @@ impl Desktop {
                 moving: true,
                 zone: Some(zone),
                 ..
-            } => Some((window, self.place_rect(zone))),
+            } if self.is_shown(window) => Some((window, self.place_rect(zone))),
             _ => None,
+        }
+    }
+
+    /// Damages the place for a dragged window if that is another one now.
+    pub(super) fn refresh_place(&mut self) {
+        let next = self.preview().map(|(_, rect)| rect);
+        if next != self.place {
+            for rect in [self.place, next].into_iter().flatten() {
+                self.add_damage(rect);
+            }
+            self.place = next;
         }
     }
 
@@ -663,9 +656,6 @@ impl Desktop {
             Action::None | Action::Swallow => false,
         };
         if affected {
-            if let Action::Move { zone, .. } = pointer.action {
-                self.damage_place(zone);
-            }
             self.pointer.action = Action::Swallow;
         }
         let pointer = &mut self.pointer;

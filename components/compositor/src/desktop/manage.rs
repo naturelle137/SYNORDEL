@@ -218,7 +218,11 @@ impl Desktop {
             if info.layer != Layer::Panel || !info.visible {
                 continue;
             }
-            let (width, height) = (px(info.size.0).min(area.w), px(info.size.1).min(area.h));
+            // Half of the screen is left for windows in any case.
+            let (width, height) = (
+                px(info.size.0).min((area.w - self.size.0 / 2).max(0)),
+                px(info.size.1).min((area.h - self.size.1 / 2).max(0)),
+            );
             let whole = area;
             let rect = match info.edge {
                 Edge::Top => {
@@ -385,6 +389,7 @@ impl Desktop {
             return;
         }
         let old = core::mem::replace(&mut self.focus, next);
+        self.keys_stop();
         if let Some(old) = old {
             self.keys_leave(old);
             self.tell_state(old);
@@ -738,7 +743,7 @@ impl Desktop {
             return;
         };
         change(window);
-        self.damage_bar(id);
+        self.pending = true;
     }
 
     pub fn set_title(&mut self, id: Id, title: &str) {

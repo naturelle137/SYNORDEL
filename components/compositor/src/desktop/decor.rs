@@ -9,7 +9,6 @@ use synordel_gfx::{
 use synordel_ui::{TextRole, Theme, Tone};
 
 use super::metrics::Metrics;
-use super::snap::Placement;
 use super::surface::{Closing, Id, Window};
 use super::{Desktop, texts::Texts};
 
@@ -52,8 +51,6 @@ struct Look {
     icon: Option<Icon>,
     dialog: bool,
     maximized: bool,
-    /// Shows the button for the way back.
-    restore: bool,
     silent: bool,
     active: bool,
     button: (Option<Button>, bool),
@@ -103,26 +100,29 @@ impl Desktop {
         buttons.iter().rev().nth(index).copied()
     }
 
-    /// Something in the title bar has changed.
-    pub(super) fn damage_bar(&mut self, id: Id) {
-        if !self.is_shown(id) {
-            return;
-        }
-        if let Some(window) = self.surfaces[&id].window() {
-            let frame = window.frame;
-            self.add_damage(Rect::new(frame.x, frame.y, frame.w, self.metrics.bar));
+    /// Draws all title bars that are out of date and damages them.
+    pub(super) fn refresh_bars(&mut self) {
+        for id in self.order.clone() {
+            if self.is_shown(id)
+                && self.prepare_bar(id)
+                && let Some(window) = self.surfaces[&id].window()
+            {
+                let frame = window.frame;
+                self.add_damage(Rect::new(frame.x, frame.y, frame.w, self.metrics.bar));
+            }
         }
     }
 
-    /// Draws the title bar of a window again if it is out of date.
-    pub(super) fn prepare_bar(&mut self, id: Id) {
+    /// Draws the title bar of a window again if it is out of date. True if it
+    /// was.
+    pub(super) fn prepare_bar(&mut self, id: Id) -> bool {
         let button = self.button_state(id);
         let active = self.active() == Some(id);
         let (metrics, theme) = (self.metrics, self.theme());
         let language = self.locale.language;
         let locale = self.locale;
         let Some(window) = self.surfaces.get_mut(&id).and_then(|s| s.window_mut()) else {
-            return;
+            return false;
         };
         let look = Look {
             width: window.frame.w,
@@ -131,7 +131,6 @@ impl Desktop {
             icon: window.icon,
             dialog: window.dialog,
             maximized: window.frame_maximized,
-            restore: window.placement == Placement::Maximized,
             silent: window.closing == Closing::Silent,
             active,
             button,
@@ -140,7 +139,7 @@ impl Desktop {
             language,
         };
         if window.bar.look.as_ref() == Some(&look) {
-            return;
+            return false;
         }
         let (width, height) = (window.frame.w.max(1) as u32, metrics.bar as u32);
         if (window.bar.image.width(), window.bar.image.height()) != (width, height) {
@@ -161,6 +160,7 @@ impl Desktop {
             warning,
         );
         window.bar.look = Some(look);
+        true
     }
 
     /// Colour of the line around a window.
@@ -296,7 +296,7 @@ fn draw_button(
             let below = y + (size * 3 + 3) / 4 - line;
             canvas.hline(x, below, size, line, color);
         }
-        Button::Maximize if look.restore => {
+        Button::Maximize if look.maximized => {
             // Two of the same shape, the front one at the lower left.
             let part = size - size / 4;
             let front = Rect::new(x, y + size - part, part, part);
