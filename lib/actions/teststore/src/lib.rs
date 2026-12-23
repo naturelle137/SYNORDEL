@@ -245,6 +245,41 @@ impl TestStore {
         self.inner.connections.borrow_mut().push(task);
     }
 
+    /// Answers one more client of a single object with all rights, as the
+    /// component manager opens the object an application was started with.
+    pub fn serve_object(&self, object: ObjectId, author: &str, channel: Channel) {
+        let object = Object {
+            store: self.clone(),
+            id: id(object),
+            access: Access {
+                read: true,
+                write: true,
+                delegate: false,
+            },
+            author: author.into(),
+        };
+        let connection: Connection<DataObject> = channel.into();
+        let events = connection.events();
+        let watched = object.id;
+        let store = self.clone();
+        let changes = store.client();
+        let task = exec::spawn(async move {
+            // The events of the object come from those of the store.
+            let mut all = changes.events();
+            let follow = async {
+                while let Some(object_store::Event::Changed { id, .. }) = all.next().await {
+                    if id == id_back(watched)
+                        && let Ok(info) = changes.info(id).await
+                    {
+                        let _ = events.changed(info.head);
+                    }
+                }
+            };
+            exec::select(data_object::serve(connection, object), follow).await;
+        });
+        self.inner.connections.borrow_mut().push(task);
+    }
+
     pub fn client(&self) -> object_store::Client {
         let (client, server) = Channel::create().expect("emulated kernel");
         self.serve(server);

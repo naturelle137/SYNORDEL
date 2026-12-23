@@ -1,0 +1,95 @@
+title = "Note"
+name = "Name of the note"
+text = "Text of the note"
+text_empty = "Start writing. “- ” begins a list, “# ” a heading."
+opening = "Opening …"
+undo = "Undo"
+cancel = "Cancel"
+try_again = "Try again"
+draft_back = "Your last text is back."
+merged = "The note was changed elsewhere, too. Both changes are in it now."
+own_version = "Own version"
+adopted = "The other version is here. Yours is in the versions."
+restored = "Version {number:number} is current again."
+branched = "Branch “{name}” created. You are writing on it now."
+switched = "You are now on: {name}"
+new_branch = "New branch"
+words = { one = "{count} word", other = "{count} words" }
+words_selected = "{selected:number} of {all:number} words"
+characters = { one = "{count} character", other = "{count} characters" }
+find = "Find"
+versions = "Versions"
+versions_hint = "See earlier versions"
+versions_close = "Close versions"
+version_short = "V{number:number}"
+slider = "Choose a version"
+
+[none]
+title = "No note is open"
+hint = "Open a note in the object space, or press Ctrl+Space and say “new note”."
+
+[closed]
+title = "The note cannot be opened"
+
+[state]
+saved = "Version {number:number} · saved"
+draft = "Version {number:number} · draft saved"
+changed = "Version {number:number} · changed"
+unsaved = "Version {number:number} · not saved"
+conflict = "Version {number:number} · two versions"
+gone = "erased"
+
+[warning]
+recovery = "This note is in Recovery. You can bring it back in the object space."
+gone = "This note was erased. You can still copy the text here."
+conflict = "This place was changed elsewhere at the same time. Which one should count? The other one stays as a version."
+unsaved = "Your text is not saved yet. {reason}"
+
+[conflict]
+mine = "Keep mine"
+theirs = "Take the other"
+
+[make]
+structure = "Structure"
+title = "Title"
+heading = "Heading"
+subheading = "Subheading"
+quote = "Quote"
+numbers = "Numbered list"
+item = "List"
+task = "Task"
+task_hint = "Create or tick a task"
+
+[finder]
+nothing = "Nothing found"
+position = "{at:number} of {count:number}"
+previous = "Previous match"
+next = "Next match"
+replace = "Replace"
+by = "Replace with"
+replace_one = "Replace this one"
+replace_all = "Replace all"
+replaced = { one = "{count} place replaced.", other = "{count} places replaced." }
+close = "Close search"
+
+[look]
+title = "Version {number:number} · {time}"
+marked = "Coloured: lines that are different or missing now"
+same = "All lines are in the current text, too."
+text = "Text of the earlier version"
+restore = "Restore"
+branch = "Branch from here"
+back = "Back to the current text"
+
+[branch]
+name = "Name of the branch"
+here = "On a branch you can try something. The version so far stays as it is."
+from = "The branch begins at version {number:number}. The version so far stays as it is."
+start = "Create branch"
+exists = "The branch “{name}” exists already."
+
+[close]
+title = "Text is not saved"
+text = "The object store has not accepted the last text. If you close now, it is lost."
+stay = "Keep open"
+anyway = "Close"

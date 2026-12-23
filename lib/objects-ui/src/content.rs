@@ -1,0 +1,159 @@
+//! Contents of objects as text and pictures.
+
+use alloc::rc::Rc;
+use alloc::string::String;
+use alloc::vec;
+use alloc::vec::Vec;
+
+use synordel_appkit::contracts::common::Size;
+use synordel_appkit::contracts::image::ImageDecoder;
+use synordel_appkit::contracts::image::image_decoder::{DecodeError, ImageInfo};
+use synordel_appkit::contracts::storage::{StoreError, VersionId, data_object};
+use synordel_appkit::ui::Picture;
+use synordel_appkit::ui::gfx::Image;
+use synordel_appkit::{Explain, Link};
+use synordel_i18n::Locale;
+use synordel_idl::CallError;
+use synordel_rt::Memory;
+
+use crate::texts::Texts;
+
+/// Why something cannot be shown.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Problem {
+    Store(CallError<StoreError>),
+    /// More than the application takes.
+    TooLarge,
+    /// The bytes are no text.
+    NotText,
+    /// The picture has a format nobody here can read.
+    Unsupported,
+    Damaged,
+    /// The decoder ended while it had this picture.
+    Decoder,
+}
+
+impl From<CallError<StoreError>> for Problem {
+    fn from(error: CallError<StoreError>) -> Self {
+        Problem::Store(error)
+    }
+}
+
+impl Explain for Problem {
+    fn explain(&self, locale: Locale) -> String {
+        let t = Texts::new(locale);
+        match self {
+            Problem::Store(error) => return error.explain(locale),
+            Problem::TooLarge => t.problem_too_large(),
+            Problem::NotText => t.problem_not_text(),
+            Problem::Unsupported => t.problem_unsupported(),
+            Problem::Damaged => t.problem_damaged(),
+            Problem::Decoder => t.problem_decoder(),
+        }
+        .into()
+    }
+}
+
+/// Bytes of a version, of the head for `None`.
+pub async fn bytes(
+    object: &data_object::Client,
+    version: Option<VersionId>,
+    limit: u64,
+) -> Result<Vec<u8>, Problem> {
+    let content = object.content(version).await?;
+    if content.size > limit {
+        return Err(Problem::TooLarge);
+    }
+    let mut bytes = vec![0; content.size as usize];
+    let read = content.data.read(0, &mut bytes);
+    read.map_err(|_| Problem::Store(CallError::Disconnected))?;
+    Ok(bytes)
+}
+
+/// Text of a version. Bytes that are no text are refused, because writing them
+/// back would change them.
+pub async fn text(
+    object: &data_object::Client,
+    version: Option<VersionId>,
+    limit: u64,
+) -> Result<String, Problem> {
+    let bytes = bytes(object, version, limit).await?;
+    String::from_utf8(bytes).map_err(|_| Problem::NotText)
+}
+
+/// The beginning of a text, for previews and excerpts.
+pub async fn beginning(object: &data_object::Client, length: u32) -> Result<String, Problem> {
+    let bytes = object.read(0, length).await?;
+    match core::str::from_utf8(&bytes) {
+        Ok(text) => Ok(text.into()),
+        // The cut may go through a character.
+        Err(error) if error.valid_up_to() + 4 > bytes.len() => {
+            let good = &bytes[..error.valid_up_to()];
+            Ok(String::from_utf8_lossy(good).into_owned())
+        }
+        Err(_) => Err(Problem::NotText),
+    }
+}
+
+/// A picture the decoder has read.
+#[derive(Clone, Debug)]
+pub struct Decoded {
+    pub picture: Picture,
+    pub info: ImageInfo,
+    /// Rows of the file that are there; fewer than its height if it is damaged.
+    pub rows: u32,
+}
+
+impl Decoded {
+    pub fn is_complete(&self) -> bool {
+        self.rows >= self.info.size.height
+    }
+}
+
+/// Has a picture decoded, made smaller to fit into `limit` device pixels.
+pub async fn decode(
+    decoder: &Link<ImageDecoder>,
+    object: &data_object::Client,
+    version: Option<VersionId>,
+    limit: Option<Size>,
+) -> Result<Decoded, Problem> {
+    let content = object.content(version).await?;
+    // Not repeated: a picture that ends the decoder would do it again.
+    let client = decoder.client().await.ok_or(Problem::Decoder)?;
+    let answer = client.decode(content.data, content.size, limit).await;
+    let decoded = answer.map_err(|error| match error {
+        CallError::Service(DecodeError::Unsupported) => Problem::Unsupported,
+        CallError::Service(DecodeError::Damaged) => Problem::Damaged,
+        CallError::Service(DecodeError::TooLarge) => Problem::TooLarge,
+        _ => Problem::Decoder,
+    })?;
+    let picture = picture(&decoded.pixels, decoded.size).ok_or(Problem::Decoder)?;
+    Ok(Decoded {
+        picture: Rc::new(picture),
+        info: decoded.info,
+        rows: decoded.rows,
+    })
+}
+
+/// Largest picture taken from a decoder; it promises no more.
+const MAX_PIXELS: u64 = 48 << 20;
+
+fn picture(memory: &Memory, size: Size) -> Option<Image> {
+    let count = u64::from(size.width) * u64::from(size.height);
+    // The decoder is not trusted with more than the colours.
+    if count > MAX_PIXELS || memory.size().ok()? as u64 / 4 < count {
+        return None;
+    }
+    let mut pixels = Vec::with_capacity(count as usize);
+    let mut part = vec![0; 64 << 10];
+    let mut offset = 0;
+    while pixels.len() < count as usize {
+        let left = (count as usize - pixels.len()) * 4;
+        let length = left.min(part.len());
+        memory.read(offset, &mut part[..length]).ok()?;
+        let read = part[..length].as_chunks::<4>().0;
+        pixels.extend(read.iter().map(|pixel| u32::from_le_bytes(*pixel)));
+        offset += length;
+    }
+    Image::from_pixels(size.width, size.height, pixels)
+}

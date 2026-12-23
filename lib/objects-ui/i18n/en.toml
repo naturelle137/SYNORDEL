@@ -1,0 +1,21 @@
+[problem]
+too_large = "The content is too large to be shown here."
+not_text = "The content is not text."
+unsupported = "Synordel cannot read this picture format yet. It reads PNG."
+damaged = "The picture is damaged and cannot be read."
+decoder = "The picture could not be read."
+
+[summary]
+added = "Added: “{text}”"
+removed = "Removed: “{text}”"
+changed = "Changed: “{text}”"
+emptied = "Text cleared"
+format = "Blank lines changed"
+
+[version]
+number = "Version {number:number}"
+created = "Created"
+changed = "Changed"
+main = "Main branch"
+current = "Current"
+now = "just now"

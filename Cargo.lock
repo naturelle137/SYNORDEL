@@ -697,11 +697,36 @@ dependencies = [
 ]
 
 [[package]]
+name = "synordel-note"
+version = "0.1.0"
+dependencies = [
+ "synordel-appkit",
+ "synordel-i18n",
+ "synordel-idl",
+ "synordel-objects-ui",
+ "synordel-rt",
+]
+
+[[package]]
 name = "synordel-nvme"
 version = "0.1.0"
 dependencies = [
  "synordel-contracts",
  "synordel-rt",
+]
+
+[[package]]
+name = "synordel-objects-ui"
+version = "0.1.0"
+dependencies = [
+ "synordel-actions",
+ "synordel-appkit",
+ "synordel-i18n",
+ "synordel-idl",
+ "synordel-rt",
+ "synordel-settings",
+ "synordel-teststore",
+ "unicode-normalization",
 ]
 
 [[package]]
