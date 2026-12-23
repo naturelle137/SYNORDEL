@@ -1,5 +1,5 @@
 ## Everywhere
-- Ctrl+Space: say what you want to do
+- Ctrl+Space: say what you want to do. “What can you do?” shows examples
 - Ctrl+Z: undo the last action
 - Tab and Shift+Tab: to the next or previous control
 - Enter: choose or confirm

@@ -1,5 +1,5 @@
 ## Überall
-- Strg+Leertaste: sagen, was du tun willst
+- Strg+Leertaste: sagen, was du tun willst. „Was kannst du?“ zeigt Beispiele
 - Strg+Z: die letzte Aktion rückgängig machen
 - Tab und Umschalt+Tab: zum nächsten oder vorigen Bedienelement
 - Enter: auswählen oder bestätigen
