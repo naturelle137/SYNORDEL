@@ -158,6 +158,7 @@ impl Shell {
         if let Some(next) = next.filter(|next| Some(*next) != current) {
             self.enter(next);
         }
+        self.counted.set(true);
         self.change(|state| state.windows = Rc::new(windows));
         self.save.notify_one();
         true
@@ -506,7 +507,16 @@ impl Shell {
     }
 
     /// The desktop is there: what was open comes back.
-    pub(crate) fn begin_session(self: &Rc<Self>) {
+    pub(crate) async fn begin_session(self: &Rc<Self>) {
+        // After a restart of the shell alone the windows are still there, and
+        // must not be opened a second time.
+        let mut seen = 0;
+        let counted = async {
+            while !self.counted.get() {
+                self.watch.next(&mut seen).await;
+            }
+        };
+        let _ = timeout(APPEAR, counted).await;
         self.complete.set(true);
         let nothing_open = {
             let state = self.state.borrow();

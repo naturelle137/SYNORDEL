@@ -16,6 +16,7 @@ use synordel_appkit::{ActionPrompt, LayerHandle, PromptInput};
 
 use super::goal::{self, Goal};
 use super::overview::{self, Overview};
+use super::plane;
 use super::popover::{self, Kind, Popover};
 use super::widgets::{raised, solid};
 use crate::contexts::KIND as CONTEXT;
@@ -51,6 +52,8 @@ pub enum Message {
     Goal(goal::Message),
     Overview(overview::Message),
     Popover(popover::Message),
+    /// Chosen in the menu of the plane.
+    Plane(plane::Message),
     Prompt(PromptInput),
     Objects(usize, Vec<ObjectInfo>),
     Run,
@@ -160,6 +163,7 @@ impl Stage {
                 self.overview.open()
             }
             Opening::ContextMenu(id, at) => self.popover(Kind::Context(id), at),
+            Opening::Plane(at) => self.popover(Kind::Plane, at),
             Opening::NewContext(at) => self.popover(Kind::Name(None, String::new()), at),
             Opening::Rename(id, name, at) => self.popover(Kind::Name(Some(id), name), at),
             Opening::Application(id, at) => self.popover(Kind::Application(id), at),
@@ -309,6 +313,12 @@ impl App for Stage {
                     let shell = self.shell.clone();
                     return popover.update(message, &shell);
                 }
+            }
+            Message::Plane(message) => {
+                // The next thing may open at once.
+                let closed = self.close();
+                self.shell.change(|state| state.commands.push(message));
+                return closed;
             }
             Message::Prompt(input) => {
                 if let Mode::Prompt(prompt) = &mut self.mode {

@@ -767,6 +767,24 @@ impl World {
         self.click(x, y).await;
     }
 
+    /// Opens what lies there. On a busy computer the two clicks may be too far
+    /// apart to be one.
+    pub async fn open(&self, x: i32, y: i32) {
+        let before = self.windows().await.len();
+        for _ in 0..8 {
+            self.double_click(x, y).await;
+            let opened = async {
+                while self.windows().await.len() == before {
+                    sleep(Duration::from_millis(10)).await;
+                }
+            };
+            if timeout(Duration::from_secs(3), opened).await.is_ok() {
+                return;
+            }
+        }
+        panic!("nothing opens at {x} {y}");
+    }
+
     pub async fn drag(&self, from: (i32, i32), to: (i32, i32)) {
         self.move_to(from.0, from.1).await;
         self.button(sink::Button::Left, true).await;

@@ -59,6 +59,18 @@ pub const FILLERS: &[&str] = &[
     "gern", "mir", "uns", "please", "just", "now", "quickly", "me", "kindly",
 ];
 
+/// Articles as they are spoken, and as they are written.
+pub const SPOKEN: &[(&str, &str)] = &[
+    ("ne", "eine"),
+    ("'ne", "eine"),
+    ("nen", "einen"),
+    ("'nen", "einen"),
+    ("nem", "einem"),
+    ("ner", "einer"),
+    ("n", "ein"),
+    ("'n", "ein"),
+];
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Word,

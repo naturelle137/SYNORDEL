@@ -41,10 +41,7 @@ fn objects_open_and_move() {
     block_on(async {
         let world = World::new().await;
         world.move_to(TILE.0, TILE.1).await;
-        world.double_click(TILE.0, TILE.1).await;
-        world
-            .until("a window", async || world.windows().await.len() == 1)
-            .await;
+        world.open(TILE.0, TILE.1).await;
         world.shot("opened").await;
         let welcome = world.object("text/note", "Willkommen bei Synordel").await;
         assert_eq!(world.windows().await[0].object, welcome);
@@ -68,6 +65,31 @@ fn objects_open_and_move() {
         world.shot("moved").await;
         world.key("ctrl+z").await;
         world.shot("moved-back").await;
+    });
+}
+
+/// The plane lies below the windows, its menu above them.
+#[test]
+fn the_menu_of_a_tile_beside_a_window() {
+    block_on(async {
+        let world = World::new().await;
+        world.open(TILE.0, TILE.1).await;
+        let window = world.windows().await[0].frame;
+        world.drag((window.x + 200, window.y + 18), (400, 74)).await;
+        world.settle().await;
+        world.right_click(SECOND.0, SECOND.1).await;
+        world.shot("menu-above-window").await;
+        world.key("down").await;
+        world.key("down").await;
+        world.key("enter").await;
+        world.shot("rename-above-window").await;
+        world.write("Umbenannt").await;
+        world.key("enter").await;
+        world
+            .until("the new name", async || {
+                world.object("image/png", "Umbenannt").await.is_some()
+            })
+            .await;
     });
 }
 
@@ -320,10 +342,7 @@ fn the_overview() {
 fn everything_is_back_after_a_restart() {
     block_on(async {
         let world = World::new().await;
-        world.double_click(TILE.0, TILE.1).await;
-        world
-            .until("a window", async || world.windows().await.len() == 1)
-            .await;
+        world.open(TILE.0, TILE.1).await;
         world.settle().await;
         let frame = world.windows().await[0].frame;
         let title = (frame.x + 200, frame.y + 15);
@@ -395,10 +414,7 @@ fn news_and_problems() {
 fn light_english_and_large() {
     block_on(async {
         let world = World::new().await;
-        world.double_click(TILE.0, TILE.1).await;
-        world
-            .until("a window", async || world.windows().await.len() == 1)
-            .await;
+        world.open(TILE.0, TILE.1).await;
         let settings = world.settings_client();
         let text = |text: &str| Value::Text(text.into());
         settings
@@ -458,6 +474,7 @@ fn the_desktop_by_keyboard_only() {
         world.key("menu").await;
         world.shot("keyboard-menu").await;
         world.key("esc").await;
+        world.settle().await;
         world.key("f2").await;
         world.shot("keyboard-rename").await;
         world.write("Mein Name").await;

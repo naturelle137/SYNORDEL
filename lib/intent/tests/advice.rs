@@ -38,7 +38,7 @@ fn an_empty_line_offers_a_start() {
     assert_eq!(create.completion, "Erstelle Notiz");
     let rename = all.iter().find(|s| s.title == "Umbenennen").unwrap();
     assert_eq!(rename.completion, "Benenne ");
-    assert_eq!(rename.detail, "Benenne … in … um");
+    assert_eq!(rename.detail, "Benenne ‹Objekt› in ‹Name› um");
 }
 
 #[test]

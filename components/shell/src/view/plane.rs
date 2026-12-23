@@ -62,6 +62,8 @@ pub enum Message {
     RenameContext,
     Goal,
     Undo,
+    /// A menu is wanted here, device pixels.
+    Menu(i32, i32),
 }
 
 impl Plane {
@@ -241,6 +243,25 @@ fn empty(t: &Texts) -> Element<Message> {
         .padding_each(24, 0, 24, 80)
 }
 
+/// The menu for what is selected. It opens above everything, because windows
+/// may cover the place, and its messages come back through [`State::commands`].
+pub fn menu(state: &State, t: &Texts) -> Menu<Message> {
+    let context = state.current();
+    let ids = state.selected.iter();
+    let selected: Vec<&Rc<ObjectInfo>> = ids.filter_map(|id| context?.member(*id)).collect();
+    match &selected[..] {
+        [] => plane_menu(t, context.map_or(0, |context| context.tiles.len())),
+        [one] => object_menu(&state.actions, one, t),
+        many => Menu::new()
+            .heading(t.menu_selected(many.len() as i64))
+            .item(t.menu_hide(), Message::All(HIDE))
+            .icon("minus")
+            .item(t.menu_discard(), Message::All(DISCARD))
+            .icon("recovery")
+            .shortcut(Shortcut::key(Key::Delete)),
+    }
+}
+
 /// Menu of one object: what is needed most on top, everything else the
 /// registry offers one step further.
 fn object_menu(actions: &[ActionDescriptor], object: &ObjectInfo, t: &Texts) -> Menu<Message> {
@@ -343,22 +364,6 @@ impl App for Plane {
         };
         let tiles: Vec<Tile<Message>> = context.tiles.iter().filter_map(tile).collect();
         let is_empty = tiles.is_empty();
-        let (actions, count) = (state.actions.clone(), tiles.len());
-        let selected: Vec<Rc<ObjectInfo>> = {
-            let ids = state.selected.iter();
-            ids.filter_map(|id| context.member(*id).cloned()).collect()
-        };
-        let menu = move || match &selected[..] {
-            [] => plane_menu(&t, count),
-            [one] => object_menu(&actions, one, &t),
-            many => Menu::new()
-                .heading(t.menu_selected(many.len() as i64))
-                .item(t.menu_hide(), Message::All(HIDE))
-                .icon("minus")
-                .item(t.menu_discard(), Message::All(DISCARD))
-                .icon("recovery")
-                .shortcut(Shortcut::key(Key::Delete)),
-        };
         let plane = field(tiles)
             .edges(self.edges(&state, &t))
             .selected(&Plane::selected_keys(&state))
@@ -368,7 +373,7 @@ impl App for Plane {
             .on_move(Message::Move)
             .on_activate(Message::Open)
             .autofocus()
-            .context_menu(menu)
+            .on_context_menu(Message::Menu)
             .shortcut(Shortcut::ctrl('z'), Message::Undo)
             .shortcut(Shortcut::ctrl('n'), Message::NewNote)
             .shortcut(Shortcut::key(Key::F(2)), Message::Rename(None))
@@ -384,7 +389,20 @@ impl App for Plane {
         }
         let shell = self.shell.clone();
         match message {
-            Message::Changed => return self.follow_selection(),
+            Message::Changed => {
+                let commands: Vec<Message> =
+                    core::mem::take(&mut shell.state.borrow_mut().commands);
+                let mut task = Task::none();
+                for command in commands {
+                    task = task.and(self.update(command, cx));
+                }
+                return task.and(self.follow_selection());
+            }
+            Message::Menu(x, y) => {
+                let scale = shell.state.borrow().preferences.scale as i32;
+                let px = |v: i32| v * scale / 100;
+                shell.open(Opening::Plane(Anchor::At(x + px(RAIL), y + px(BAR))));
+            }
             Message::Minute => {
                 let next = super::bar::next_minute(cx.now);
                 return Task::after(next, Message::Minute).keyed("clock");

@@ -146,6 +146,7 @@ objects = { zero = "empty", one = "{count} object", other = "{count} objects" }
 [goal]
 label = "What would you like to do?"
 placeholder = "What would you like to do?"
+placeholder_named = "What would you like to do, {name}?"
 unknown = "I did not understand that."
 instead = "Did you mean this?"
 which = "Which one do you mean?"

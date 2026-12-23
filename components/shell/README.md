@@ -31,6 +31,11 @@ Its properties are written by this component only:
 - Closing a context moves it to Recovery; its views close and come back with it.
 - An object created through the desktop appears in the current context.
 
+## The menu of the plane
+
+The plane lies below all windows, so its menu opens on the overlay layer
+(`Opening::Plane`); what is chosen comes back through `State::commands`.
+
 ## Views
 
 Views are saved 1.5 s after the last change, for each context whose views have
@@ -52,8 +57,8 @@ that is open already. The last 50 goals are in an object of kind
 
 `context.create`, `.open`, `.close`, `.show`, `.hide` and `desktop.overview`
 (`src/offers.rs`), with phrases. The bar uses them as well, so everything is in
-the same log. The parameter `context` takes a name or an identity; it has no
-choices, because a new registration would end the undo of earlier calls.
+the same log. The parameter `context` is an object of kind `system/context`,
+the current one if it is missing.
 
 ## Log
 

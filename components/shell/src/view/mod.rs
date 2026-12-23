@@ -8,7 +8,7 @@ mod goal;
 mod hint;
 mod notice;
 mod overview;
-mod plane;
+pub mod plane;
 mod popover;
 mod rail;
 mod stage;

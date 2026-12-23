@@ -40,6 +40,7 @@ impl Preferences {
                 let zone = if zone == "UTC" { UTC } else { "" };
                 self.language = String::from(language) + zone;
             }
+            ("general.name", Value::Text(name)) => self.name = name.trim().into(),
             ("input.keymap", Value::Text(keymap)) => self.keymap = keymap.clone(),
             ("input.repeat_delay", Value::Int(delay)) => {
                 self.repeat_delay = u32::try_from(*delay).unwrap_or(400);
@@ -205,7 +206,8 @@ mod tests {
         assert_eq!(p.language, "en-US-u-tz-utc");
         assert!(p.apply("system.time_zone", &text("Europe/Berlin")));
         assert_eq!(p.language, "en-US");
-        assert!(!p.apply("general.name", &text("x")));
+        assert!(p.apply("general.name", &text(" Ada ")) && p.name == "Ada");
+        assert!(!p.apply("intelligence.enabled", &Value::Bool(true)));
         // A value of another type changes nothing.
         assert!(!p.apply("appearance.motion", &text("no")) && p.motion);
     }

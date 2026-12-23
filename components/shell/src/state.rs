@@ -23,6 +23,7 @@ use synordel_rt::sync::Notify;
 
 use crate::layout::{Tile, View};
 use crate::previews::Preview;
+use crate::view::plane;
 
 /// A work area: objects on a plane, and the views that are open in it. An
 /// object of kind `system/context`; its members are related with `contains`.
@@ -126,6 +127,8 @@ pub enum Opening {
     Goal,
     Overview,
     ContextMenu(ObjectId, Anchor),
+    /// The menu of the plane, for what is selected there.
+    Plane(Anchor),
     NewContext(Anchor),
     Rename(ObjectId, String, Anchor),
     Application(String, Anchor),
@@ -155,6 +158,8 @@ pub struct Preferences {
     pub motion: bool,
     /// BCP 47 with the extension for the time zone.
     pub language: String,
+    /// How the user is called, or nothing.
+    pub name: String,
     pub keymap: String,
     pub repeat_delay: u32,
     pub repeat_rate: u32,
@@ -169,6 +174,7 @@ impl Default for Preferences {
             scale: 100,
             motion: true,
             language: "de-DE".into(),
+            name: String::new(),
             keymap: "de".into(),
             repeat_delay: 400,
             repeat_rate: 30,
@@ -203,6 +209,8 @@ pub struct State {
     pub hint: Option<Hint>,
     /// For the part that shows everything above the desktop.
     pub openings: VecDeque<Opening>,
+    /// What was chosen in the menu of the plane, for the plane.
+    pub commands: Vec<plane::Message>,
     /// Something is open there.
     pub open: bool,
     pub greeting: bool,

@@ -4,15 +4,16 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
 use synordel_action_kit::quote;
-use synordel_contracts::common::ValueType;
-use synordel_contracts::intent::intent::Suggestion;
+use synordel_contracts::actions::Effect;
+use synordel_contracts::common::{Property, Value, ValueType};
+use synordel_contracts::intent::intent::{Step, Suggestion};
 use synordel_i18n::Language;
 
 use crate::index::Entry;
 use crate::phrase::{Element, Mode, Pattern, Progress};
 use crate::reference::Missing;
 use crate::rules::{Reading, read};
-use crate::words::{Kind, Token, fold, tokens};
+use crate::words::{Kind, Token, fold, key, tokens};
 use crate::{Goal, Misunderstanding, Texts, World, calc};
 
 /// Suggestions at once.
@@ -32,6 +33,9 @@ struct Advice<'a> {
     world: &'a World<'a>,
     texts: Texts,
     out: Vec<Ranked>,
+    /// What the whole goal means already, if it is one step: nothing else says
+    /// the same again.
+    planned: Option<Step>,
 }
 
 fn capital(text: &str) -> String {
@@ -100,8 +104,18 @@ impl Advice<'_> {
         alloc::format!("{} · {time}", self.kind_name(&entry.kind))
     }
 
+    /// Whether the goal is this action with this value already.
+    fn is_planned(&self, action: &str, value: &Value) -> bool {
+        self.planned.as_ref().is_some_and(|step| {
+            step.action == action && step.arguments.iter().any(|a| a.value == *value)
+        })
+    }
+
     /// Opening an object, if there is an action for it.
     fn open(&mut self, entry: &Entry, rank: i32) {
+        if self.is_planned(OPEN, &Value::Object(entry.id)) {
+            return;
+        }
         if self.world.catalogue.find(OPEN).is_none() || entry.is_internal() || entry.recovery {
             return;
         }
@@ -134,20 +148,38 @@ impl Advice<'_> {
                 .and_then(|step| self.world.catalogue.find(&step.action))
                 .map_or("action", |action| action.icon.as_str());
             let detail = match plan.max_effect() {
-                synordel_contracts::actions::Effect::Irreversible => self.texts.asks(),
+                Effect::Irreversible => self.texts.asks(),
                 _ if plan.steps.len() > 1 => self.texts.asks(),
                 _ => self.texts.runs(),
             };
             // One line can only stand for the plan that is tried first.
-            if index == 0 {
-                self.add(
-                    200,
-                    plan.understanding.clone(),
-                    detail.into(),
-                    icon,
-                    self.goal.text.trim().into(),
-                );
+            if index > 0 {
+                continue;
             }
+            let step = match &plan.steps[..] {
+                [step] => Some(step.clone()),
+                _ => None,
+            };
+            let opened = step.as_ref().filter(|step| step.action == OPEN);
+            let opened = opened.and_then(|step| match step.arguments[..] {
+                [
+                    Property {
+                        value: Value::Object(id),
+                        ..
+                    },
+                ] => self.world.index.get(id),
+                _ => None,
+            });
+            // Which one it is says more than how to open it.
+            let (detail, icon) = match opened {
+                Some(entry) => (self.describe(entry), self::icon(&entry.kind)),
+                None => (detail.into(), icon),
+            };
+            // Somebody who writes a name looks for it.
+            let title = opened.filter(|entry| entry.key().starts_with(&key(self.goal.text)));
+            let title = title.map_or_else(|| plan.understanding.clone(), |e| e.name.clone());
+            self.planned = step;
+            self.add(200, title, detail, icon, self.goal.text.trim().into());
         }
     }
 
@@ -174,15 +206,22 @@ impl Advice<'_> {
     fn example(&self, pattern: &Pattern) -> String {
         let mut out = String::new();
         for element in &pattern.elements {
-            let word = match element {
+            let word: String = match element {
                 Element::Words { optional: true, .. } => continue,
-                Element::Words { any, .. } => self.world.catalogue.vocabulary.written(any[0]),
-                _ => "…",
+                Element::Words { any, .. } => {
+                    self.world.catalogue.vocabulary.written(any[0]).into()
+                }
+                // With the name of what belongs there, `Füge ‹Objekt› hinzu`.
+                Element::Slot { parameter, .. } => {
+                    let action = &self.world.catalogue.actions[pattern.action];
+                    alloc::format!("‹{}›", action.parameters[*parameter].label)
+                }
+                _ => "…".into(),
             };
             if !out.is_empty() && word != ":" {
                 out.push(' ');
             }
-            out.push_str(word);
+            out.push_str(&word);
         }
         capital(&out)
     }
@@ -268,7 +307,9 @@ impl Advice<'_> {
                 if !parameter.choices.is_empty() {
                     let said = fold(said);
                     for choice in &parameter.choices {
-                        if fold(&choice.label).starts_with(&said) {
+                        if fold(&choice.label).starts_with(&said)
+                            && !self.is_planned(&descriptor.id, &choice.value)
+                        {
                             let title = alloc::format!("{}: {}", descriptor.label, choice.label);
                             let completion = finish(&choice.label);
                             self.add(
@@ -283,7 +324,7 @@ impl Advice<'_> {
                 } else if parameter.r#type == ValueType::Object {
                     let kinds = &parameter.kinds;
                     let found = world.index.find(said, |entry| {
-                        !entry.is_internal()
+                        entry.is_meant(kinds)
                             && match mode {
                                 Mode::Recovery => entry.recovery,
                                 Mode::Anywhere => true,
@@ -296,6 +337,9 @@ impl Advice<'_> {
                     });
                     for (place, found) in found.iter().take(4).enumerate() {
                         let entry = &world.index.entries()[found.entry];
+                        if self.is_planned(&descriptor.id, &Value::Object(entry.id)) {
+                            continue;
+                        }
                         let name = quote_name(&entry.name, self.goal);
                         let title = alloc::format!("{}: {}", descriptor.label, entry.name);
                         let rank = rank + found.score as i32 / 5 - place as i32;
@@ -303,6 +347,14 @@ impl Advice<'_> {
                         self.add(rank, title, detail, icon(&entry.kind), finish(&name));
                     }
                 }
+                continue;
+            }
+            // A question that is complete needs no other words.
+            let planned = self
+                .planned
+                .as_ref()
+                .filter(|step| step.action == descriptor.id);
+            if planned.is_some_and(|step| step.effect == Effect::Observe) {
                 continue;
             }
             // The next words of the phrase.
@@ -412,6 +464,9 @@ impl Advice<'_> {
         };
         let said = fold(said);
         for choice in action.parameters.iter().flat_map(|p| &p.choices) {
+            if self.is_planned(START, &choice.value) {
+                continue;
+            }
             let name = fold(&choice.label);
             let word = |word: &String| fold(word).starts_with(&said);
             let rank = if name.starts_with(&said) {
@@ -534,6 +589,7 @@ fn advice<'a>(goal: &'a Goal<'a>, world: &'a World<'a>) -> Advice<'a> {
         world,
         texts: Texts::new(goal.locale),
         out: Vec::new(),
+        planned: None,
     }
 }
 

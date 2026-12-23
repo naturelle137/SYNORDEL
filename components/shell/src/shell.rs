@@ -75,6 +75,8 @@ pub struct Shell {
     pub(crate) restoring: RefCell<BTreeSet<ObjectId>>,
     /// The windows are not complete: the compositor has just started again.
     pub(crate) settling: Cell<bool>,
+    /// The compositor has said which windows there are.
+    pub(crate) counted: Cell<bool>,
     /// Views are opened again only when the desktop is there.
     pub(crate) complete: Cell<bool>,
     pub(crate) previewing: Cell<bool>,
@@ -101,6 +103,7 @@ impl Shell {
             restored: RefCell::default(),
             restoring: RefCell::default(),
             settling: Cell::new(false),
+            counted: Cell::new(false),
             complete: Cell::new(false),
             previewing: Cell::new(false),
             starts_english: matches!(
@@ -359,6 +362,8 @@ impl Shell {
                 info.map_or(request.holder.clone(), |info| info.label.clone())
             };
             match result {
+                // Whoever has waited does it now and reports it.
+                Ok(()) if allow && request.waits => {}
                 Ok(()) if allow => {
                     shell.report(Weight::Done, t.consent_given(&holder), None);
                 }

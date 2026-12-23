@@ -6,8 +6,8 @@ search_title = "Search for {text}"
 search_detail = "In names and contents"
 example = "For example: {phrase}"
 application = "Application"
-runs = "Enter: do it"
-asks = "Enter: see the plan"
+runs = "with Enter"
+asks = "Enter shows the plan"
 
 [kind]
 note = "Note"

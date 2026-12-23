@@ -69,7 +69,8 @@ antialiasing, kerning on, tabular figures in tables and the clock.
   context as tiles (240 x 56: type glyph, or for images a small picture; name;
   relative time) on an 8 px grid over a sparse point raster. Open with a double
   click, move by dragging. Relations of the selected objects are lines with
-  their name. What is created on the desktop appears here. An empty context
+  their name, which go around other tiles. What is created on the desktop
+  appears here. An empty context
   says in one sentence what to do and shows the intent shortcut.
 - **Beside the bars** things open with a gap of 4, one at a time; a press
   elsewhere or Esc closes them.
@@ -89,11 +90,14 @@ antialiasing, kerning on, tabular figures in tables and the clock.
   them): every reversible action with "Undo", one at a time, earlier ones are in
   the log; parts of the system that have restarted; problems with what to do.
   Ctrl+Z on the plane takes back the last movement or action.
+- **Reports in applications** look the same and follow the same rule, 64 above
+  the lower edge: clear of a status line and of a report of the desktop.
 - **Overview (mark, Super, Ctrl+Tab held):** a lane for each context with live
   pictures of its views; arrows choose, Enter shows. After Ctrl+Tab letting go
   of Ctrl shows the chosen one.
 - **Consent:** somebody else wants something irreversible: a dialog with who and
-  what; the first button and Enter refuse.
+  what; the first button and Enter refuse. Agreed, it happens at once; an
+  application does not ask a second time.
 - **First start:** one card with three points, gone with Enter or Esc.
 - **Start:** what was open is back in its context and place.
 - **Keyboard:** everything reachable without pointer; visible focus: 2 px

@@ -375,7 +375,9 @@ impl Filter {
 
     fn fits(&self, entry: &Entry, scope: &Scope<'_>, want: &Want<'_>) -> bool {
         let recovery = self.recovery.or(want.recovery);
-        if entry.is_internal() || recovery.is_some_and(|recovery| entry.recovery != recovery) {
+        if !entry.is_meant(want.kinds)
+            || recovery.is_some_and(|recovery| entry.recovery != recovery)
+        {
             return false;
         }
         if !accepts(want.kinds, &entry.kind) {
@@ -784,7 +786,7 @@ fn single(
 }
 
 fn usable(entry: &Entry, kind: Option<&str>, want: &Want<'_>) -> bool {
-    !entry.is_internal()
+    entry.is_meant(want.kinds)
         && want
             .recovery
             .is_none_or(|recovery| recovery == entry.recovery)

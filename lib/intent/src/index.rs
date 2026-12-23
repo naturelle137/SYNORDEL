@@ -47,6 +47,12 @@ impl Entry {
         self.kind.starts_with("system/") && !self.is_collection()
     }
 
+    /// Whether a goal can mean it where objects of these kinds are wanted: what
+    /// the system keeps for itself only if its kind is asked for by name.
+    pub fn is_meant(&self, kinds: &[String]) -> bool {
+        !self.is_internal() || kinds.contains(&self.kind)
+    }
+
     pub fn key(&self) -> &str {
         &self.key
     }

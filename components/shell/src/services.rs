@@ -52,7 +52,11 @@ impl Shell {
                         match next.await {
                             Either::First(None) => return,
                             Either::First(Some(Event::Requested { request })) => {
-                                shell.change(|state| state.requests.push(request.clone()));
+                                shell.change(|state| {
+                                    // The same one may be asked again.
+                                    state.requests.retain(|other| other.id != request.id);
+                                    state.requests.push(request.clone());
+                                });
                                 shell.open(Opening::Consent(request));
                             }
                             Either::Second(()) => {

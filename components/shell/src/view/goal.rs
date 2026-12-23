@@ -355,11 +355,16 @@ impl Goal {
 
     pub fn view(&self, cx: &Cx) -> Element<Outer> {
         let t = Texts::new(cx.locale);
+        let name = self.shell.state.borrow().preferences.name.clone();
+        let placeholder = match name.is_empty() {
+            true => t.goal_placeholder().into(),
+            false => t.goal_placeholder_named(&name),
+        };
         let line = text_field(self.text.as_str())
             .bare()
             .role(TextRole::Reading)
             .label(t.goal_label())
-            .placeholder(t.goal_placeholder())
+            .placeholder(placeholder)
             .on_input(|text| wrap(Message::Input(text)))
             .on_submit(wrap(Message::Enter))
             .id(INPUT)

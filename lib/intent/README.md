@@ -37,7 +37,8 @@ en: rename [the] {object} to {name}
 | `-` as the only phrase | the action is not for goals in words |
 
 Upper and lower case, umlauts, endings (`öffne`, `öffnen`) and one or two typing
-errors do not matter; polite words are left out before. A phrase of slots only,
+errors do not matter; polite words are left out before, and spoken articles
+(`ne`, `nen`) are read like written ones. A phrase of slots only,
 such as `{object}`, counts only for a complete goal and a certain match. Write
 the infinitive at the end as a phrase of its own (`{object} löschen`).
 
@@ -58,7 +59,7 @@ and execution needs a mandate from the action service like everything else.
 
 ## Measured
 
-`tests/corpus/`: 299 German and 174 English goals, 190 mixed ones in
+`tests/corpus/`: 320 German and 178 English goals, 189 mixed ones in
 `fresh.txt`; all have to be read as expected. Accuracy on goals the rules had
 never seen: 93 % (123 goals), 82 % (67 goals in freer words); of the 20 misses
 11 were refused, 6 would have made a wrong reversible change. Measure a new

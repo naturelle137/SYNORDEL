@@ -15,8 +15,9 @@ use crate::texts::Texts;
 
 const GAP: i32 = 8;
 const ROW: i32 = 44;
-/// With a text of two lines.
-const TALL: i32 = 60;
+/// Height of a further line, and how many there are at most.
+const LINE: i32 = 17;
+const LINES: usize = 4;
 
 pub struct Notices {
     shell: Rc<Shell>,
@@ -37,13 +38,19 @@ pub enum Message {
     Dismiss(u64),
 }
 
-fn row_height(report: &Report) -> i32 {
+/// Lines a text needs. The layer has to know it before the text is laid out,
+/// so it is estimated: a line that breaks early costs some letters.
+fn lines(report: &Report) -> usize {
     let room = if report.answer.is_some() { 48 } else { 62 };
-    if report.text.chars().count() > room {
-        TALL
-    } else {
-        ROW
+    let length = report.text.chars().count();
+    match length.checked_sub(room) {
+        None | Some(0) => 1,
+        Some(more) => (1 + more.div_ceil(room - 8)).min(LINES),
     }
+}
+
+fn row_height(report: &Report) -> i32 {
+    ROW + LINE * (lines(report) as i32 - 1)
 }
 
 impl Notices {
@@ -75,7 +82,10 @@ impl Notices {
         });
         row![
             icon(name).tone(tone),
-            text(report.text.as_str()).max_lines(2).element().grow(1),
+            text(report.text.as_str())
+                .max_lines(lines(report))
+                .element()
+                .grow(1),
         ]
         .push_some(answer)
         .push(

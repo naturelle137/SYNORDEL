@@ -12,10 +12,11 @@ use synordel_action_kit::{Call, Describe, Done, Failure, Provider, object, text}
 use synordel_appkit::contracts::actions::{ActionDescriptor, ActionError, Effect, Parameter};
 use synordel_appkit::contracts::common::{ObjectId, Property, Value, ValueType};
 use synordel_appkit::contracts::storage::StoreError;
-use synordel_appkit::{Explain, Kit, values};
+use synordel_appkit::{Explain, Kit};
 use synordel_i18n::Locale;
 use synordel_idl::CallError;
 
+use crate::contexts::KIND;
 use crate::health::quoted;
 use crate::shell::Shell;
 use crate::state::Opening;
@@ -57,21 +58,14 @@ pub(crate) fn offer(kit: &Kit, shell: &Rc<Shell>) {
 }
 
 impl Contexts {
-    /// The context a call means, by its name or its identity: the current one
-    /// without an argument. The names are no choices of the descriptor, because
-    /// it would have to be registered again with every change, and what was
-    /// done before could not be taken back any more.
+    /// The context a call means: the current one without an argument.
     fn context(&self, call: &Call) -> Result<ObjectId, Failure> {
         let t = Texts::new(call.locale);
         let gone = || Failure::failed(t.context_unknown());
         let state = self.shell.state.borrow();
-        let Some(wanted) = call.arguments.text("context") else {
-            return state.current.ok_or_else(gone);
-        };
-        let id = values::parse_object_id(wanted);
-        let id = id.filter(|id| state.context(*id).is_some());
-        let names = state.contexts.iter().map(|c| (c.id, c.name.as_str()));
-        id.or_else(|| named(names, wanted)).ok_or_else(gone)
+        let wanted = call.arguments.object("context").or(state.current);
+        let known = wanted.filter(|id| state.context(*id).is_some());
+        known.ok_or_else(gone)
     }
 
     fn name(&self, id: ObjectId, locale: Locale) -> String {
@@ -147,26 +141,6 @@ impl Contexts {
     }
 }
 
-/// The context with this name, else the only one that contains it.
-fn named<'a>(
-    contexts: impl Iterator<Item = (ObjectId, &'a str)> + Clone,
-    wanted: &str,
-) -> Option<ObjectId> {
-    let wanted = wanted
-        .trim()
-        .trim_matches(['„', '“', '”', '"'])
-        .to_lowercase();
-    let same = |(_, name): &(ObjectId, &str)| name.to_lowercase() == wanted;
-    if let Some((id, _)) = contexts.clone().find(same) {
-        return Some(id);
-    }
-    let mut similar = contexts.filter(|(_, name)| name.to_lowercase().contains(&wanted));
-    let (first, second) = (similar.next(), similar.next());
-    first
-        .filter(|_| second.is_none() && !wanted.is_empty())
-        .map(|c| c.0)
-}
-
 fn failure(error: CallError<StoreError>, locale: Locale) -> Failure {
     Failure::failed(error.explain(locale))
 }
@@ -180,7 +154,7 @@ impl Provider for Contexts {
         };
         let context = |required| Parameter {
             required,
-            ..text("context", t.parameter_context())
+            ..object("context", t.parameter_context(), &[KIND])
         };
         let optional = |parameter: Parameter| Parameter {
             required: false,
@@ -211,9 +185,11 @@ impl Provider for Contexts {
                 .parameter(context(true))
                 .phrases(&[
                     "de: (wechsle|wechsel|geh|gehe|spring|springe) (zu|zum|in den) Kontext {context}",
+                    "de: (wechsle|wechsel|geh|gehe|spring|springe) (zu|zum|zur) {context}",
                     "de: (öffne|zeige|zeig) [den] Kontext {context}",
                     "de: Kontext {context} [öffnen|zeigen]",
                     "en: (switch|go|jump) to [the] context {context}",
+                    "en: (switch|go|jump) to {context}",
                     "en: (open|show) [the] context {context}",
                     "en: context {context}",
                 ])
@@ -324,7 +300,7 @@ impl Provider for Contexts {
 pub fn context_argument(id: ObjectId) -> Property {
     Property {
         name: "context".into(),
-        value: Value::Text(values::object_id(&id)),
+        value: Value::Object(id),
     }
 }
 
@@ -337,26 +313,5 @@ pub fn object_argument(objects: &[ObjectId]) -> Property {
     Property {
         name: "object".into(),
         value,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn contexts_by_name() {
-        let id = |n| ObjectId { bytes: [n; 16] };
-        let all = [
-            (id(1), "Garten"),
-            (id(2), "Balkon bepflanzen"),
-            (id(3), "Gartenhaus"),
-        ];
-        let find = |name: &str| named(all.iter().copied(), name);
-        assert_eq!(find("garten"), Some(id(1)));
-        assert_eq!(find("„Balkon“"), Some(id(2)));
-        assert_eq!(find("art"), None);
-        assert_eq!(find("Keller"), None);
-        assert_eq!(find(" "), None);
     }
 }

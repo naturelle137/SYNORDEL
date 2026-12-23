@@ -11,7 +11,7 @@ use synordel_appkit::ui::*;
 
 use super::stage::Message as Outer;
 use super::widgets::{anchored, solid};
-use super::{activity, calendar};
+use super::{activity, calendar, plane};
 use crate::health::MONITOR;
 use crate::offers::{CLOSE, CREATE, context_argument, object_argument};
 use crate::shell::Shell;
@@ -24,6 +24,8 @@ const RENAME: &str = "object.rename";
 #[derive(Clone)]
 pub enum Kind {
     Context(ObjectId),
+    /// For what is selected on the plane.
+    Plane,
     /// A name for a new context, or a new one for an object.
     Name(Option<ObjectId>, String),
     Application(String),
@@ -151,6 +153,10 @@ impl Popover {
         let t = Texts::new(cx.locale);
         let content = match &self.kind {
             Kind::Context(id) => context_menu(*id, state, &t),
+            Kind::Plane => plane::menu(state, &t)
+                .map(&Outer::Plane)
+                .embedded()
+                .into_element(),
             Kind::Name(object, name) => name_card(object.is_some(), name, &t),
             Kind::Application(id) => application_menu(id, state, &t),
             Kind::Power => Menu::new()

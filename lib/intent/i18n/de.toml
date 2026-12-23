@@ -6,8 +6,8 @@ search_title = "Nach {text} suchen"
 search_detail = "In Namen und Inhalten"
 example = "Zum Beispiel: {phrase}"
 application = "Anwendung"
-runs = "Eingabetaste: ausführen"
-asks = "Eingabetaste: Plan ansehen"
+runs = "mit Enter"
+asks = "Enter zeigt den Plan"
 
 [kind]
 note = "Notiz"

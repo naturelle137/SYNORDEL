@@ -155,10 +155,10 @@ Restart the computer => system.restart()
 Reboot => system.restart()
 Shut down => system.shutdown()
 Turn the computer off => system.shutdown()
-How much memory is free? => system.status()
+How much memory is free? => system.status(about="memory")
 System status => system.status()
 What time is it? => system.time()
-What's the date today? => system.time()
+What's the date today? => system.time(about="date")
 Check the storage => store.verify()
 Take a snapshot called Before the move => store.snapshot(name="Before the move")
 Undo => system.undo()
@@ -183,3 +183,9 @@ Summarise Shopping List => -
 Translate Shopping List to French => -
 Turn on the lights => -
 I am tired => -
+# --- appended while using the system
+Add butter to the shopping list => object.append(object=Shopping List, text="butter")
+Write call the bank into Ideas list => -
+Make the text bigger => system.scale(scale=1)
+Zoom out => system.scale(scale=-1)
+How long has the system been running? => system.status(about="uptime")

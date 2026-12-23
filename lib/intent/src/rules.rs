@@ -15,7 +15,7 @@ use crate::index::COLLECTION;
 use crate::moments::{Clock, number, parse};
 use crate::phrase::{Alignment, Bind, Mode, Pattern};
 use crate::reference::{Found, Missing, Scope, Target, Trouble, Want, describe, raw, resolve};
-use crate::words::{FILLERS, Kind, Token, fold, key, tokens, tolerance, typos};
+use crate::words::{FILLERS, Kind, SPOKEN, Token, fold, key, tokens, tolerance, typos};
 use crate::{Goal, Misunderstanding, Proposal, Texts, World, calc, result_of, step_of};
 
 /// Steps a plan may have.
@@ -205,9 +205,17 @@ fn without_fillers(text: &str, tokens: &[Token]) -> Vec<Token> {
         let small = text[token.start..].starts_with(char::is_lowercase) || index == 0;
         // After a colon every word counts.
         let dictated = out.iter().any(|t: &Token| t.is(":"));
-        if !(small && !dictated && token.is_any(FILLERS)) || tokens.len() == 1 {
-            out.push(token.clone());
+        if small && !dictated && token.is_any(FILLERS) && tokens.len() > 1 {
+            continue;
         }
+        let mut token = token.clone();
+        let spoken = SPOKEN.iter().find(|(spoken, _)| token.is(spoken));
+        if let Some((_, written)) = spoken.filter(|_| small && !dictated && index > 0) {
+            // `'ne`: the mark belongs to it.
+            out.pop_if(|before| before.is("'") && before.end == token.start);
+            token.norm = (*written).into();
+        }
+        out.push(token);
     }
     strip(&out).to_vec()
 }
@@ -527,6 +535,8 @@ impl Rules<'_> {
                             next.push((draft, arguments));
                         }
                     }
+                    // `mach das Licht aus` is no name that is not there.
+                    Err(Some(_)) if pattern.is_bare() && words.len() > 3 => {}
                     Err(Some(trouble)) => self.note(progress, trouble),
                     Err(None) => {}
                 }
@@ -1017,8 +1027,11 @@ impl Rules<'_> {
                     if let Some(kind) = filter.kind {
                         good &= add("kind", Value::Text(kind.into()));
                     }
-                    for text in [filter.text, filter.name].into_iter().flatten() {
-                        good &= add("text", Value::Text(text));
+                    // One search for all words, wherever they are.
+                    let words: Vec<String> =
+                        [filter.text, filter.name].into_iter().flatten().collect();
+                    if !words.is_empty() {
+                        good &= add("text", Value::Text(words.join(" ")));
                     }
                     if let Some(collection) = filter.collection {
                         good &= add("collection", Value::Object(collection));
