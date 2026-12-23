@@ -84,6 +84,7 @@ impl Manager {
             Err(_) => return,
         };
         self.devices.bus.replace(Some(bus.clone()));
+        self.end_lost_devices(&functions);
         for function in &functions {
             self.add_device(function);
         }
@@ -92,6 +93,18 @@ impl Manager {
         bus.disconnected().await;
         self.devices.bus.take();
         self.changed.notify_all();
+    }
+
+    /// Ends the drivers of functions that a new bus service does not find any
+    /// more.
+    fn end_lost_devices(&self, functions: &[PciInfo]) {
+        for instance in self.drivers().flat_map(|driver| driver.instances()) {
+            let is_there = |f: &PciInfo| Purpose::Device(f.address) == instance.purpose;
+            if instance.supervised.get() && !functions.iter().any(is_there) {
+                instance.redirect(Goal::Stop);
+                instance.kill();
+            }
+        }
     }
 
     fn add_device(self: &Rc<Self>, function: &PciInfo) {

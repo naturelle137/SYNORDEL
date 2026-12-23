@@ -9,8 +9,8 @@ use core::fmt;
 
 use synordel_contracts::startup::Startup;
 use synordel_idl::{EncodeError, wire};
-use synordel_sys::abi::{DomainOptions, PAGE_SIZE, Profile};
-use synordel_sys::{Access, Authority, Channel, Domain, Error, Memory};
+use synordel_sys::abi::{Class, DomainOptions, PAGE_SIZE, Profile};
+use synordel_sys::{Access, Authority, Channel, Domain, Error, Memory, thread};
 
 use crate::random;
 
@@ -358,7 +358,8 @@ pub struct Options<'a> {
     pub limits: DomainOptions,
     pub stack: usize,
     /// Scheduling of the first thread; classes above `Normal` need an
-    /// authority with `SCHEDULING`.
+    /// authority with `SCHEDULING`. If the processors are reserved already, a
+    /// thread with a deadline becomes an interactive one.
     pub profile: Option<(Profile, Option<&'a Authority>)>,
 }
 
@@ -391,13 +392,19 @@ pub fn start(
     let result = (|| {
         let entry = load(&domain, file, offset, &program)?;
         let stack_top = map_stack(&domain, options.stack)?;
-        let thread = domain.create_thread("main")?;
+        let main = domain.create_thread("main")?;
         if let Some((profile, authority)) = &options.profile {
-            thread.set_profile(profile, *authority)?;
+            match main.set_profile(profile, *authority) {
+                Err(Error::Full) => {
+                    crate::warn!("no processor time left to reserve for {}", options.name);
+                    main.set_profile(&thread::profile(Class::Interactive), *authority)?;
+                }
+                result => result?,
+            }
         }
         let (ours, theirs) = Channel::create()?;
         ours.write(&message.bytes, &mut message.handles)?;
-        domain.start(&thread, entry, stack_top, theirs, 0)?;
+        domain.start(&main, entry, stack_top, theirs, 0)?;
         Ok(())
     })();
     match result {

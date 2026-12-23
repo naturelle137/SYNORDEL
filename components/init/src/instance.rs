@@ -98,9 +98,12 @@ impl Instance {
         }
     }
 
+    /// Stopping is final: a restart that comes later does not change it.
     pub fn redirect(&self, goal: Goal) {
-        self.goal.set(goal);
-        self.redirected.notify_all();
+        if self.goal.get() != Goal::Stop {
+            self.goal.set(goal);
+            self.redirected.notify_all();
+        }
     }
 
     /// Ends the process as if it had failed.

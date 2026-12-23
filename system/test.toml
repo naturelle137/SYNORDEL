@@ -167,6 +167,8 @@ contract = "synordel.test.Probe"
 id = "test-edu"
 program = "component/testsuite"
 label = { de = "Übungsgerät", en = "Educational device" }
+# With the network card more than one processor can reserve.
+class = "deadline"
 memory = "16 MiB"
 restart = "always"
 provides = ["synordel.test.Probe"]
@@ -186,6 +188,7 @@ rights = ["log"]
 id = "test-network"
 program = "component/testsuite"
 label = { de = "Netzwerkkarte", en = "Network card" }
+class = "deadline"
 memory = "16 MiB"
 restart = "always"
 provides = ["synordel.test.Probe"]

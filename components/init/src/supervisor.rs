@@ -48,7 +48,7 @@ fn pause(failures: u32) -> Duration {
 impl Manager {
     /// Fills the place from now on.
     pub(crate) fn supervise(self: &Rc<Self>, instance: &Rc<Instance>) {
-        if instance.supervised.replace(true) {
+        if self.is_shutting_down() || instance.supervised.replace(true) {
             return;
         }
         instance.goal.set(Goal::Run);
