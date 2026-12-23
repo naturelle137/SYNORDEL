@@ -25,9 +25,9 @@ collection, results contain only members, and new objects are put into it.
 
 Irreversible actions need the user each time. The shell shows the preview, gets
 a token from `Consent.grant` and passes it to `invoke_with_consent`; the token
-works once, for this call, for two minutes. If a delegate is refused with
-`NeedsConsent`, the shell gets `requested` and answers it; the delegate then
-repeats the call.
+works once, for this call, for two minutes. If anybody else is refused with
+`NeedsConsent`, the console as well as a delegate, the shell gets `requested`
+and answers it; the caller then repeats the call.
 
 ## Undo and log
 

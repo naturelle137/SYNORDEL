@@ -519,8 +519,10 @@ impl Client {
             return Ok(());
         }
         let preview = self.sentence(checked).await?;
-        // The desktop asks by itself; it knows what it has just tried.
-        if !self.node.is_root() && self.node.origin != Origin::User {
+        // The shell asks by itself, for its own calls and for plans; everybody
+        // else has no other way to the user's word.
+        let shell = self.node.is_root() && policy::may_consent(&self.component);
+        if !shell && !policy::plans_for_user(&self.component) {
             let time = checked.call.now;
             let request = consents.ask(&self.node, action, arguments, &preview, now(), time);
             if let Some(request) = request {

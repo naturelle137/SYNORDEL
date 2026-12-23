@@ -128,8 +128,8 @@ contract synordel.system.ActionProvider version 1 {
 /// The user's word on irreversible actions. Held only by the desktop shell:
 /// whoever has this contract speaks for the user.
 contract synordel.system.Consent version 1 {
-    /// A delegate wanted to do something irreversible and was refused with
-    /// `NeedsConsent`.
+    /// Somebody else than the shell wanted to do something irreversible and was
+    /// refused with `NeedsConsent`.
     struct Request {
         id: u64, holder: string, action: string, arguments: list<Property>,
         /// What would happen, one sentence.
@@ -142,7 +142,7 @@ contract synordel.system.Consent version 1 {
     method grant(action: string, arguments: list<Property>) -> u64 ! ActionError;
     /// Open requests, oldest first. They expire after ten minutes.
     method requests() -> list<Request>;
-    /// Lets the delegate repeat this one call within two minutes, or not.
+    /// Lets the caller repeat this one call within two minutes, or not.
     /// `Expired`: the request is no longer open.
     method answer(request: u64, allow: bool) ! ActionError;
     oneway set_locale(locale: string);

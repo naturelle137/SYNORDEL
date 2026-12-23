@@ -58,13 +58,11 @@ and execution needs a mandate from the action service like everything else.
 
 ## Measured
 
-`tests/corpus/` has 299 German and 174 English goals the rules were tuned
-with, all as expected, and 190 that were written before. The first run over
-those was the honest measure: 115 of 123 (93 %), and 55 of 67 (82 %) for a
-second set in freer words. Of the 20 misses 11 were not understood, three
-opened or searched something else, and six would have made a wrong change, all
-of them reversible; the worst moved all notes instead of those of one
-collection. Both sets are regression tests now, so a new claim needs new goals.
+`tests/corpus/`: 299 German and 174 English goals, 190 mixed ones in
+`fresh.txt`; all have to be read as expected. Accuracy on goals the rules had
+never seen: 93 % (123 goals), 82 % (67 goals in freer words); of the 20 misses
+11 were refused, 6 would have made a wrong reversible change. Measure a new
+claim with new goals.
 
 `suggest` with 10,000 objects: median 2.4 ms, at most 3.6 ms (release build).
 

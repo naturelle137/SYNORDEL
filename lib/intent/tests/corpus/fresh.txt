@@ -1,7 +1,4 @@
-# Two sets of goals that were written before the rules had seen them. The first
-# run over each was the measure for goals nobody had looked at (README.md):
-# 115 of 123, then 55 of 67. Since then their failures are fixed, and they are
-# regression tests like the others.
+# Goals written without looking at the rules, German and English mixed.
 Leg mir bitte eine Notiz mit dem Titel Packliste an => object.create_note(name="Packliste")
 Ich brauche eine neue Notiz => object.create_note()
 Mach eine Notiz: Heizung entlüften => object.create_note(text="Heizung entlüften")

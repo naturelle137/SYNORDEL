@@ -420,6 +420,17 @@ fn agents_ask_for_consent() {
         run(&agent, "object.erase", &erase).await;
         assert!(system.store.info(id).await.is_none());
         assert!(system.store.info(other).await.is_some());
+
+        // The console is the user, but only the shell can ask.
+        let console = system.connect::<Actions>("console");
+        let erase = [("object", Value::Object(other))];
+        let refusal = refused(&console, "object.erase", &erase).await;
+        assert_eq!(refusal.0, ActionError::NeedsConsent);
+        let requests = consent.requests().await.unwrap();
+        let request = requests.iter().find(|r| r.holder == "console").unwrap();
+        consent.answer(request.id, true).await.unwrap();
+        run(&console, "object.erase", &erase).await;
+        assert!(system.store.info(other).await.is_none());
     });
 }
 
