@@ -3,7 +3,7 @@ resolver = "3"
 members = ["abi", "boot", "core", "xtask", "lib/idl", "lib/idl/compiler", "lib/idl-macros", "lib/contracts", "lib/rt", "lib/rt/sys", "lib/rt/selftest", "lib/store", "lib/gfx", "lib/ui", "lib/i18n", "lib/i18n/macros", "tools/assets", "components/hello"]
 # Crates that build and test on the host. Loader, kernel and components are
 # built for their own targets by `cargo xtask build`.
-default-members = ["abi", "xtask", "lib/idl", "lib/idl/compiler", "lib/idl-macros", "lib/contracts", "lib/rt", "lib/rt/sys", "components/hello", "lib/store", "lib/gfx", "lib/ui", "lib/i18n", "lib/i18n/macros", "tools/assets"]
+default-members = ["abi", "xtask", "lib/idl", "lib/idl/compiler", "lib/idl-macros", "lib/contracts", "lib/rt", "lib/rt/sys", "lib/rt/selftest", "components/hello", "lib/store", "lib/gfx", "lib/ui", "lib/i18n", "lib/i18n/macros", "tools/assets"]
 
 [workspace.package]
 version = "0.1.0"

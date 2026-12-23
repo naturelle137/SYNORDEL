@@ -141,7 +141,7 @@ fn kernel() -> MutexGuard<'static, Kernel> {
 
 /// Core refuses signals that do not exist, so the emulation does, too.
 fn check_signals(mask: u32) -> Result<()> {
-    let known = signals::USER_MASK | (signals::REVOKED << 1) - 1;
+    let known = signals::USER_MASK | ((signals::REVOKED << 1) - 1);
     if mask == 0 || mask & !known != 0 {
         return Err(Error::Invalid);
     }

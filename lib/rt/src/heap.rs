@@ -1,8 +1,9 @@
 //! Global allocator: size classes for blocks up to 64 KiB, whole mappings
 //! above, which return to the kernel as soon as they are freed.
 //!
-//! Classes take their blocks from 1 MiB arenas of untouched memory, so an
-//! idle component pays only for pages it has used.
+//! All memory is committed when it is requested: running out of memory is an
+//! allocation error, never a fault at some later write. To keep idle
+//! components small, the arenas behind the classes grow with the heap.
 
 use core::alloc::{GlobalAlloc, Layout};
 use core::ptr::null_mut;
@@ -32,7 +33,10 @@ pub struct KernelPages;
 unsafe impl Pages for KernelPages {
     fn map(&self, len: usize) -> *mut u8 {
         let map = || -> Result<u64> {
-            let memory = Memory::from(Handle::from_raw(raw::memory_create(len as u64, 0)?));
+            let memory = Memory::from(Handle::from_raw(raw::memory_create(
+                len as u64,
+                memory_flags::COMMIT,
+            )?));
             let access = memory_flags::READ | memory_flags::WRITE;
             raw::memory_map(local::domain(), memory.raw(), 0, len as u64, 0, access)
         };
@@ -45,7 +49,12 @@ unsafe impl Pages for KernelPages {
     }
 }
 
-const ARENA: usize = 1024 * 1024;
+/// Bounds of the size of one arena.
+const SMALLEST_ARENA: usize = 64 * 1024;
+const LARGEST_ARENA: usize = 1024 * 1024;
+/// Spans above this size are mapped on their own, so little is left over at
+/// the end of an arena.
+const LARGEST_ARENA_SPAN: usize = 16 * 1024;
 
 /// Steps of 1.5 and 1.33 keep the waste below a third.
 const CLASSES: [usize; 24] = [
@@ -68,6 +77,18 @@ struct Class {
 struct Arena {
     unused: usize,
     end: usize,
+    /// Size of all arenas so far.
+    total: usize,
+}
+
+/// Memory taken for one class at a time: a page of small blocks, four of
+/// medium ones, one large block.
+fn span_of(size: usize) -> usize {
+    if size <= 512 {
+        PAGE_SIZE
+    } else {
+        (size * 4).min(LARGEST_ARENA_SPAN.max(size))
+    }
 }
 
 // SAFETY: the pointers refer to memory owned by the heap and are only used
@@ -99,7 +120,11 @@ impl<P: Pages> Heap<P> {
                     end: 0,
                 })
             }; CLASSES.len()],
-            arena: Lock::new(Arena { unused: 0, end: 0 }),
+            arena: Lock::new(Arena {
+                unused: 0,
+                end: 0,
+                total: 0,
+            }),
             pages,
         }
     }
@@ -124,12 +149,12 @@ impl<P: Pages> Heap<P> {
             return (block.cast(), false);
         }
         if class.unused == class.end {
-            let span = (size * 4).max(16 * 1024);
+            let span = span_of(size);
             let Some(start) = self.span(span) else {
                 return (null_mut(), false);
             };
             class.unused = start;
-            // 48 KiB blocks and the like do not divide every span.
+            // Not every size divides its span.
             class.end = start + span / size * size;
         }
         let block = class.unused as *mut u8;
@@ -138,15 +163,22 @@ impl<P: Pages> Heap<P> {
     }
 
     fn span(&self, len: usize) -> Option<usize> {
+        let map = |len| match self.pages.map(len) {
+            address if address.is_null() => None,
+            address => Some(address as usize),
+        };
+        let len = len.next_multiple_of(PAGE_SIZE);
+        if len > LARGEST_ARENA_SPAN {
+            return map(len);
+        }
         let mut arena = self.arena.lock();
         if arena.end - arena.unused < len {
-            // The rest is lost, but it was never touched and costs nothing.
-            let start = self.pages.map(ARENA);
-            if start.is_null() {
-                return None;
-            }
-            arena.unused = start as usize;
-            arena.end = arena.unused + ARENA;
+            let size = (arena.total / 4)
+                .next_multiple_of(PAGE_SIZE)
+                .clamp(SMALLEST_ARENA, LARGEST_ARENA);
+            arena.unused = map(size)?;
+            arena.end = arena.unused + size;
+            arena.total += size;
         }
         let start = arena.unused;
         arena.unused += len;
@@ -318,12 +350,25 @@ mod tests {
     fn blocks_never_overlap_and_large_ones_return() {
         let heap = Heap::new(TestPages::default());
         torture(&heap, 0x9e37_79b9_7f4a_7c15);
-        // Only arenas stay.
         let kept = heap.pages.mapped.load(Ordering::Relaxed);
-        assert!(kept.is_multiple_of(ARENA), "{kept}");
+        let layout = Layout::from_size_align(5 << 20, 16).unwrap();
+        // SAFETY: size above zero, freed with the same layout.
+        unsafe { heap.dealloc(heap.alloc(layout), layout) };
+        assert_eq!(heap.pages.mapped.load(Ordering::Relaxed), kept);
         // The same sequence again finds enough freed blocks.
         torture(&heap, 0x9e37_79b9_7f4a_7c15);
         assert_eq!(heap.pages.mapped.load(Ordering::Relaxed), kept);
+    }
+
+    #[test]
+    fn small_components_stay_small() {
+        let heap = Heap::new(TestPages::default());
+        for size in CLASSES.into_iter().filter(|size| *size <= 512) {
+            let layout = Layout::from_size_align(size, 16).unwrap();
+            // SAFETY: size above zero.
+            assert!(!unsafe { heap.alloc(layout) }.is_null());
+        }
+        assert_eq!(heap.pages.mapped.load(Ordering::Relaxed), SMALLEST_ARENA);
     }
 
     #[test]

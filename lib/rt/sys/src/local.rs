@@ -13,6 +13,8 @@ use synordel_abi::RawHandle;
 use crate::exec::Executor;
 use crate::raw;
 
+/// `repr(C)` because assembler code reads the first field.
+#[repr(C)]
 pub(crate) struct Block {
     #[cfg(not(unix))]
     address: Cell<*const Block>,

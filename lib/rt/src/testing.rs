@@ -166,7 +166,9 @@ impl Component {
         Ok(client.into())
     }
 
-    fn deliver(&self, contract: &str, component: &str, channel: Channel) {
+    /// Hands the component `channel` as a new connection of `component` to
+    /// `contract`, as the component manager does.
+    pub fn deliver(&self, contract: &str, component: &str, channel: Channel) {
         let instance = self.inner.clients.get() + 1;
         self.inner.clients.set(instance);
         // A component that has ended drops the channel, which the client
