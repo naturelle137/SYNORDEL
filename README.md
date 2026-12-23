@@ -1,20 +1,84 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="brand/logo/logo-horizontal-dark.svg">
+    <img src="brand/logo/logo-horizontal-light.svg" alt="Synordel" width="420">
+  </picture>
+</p>
+
+<p align="center"><em>Engineered for a new era of personal computing.</em></p>
+
+**Deutsch** · [English](#english)
+
 # Synordel
 
-*Engineered for a new era of personal computing.*
+Synordel ist ein Desktop-Betriebssystem, das von Grund auf neu entsteht: mit eigenem Kernel, eigenem Datenspeicher und eigenem Desktop. Es ist keine Linux-Distribution.
 
-Synordel is a desktop operating system written from scratch in Rust: a
-capability-based microkernel, isolated drivers and services, a versioned object
-store instead of files and folders, its own desktop, and typed actions that
-people, programs and agents use in the same way.
+> Status: **frühe Entwicklung.** Synordel läuft in einer virtuellen Maschine. Vertraue ihm noch keine Daten an, die du nicht verlieren darfst.
 
-> Deterministic foundation. Adaptive intelligence. Human authority.
+## Was ist anders?
 
-**Status:** early development, runs in a virtual machine. Not for data you
-cannot afford to lose.
+- **Objekte statt Dateien und Ordner.** Du suchst nach Inhalt, verknüpfst, was zusammengehört, und kannst zu früheren Ständen zurück.
+- **Rechte durch Handeln.** Ein Programm bekommt genau das, was du ihm gibst. Wählst du ein Objekt aus, darf es dieses eine Objekt sehen und sonst nichts.
+- **Sagen, was du willst.** Du beschreibst ein Ziel, siehst den Plan, bevor er läuft, und kannst rückgängig machen, was sich umkehren lässt.
+- **Fehler bleiben, wo sie passieren.** Treiber und Dienste laufen getrennt voneinander und starten nach einem Absturz neu.
+- **KI ist Zusatz, nicht Voraussetzung.** Sie darf vorschlagen, aber sich selbst keine Rechte geben. Das System funktioniert vollständig ohne sie.
 
-- [Vision](docs/vision.md) · [Architecture](docs/architecture.md) ·
-  [Desktop design](docs/design.md) · [Contracts](docs/contracts.md) ·
-  [Roadmap](docs/roadmap.md)
-- Founding documents (German): [docs/concept](docs/concept)
+## Ausprobieren
 
-Licence: [EUPL-1.2](LICENSE). Fonts: SIL Open Font License, see `brand/fonts`.
+Du brauchst einen Linux-PC mit KVM, QEMU, Git und [Distrobox](https://distrobox.it) oder [Rust](https://rustup.rs). Der Prozessor sollte AVX2 beherrschen (Intel ab Haswell, AMD ab Ryzen).
+
+```sh
+git clone https://github.com/naturelle137/SYNORDEL.git
+cd SYNORDEL
+scripts/vm
+```
+
+Der erste Bau dauert einige Minuten. Wie die Entwicklungsumgebung eingerichtet wird, steht in [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Mitmachen
+
+Synordel ist ein privates Hobbyprojekt, das weitgehend von KI-Agenten unter Leitung eines Projektverantwortlichen entwickelt wird. Ideen, Fehlermeldungen und Beiträge sind willkommen: siehe [CONTRIBUTING.md](CONTRIBUTING.md). Die technische Dokumentation in [docs](docs) ist englisch und vor allem für die Agenten geschrieben. Ein Handbuch für Menschen folgt später.
+
+## Lizenzen
+
+- Code: [EUPL-1.2](LICENSE)
+- Dokumentation, Logos und Icons: [CC BY-SA 4.0](LICENSE-CC-BY-SA-4.0)
+- Schriften: SIL Open Font License, siehe [brand/fonts](brand/fonts)
+
+---
+
+# English
+
+Synordel is a desktop operating system written from scratch, with its own kernel, its own data store and its own desktop. It is not a Linux distribution.
+
+> Status: **early development.** Synordel runs in a virtual machine. Do not trust it with data you cannot afford to lose yet.
+
+## What is different?
+
+- **Objects instead of files and folders.** You search by content, link what belongs together and can go back to earlier states.
+- **Permission by action.** A program gets exactly what you hand it. Choose an object, and it may see that one object and nothing else.
+- **Say what you want.** You describe a goal, see the plan before it runs, and can undo whatever is reversible.
+- **Failures stay where they happen.** Drivers and services run isolated from each other and restart after a crash.
+- **AI is an addition, not a requirement.** It may suggest, but never grant itself permissions. The system works completely without it.
+
+## Try it
+
+You need a Linux PC with KVM, QEMU, Git, and [Distrobox](https://distrobox.it) or [Rust](https://rustup.rs). The processor should support AVX2 (Intel Haswell or AMD Ryzen and later).
+
+```sh
+git clone https://github.com/naturelle137/SYNORDEL.git
+cd SYNORDEL
+scripts/vm
+```
+
+The first build takes a few minutes. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to set up the development environment.
+
+## Contribute
+
+Synordel is a private hobby project, developed largely by AI agents under a human project owner. Ideas, bug reports and contributions are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). The technical documentation in [docs](docs) is written mainly for the agents. A handbook for people will follow later.
+
+## Licences
+
+- Code: [EUPL-1.2](LICENSE)
+- Documentation, logos and icons: [CC BY-SA 4.0](LICENSE-CC-BY-SA-4.0)
+- Fonts: SIL Open Font License, see [brand/fonts](brand/fonts)
