@@ -42,18 +42,20 @@ unsafe fn syscall(number: Syscall, arguments: [u64; 6]) -> Result<u64> {
 /// Issues a call whose arguments the kernel validates completely or whose
 /// pointers come from live references.
 macro_rules! call {
-    ($name:ident $(, $argument:expr)* $(,)?) => {{
-        let mut arguments = [0u64; 6];
-        let mut _index = 0;
-        $(
-            arguments[_index] = $argument as u64;
-            _index += 1;
-        )*
+    ($name:ident $(, $argument:expr)* $(,)?) => {
         // SAFETY: every pointer passed by the wrappers below is derived from
         // a reference or slice that outlives the call; unsafe wrappers pass
         // the obligation on to their caller.
-        unsafe { syscall(Syscall::$name, arguments) }
-    }};
+        unsafe { syscall(Syscall::$name, pad([$($argument as u64),*])) }
+    };
+}
+
+/// Unused argument registers are zero.
+#[inline(always)]
+fn pad<const N: usize>(arguments: [u64; N]) -> [u64; 6] {
+    let mut all = [0; 6];
+    all[..N].copy_from_slice(&arguments);
+    all
 }
 
 fn handle(value: u64) -> RawHandle {

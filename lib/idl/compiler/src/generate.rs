@@ -503,6 +503,8 @@ impl Generator {
              impl ::core::convert::From<::synordel_idl::sys::Channel> for Client {{ \
              fn from(channel: ::synordel_idl::sys::Channel) -> Self {{ \
              Self {{ core: ::synordel_idl::ClientCore::new(channel, <super::{marker} as ::synordel_idl::Contract>::ID) }} }} }}\n\
+             impl ::core::convert::AsRef<::synordel_idl::ClientCore> for Client {{ \
+             fn as_ref(&self) -> &::synordel_idl::ClientCore {{ &self.core }} }}\n\
              impl Client {{\n\
              /// Speaks the contract over `channel`.\n\
              pub fn from_channel(channel: ::synordel_idl::sys::Channel) -> Self {{ channel.into() }}\n\
