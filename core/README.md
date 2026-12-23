@@ -134,6 +134,9 @@ framebuffer without EXECUTE, the bundle of `init` without WRITE.
 - **`Class::Deadline`:** 0.5 ms ≤ period ≤ 1 s. With its budget used up the
   thread competes as `Normal` with its priority until the next period. All
   budgets together may reserve 80 % of the processors (`Full`).
+- **`log_write`** returns once the line is in memory. A thread of the kernel
+  sends it to the serial port, which takes about a millisecond per line; the
+  kernel's own lines are sent at once.
 - **`log_read`:** the offset counts bytes since boot; `NotFound` with the oldest
   available offset as value if that part was overwritten (256 KiB are kept).
 - **Extended state** is x87, SSE and AVX. AVX-512 is not enabled.

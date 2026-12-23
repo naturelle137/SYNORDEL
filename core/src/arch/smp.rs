@@ -211,6 +211,12 @@ pub fn start_others(platform: &Platform, regions: &[MemoryRegion]) {
         };
         set(&raw const smp_root, base + PAGE);
         set(&raw const smp_entry, processor_main as *const () as u64);
+        // They wait for the start message afterwards, so the pause that the
+        // reset needs is spent only once.
+        for apic_id in others() {
+            apic::send_init(apic_id);
+        }
+        sched::sleep(10_000_000);
         for (id, apic_id) in (1..).zip(others()) {
             if id == MAX_CPUS {
                 crate::log!("smp: more than {MAX_CPUS} processors, the rest stays off");
@@ -231,6 +237,7 @@ pub fn start_others(platform: &Platform, regions: &[MemoryRegion]) {
     crate::log!("smp: {} processors", percpu::count());
 }
 
+/// Starts a processor that has been reset.
 fn start(this: &'static PerCpu, apic_id: u32, page: u8) -> bool {
     let wait = |ns: u64, step: u64| {
         let end = time::now() + ns;
@@ -242,8 +249,6 @@ fn start(this: &'static PerCpu, apic_id: u32, page: u8) -> bool {
         }
         true
     };
-    apic::send_init(apic_id);
-    sched::sleep(10_000_000);
     apic::send_start(apic_id, page);
     // The second message is for old processors that missed the first.
     if !wait(10_000_000, 100_000) {
