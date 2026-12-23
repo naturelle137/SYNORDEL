@@ -368,7 +368,11 @@ pub fn call() -> Outcome {
         0,
     )?;
     let message = ok!(Message::from_kernel(&[0; 4], Vec::new()));
-    let result = ok!(end(&client).call(message, FOREVER, None));
-    check!(result.err() == Some(Error::PeerClosed));
+    // On a busy host the other end may be closed before the call begins.
+    let result = match end(&client).call(message, FOREVER, None) {
+        Ok(answer) => answer.err(),
+        Err((error, _)) => Some(error),
+    };
+    check!(result == Some(Error::PeerClosed));
     Ok(())
 }

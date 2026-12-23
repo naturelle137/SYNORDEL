@@ -23,7 +23,8 @@ wait 2s
 screenshot monitor
 
 # ---- the driver of the display ends and comes back while its picture is used
-type "bildschirm"
+# Six letters arrive together, more a busy host could tear apart.
+type "bilds"
 wait 300ms
 key ctrl+e
 wait-line "display is ended on request"
@@ -33,7 +34,7 @@ screenshot display-ended
 
 # ---- the compositor ends: both windows come back with their content
 wait 1s
-type "fenster"
+type "fens"
 wait 300ms
 key ctrl+e
 wait-line "compositor is ended on request"

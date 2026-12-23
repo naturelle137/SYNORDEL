@@ -20,7 +20,7 @@ const GAP: Duration = Duration::from_millis(16);
 
 /// Events that are typed at once. The keyboard of QEMU gives one to each report
 /// and keeps 16 until the guest asks; the rest is for a guest that is late.
-const QUEUE: usize = 8;
+const QUEUE: usize = 12;
 
 const STEPS: &str = "\
 Steps, separated by new lines or `;`, `#` starts a comment:

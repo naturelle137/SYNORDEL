@@ -60,7 +60,7 @@ wait 300ms
 key enter
 wait-line "synordel: ready monitor"
 wait 1s
-type "notiz"
+type "noti"
 wait 300ms
 key ctrl+e
 wait 500ms
@@ -82,7 +82,9 @@ wait 300ms
 key enter
 wait-line "synordel: ready monitor"
 wait 1s
-type "objektspei"
+type "objekt"
+# After the object space
+key down
 wait 300ms
 key ctrl+e
 wait-line "storage is ended on request"

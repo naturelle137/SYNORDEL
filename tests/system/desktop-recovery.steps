@@ -23,7 +23,7 @@ wait 300ms
 screenshot 1-before
 
 # ---- the shell: bars, plane and contexts come back, the windows stay
-type "desktop"
+type "desk"
 wait 300ms
 key ctrl+e
 wait-line "shell is ended on request"
@@ -40,7 +40,7 @@ wait 300ms
 
 # ---- the compositor: everything appears again where it was
 key ctrl+a
-type "fensterverwaltung"
+type "fens"
 wait 300ms
 key ctrl+e
 wait-line "compositor is ended on request"
