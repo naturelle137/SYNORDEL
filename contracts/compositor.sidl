@@ -15,7 +15,9 @@ enum SurfaceRole {
 /// Given to every graphical component.
 contract synordel.desktop.Compositor version 1 {
     struct Options {
-        title: string, role: SurfaceRole, size: Size, min_size: Size,
+        title: string, role: SurfaceRole,
+        /// Logical pixels.
+        size: Size, min_size: Size,
         /// Icon name from the system icon set.
         icon: string,
         /// Object shown in this view, for contexts and relations.
@@ -38,12 +40,15 @@ contract synordel.desktop.Surface version 1 {
     enum PointerKind { Enter, Leave, Move, Down, Up, Wheel }
     struct PointerEvent { kind: PointerKind, x: i32, y: i32, button: u32, clicks: u32, wheel_x: i32, wheel_y: i32 }
     struct State {
+        /// Device pixels, like the positions of the pointer.
         size: Size,
         /// Percent; 100 = one logical pixel per device pixel.
         scale: u32,
         theme: Theme, focused: bool, maximized: bool,
         /// BCP 47, e.g. `de-DE`.
         locale: string,
+        /// Setting `appearance.motion`: transitions are wanted.
+        motion: bool,
     }
     error SurfaceError { BadBuffer, BadState }
 
