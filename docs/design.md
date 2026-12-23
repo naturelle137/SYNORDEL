@@ -33,6 +33,7 @@ fixes what the interface looks like and how it behaves.
 | text-secondary | `#A5B2C0` Silver | `#52606D` |
 | text-disabled | `#667482` Slate | `#8794A1` |
 | accent (fills, marks) | `#397FCB` Blue | `#397FCB` Blue |
+| accent-fill (primary button, text on it) | `#2E6DB5` | `#2E6DB5` |
 | accent-text (small text, icons) | `#71ADF0` Light Blue | `#2E6DB5` Deep Blue |
 | accent-plane (selection) | `#1B3350` | `#D6E6F7` |
 | warning / danger / success | `#E0A458` / `#E5746B` / `#6DBE95` | `#8F5A0A` / `#B3372E` / `#22704B` |

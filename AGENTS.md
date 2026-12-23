@@ -34,7 +34,8 @@ only the section your work needs.
   24 px grid, 45°/90° geometry, no office metaphors, gradients or glow.
 - Intelligence never grants rights: every agent or model acts through
   `Actions` with a mandate.
-- New crates: `docs/dependencies.md`. No binary blobs in git except fonts.
+- New crates: `docs/dependencies.md`. No binary blobs in git except
+  fonts, `brand/generated` and small golden pictures.
 - Name: "Synordel" in text, "SYNORDEL" only as wordmark, `synordel` in code.
 
 ## Definition of done

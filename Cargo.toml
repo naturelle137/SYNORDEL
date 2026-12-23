@@ -9,7 +9,6 @@ default-members = ["abi", "xtask", "lib/idl", "lib/idl/compiler", "lib/idl-macro
 version = "0.1.0"
 edition = "2024"
 license = "EUPL-1.2"
-repository = "https://github.com/naturelle137/SYNORDEL"
 
 [workspace.dependencies]
 synordel-abi = { path = "abi" }
