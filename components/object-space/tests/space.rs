@@ -192,7 +192,7 @@ fn every_view_of_a_collection() {
             app.save("object-space", "days");
             app.press("Pflanzplan").await;
             app.keys("Ctrl+4").await;
-            app.expect("entstanden aus").await;
+            app.expect("Ursprung").await;
             app.save("object-space", "graph");
             assert!(app.repaint_error().0 <= 2);
         })

@@ -48,6 +48,21 @@ pub(super) fn relation_name(relation: &Relation, from: ObjectId, locale: Locale)
     synordel_appkit::relation_name(&relation.kind, relation.source == from, locale)
 }
 
+/// What the other end of a relation is for the object in the middle.
+pub(super) fn role_name(relation: &Relation, middle: ObjectId, locale: Locale) -> String {
+    let t = Texts::new(locale);
+    let outward = relation.source == middle;
+    match (relation.kind.as_str(), outward) {
+        (CONTAINS, true) => t.role_inside().into(),
+        (CONTAINS, false) => t.role_contains().into(),
+        ("derived-from", true) => t.role_origin().into(),
+        ("derived-from", false) => t.role_derived().into(),
+        ("about", true) => t.role_subject().into(),
+        ("about", false) => t.role_about().into(),
+        (_, outward) => synordel_appkit::relation_name(&relation.kind, !outward, locale),
+    }
+}
+
 /// Who says that it is so.
 pub(super) fn relation_origin(relation: &Relation, locale: Locale) -> String {
     let t = Texts::new(locale);

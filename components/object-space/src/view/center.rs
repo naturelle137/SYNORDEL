@@ -13,7 +13,7 @@ use synordel_objects_ui::places::{Places, TILE, key};
 use synordel_objects_ui::search::Wanted;
 
 use super::center_width;
-use super::words::{direction, is_guess, relation_name};
+use super::words::{direction, is_guess, relation_name, role_name};
 use crate::act::{Call, objects};
 use crate::library::{CONTAINS, CONTEXT, Library, is_container};
 use crate::place::{COLUMNS, Column, Kind, Look, Place, tags};
@@ -430,7 +430,7 @@ fn graph(space: &ObjectSpace, cx: &Cx) -> Element<Message> {
             && other != center.id
             && side.iter().all(|(shown, _)| shown.id != other)
         {
-            let name = relation_name(relation, center.id, cx.locale);
+            let name = role_name(relation, center.id, cx.locale);
             side.push((info.clone(), name));
         }
     }
@@ -517,6 +517,7 @@ fn results(space: &ObjectSpace, cx: &Cx) -> Element<Message> {
         let excerpt: Element<Message> = match rows.excerpts.get(&info.id) {
             Some(excerpt) => wanted
                 .marked(excerpt)
+                .max_lines(1)
                 .role(TextRole::Small)
                 .tone(Tone::TextSecondary)
                 .max_height(16),
@@ -540,6 +541,7 @@ fn results(space: &ObjectSpace, cx: &Cx) -> Element<Message> {
             col![
                 wanted
                     .marked(&info.name)
+                    .max_lines(1)
                     .role(TextRole::Label)
                     .max_height(18),
                 excerpt,

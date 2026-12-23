@@ -165,6 +165,14 @@ new = "Beziehung herstellen …"
 remove = "Beziehung zu „{name}“ lösen"
 guess = "Vermutet, nicht bestätigt. Entferne die Beziehung, wenn sie nicht stimmt."
 
+[role]
+contains = "enthält es"
+inside = "liegt darin"
+origin = "Ursprung"
+derived = "daraus entstanden"
+subject = "darauf bezieht es sich"
+about = "bezieht sich darauf"
+
 [relations]
 own = "Beziehungen"
 none = "Noch keine Beziehung zu anderen Objekten."

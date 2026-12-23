@@ -403,6 +403,7 @@ pub struct RichText<M> {
     role: TextRole,
     tone: Tone,
     selectable: bool,
+    max_lines: usize,
 }
 
 /// Paragraph with pieces in different styles and links.
@@ -420,6 +421,7 @@ pub fn rich_text<M>(spans: impl IntoIterator<Item = TextSpan<M>>) -> RichText<M>
         role: TextRole::Body,
         tone: Tone::Text,
         selectable: false,
+        max_lines: 0,
     }
 }
 
@@ -436,6 +438,14 @@ impl<M> RichText<M> {
     pub fn selectable(self) -> Self {
         Self {
             selectable: true,
+            ..self
+        }
+    }
+
+    /// Ends with an ellipsis if there is more.
+    pub fn max_lines(self, lines: usize) -> Self {
+        Self {
+            max_lines: lines,
             ..self
         }
     }
@@ -503,7 +513,11 @@ impl<M: Clone + 'static> Widget<M> for RichText<M> {
         cx: &mut LayoutCx<'_>,
     ) -> Size {
         let (base, spans) = self.styles(cx.theme());
-        let options = LayoutOptions::paragraph(0.0);
+        let options = LayoutOptions {
+            max_lines: self.max_lines,
+            ellipsis: self.max_lines > 0,
+            ..LayoutOptions::paragraph(0.0)
+        };
         let layout = fit(cx, &self.content, &base, &spans, limits.max_w, &options);
         cx.set_baseline(Some(layout.first_baseline()));
         let size = limits.fit(layout.width(), layout.height());

@@ -165,6 +165,14 @@ new = "Add a relation …"
 remove = "Remove the relation to “{name}”"
 guess = "Assumed, not confirmed. Remove the relation if it is wrong."
 
+[role]
+contains = "contains it"
+inside = "is in it"
+origin = "origin"
+derived = "made from it"
+subject = "it refers to this"
+about = "refers to it"
+
 [relations]
 own = "Relations"
 none = "No relations to other objects yet."
