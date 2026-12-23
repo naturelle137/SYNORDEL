@@ -53,6 +53,8 @@ pub(super) struct Keys {
     /// Pressed keys a surface knows of: usage, usage in its events, surface.
     delivered: Vec<(u16, u16, Id)>,
     repeat: Option<Repeat>,
+    pub repeat_delay: Duration,
+    pub repeat_period: Duration,
     /// Super was pressed and nothing else since.
     super_alone: bool,
     cycle: Option<Cycle>,
@@ -66,6 +68,8 @@ impl Keys {
             keyboard: Keyboard::new(&LAYOUTS[0]),
             delivered: Vec::new(),
             repeat: None,
+            repeat_delay: REPEAT_DELAY,
+            repeat_period: REPEAT_PERIOD,
             super_alone: false,
             cycle: None,
             waiting: None,
@@ -117,7 +121,7 @@ impl Desktop {
         if !usage::is_modifier(usage) && !usage::is_lock(usage) {
             self.keys.repeat = Some(Repeat {
                 usage,
-                next: self.now + REPEAT_DELAY,
+                next: self.now + self.keys.repeat_delay,
             });
         }
         self.deliver(usage, stroke, false);
@@ -254,11 +258,12 @@ impl Desktop {
             cycle.announced = true;
             self.announce("overview", true);
         }
+        let period = self.keys.repeat_period;
         if let Some(repeat) = &mut self.keys.repeat
             && repeat.next <= now
         {
             // After a pause of this component keys do not pile up.
-            repeat.next = (repeat.next + REPEAT_PERIOD).max(now);
+            repeat.next = (repeat.next + period).max(now);
             let usage = repeat.usage;
             let stroke = self.keys.keyboard.repeat(usage);
             self.deliver(usage, stroke, true);

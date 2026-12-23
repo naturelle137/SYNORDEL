@@ -1,7 +1,7 @@
 //! Menus: opened by a button, by the right mouse button or the menu key.
 
 use crate::context::{EditCommand, Placement, PointerAction};
-use crate::element::{Children, Element, Limits, Role, Semantics, Size, Widget};
+use crate::element::{Children, Element, Focus, Limits, Role, Semantics, Size, Widget};
 use crate::input::{Button as Mouse, Key, Shortcut};
 use crate::theme::{TextRole, Tone, size};
 use crate::{Event, EventCx, LayoutCx, PaintCx, UpdateCx};
@@ -53,6 +53,8 @@ pub struct Menu<M> {
     entries: Vec<Entry<M>>,
     /// The entries are values to choose from: the keys start at the current.
     choices: bool,
+    /// Part of a view: takes the keyboard by itself.
+    embedded: bool,
 }
 
 impl<M> Default for Menu<M> {
@@ -66,6 +68,7 @@ impl<M> Menu<M> {
         Self {
             entries: Vec::new(),
             choices: false,
+            embedded: false,
         }
     }
 
@@ -92,6 +95,15 @@ impl<M> Menu<M> {
     pub(crate) fn choices(self) -> Self {
         Self {
             choices: true,
+            ..self
+        }
+    }
+
+    /// For a menu that is an element of a view and not opened by a widget. It
+    /// takes the focus; closing it is up to the view.
+    pub fn embedded(self) -> Self {
+        Self {
+            embedded: true,
             ..self
         }
     }
@@ -506,6 +518,14 @@ impl<M: Clone + 'static> Widget<M> for Menu<M> {
 
     fn takes_pointer(&self) -> bool {
         true
+    }
+
+    fn focus(&self, _: &MenuState) -> Focus {
+        if self.embedded {
+            Focus::Own
+        } else {
+            Focus::None
+        }
     }
 
     fn semantics(&self, _: &MenuState) -> Option<Semantics> {

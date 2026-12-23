@@ -111,6 +111,8 @@ pub struct Window {
     pub free: Rect,
     pub minimized: bool,
     pub closing: Closing,
+    /// The shell has said where it belongs.
+    pub placed: bool,
     /// Drawn title bar.
     pub bar: Bar,
 }

@@ -310,6 +310,19 @@ impl shell_control::Server for Desktop {
         self.configure(|state| state.motion = enabled);
     }
 
+    async fn place_window(
+        &self,
+        _: &ShellContext,
+        _: String,
+        _: u64,
+        _: shell_control::WindowPlace,
+    ) {
+    }
+
+    async fn set_key_repeat(&self, _: &ShellContext, _: u32, _: u32) -> Result<(), ShellError> {
+        Ok(())
+    }
+
     async fn screenshot(&self, _: &ShellContext) -> shell_control::ScreenshotResult {
         let (image, size, stride) = blank();
         shell_control::ScreenshotResult {

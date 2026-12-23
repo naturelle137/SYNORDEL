@@ -43,6 +43,15 @@ use synordel_ui::Fonts;
 use metrics::Metrics;
 use surface::{Kind, LayerInfo, Popup, Surface, Window};
 
+/// A window the shell waits for, and where it belongs.
+struct Expected {
+    component: String,
+    /// 0 = any.
+    instance: u64,
+    place: contract::shell_control::WindowPlace,
+    until: Duration,
+}
+
 /// Surfaces of one connection, and of all.
 const SURFACES: (usize, usize) = (64, 512);
 /// Memory for pictures of one connection, and of all.
@@ -94,6 +103,7 @@ pub struct Desktop {
     /// Visible overlays; the last one has the keyboard.
     overlays: Vec<Id>,
     popups: Vec<Id>,
+    expected: Vec<Expected>,
     /// Desktop without the panels.
     area: Rect,
     context: u32,
@@ -142,6 +152,7 @@ impl Desktop {
             layers: Vec::new(),
             overlays: Vec::new(),
             popups: Vec::new(),
+            expected: Vec::new(),
             area: Rect::EMPTY,
             context: 0,
             chosen: None,
@@ -235,12 +246,17 @@ impl Desktop {
             free: frame,
             minimized: false,
             closing: Default::default(),
+            placed: false,
             bar: Default::default(),
         };
+        let expected = self.take_expected(&owner);
         let id = self
             .add(Surface::new(owner, Kind::Window(Box::new(window))))
             .ok_or(SurfaceError::TooMany)?;
         self.order.push(id);
+        if let Some(place) = expected {
+            self.put(id, &place);
+        }
         Ok(id)
     }
 
@@ -493,7 +509,9 @@ impl Desktop {
         if surface.window().is_some() {
             surface.appear(now, motion);
             self.windows_changed = true;
-            self.choose(id);
+            if self.is_shown(id) {
+                self.choose(id);
+            }
             let size = self.surfaces[&id].picture.size();
             self.settle_size(id, size);
         } else if surface.is_layer(Layer::Background) {

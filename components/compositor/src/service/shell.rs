@@ -7,7 +7,7 @@ use alloc::vec::Vec;
 use synordel_contracts::common::Size;
 use synordel_contracts::compositor::shell_control::{
     self as contract, Context, CreateLayerResult, Edge, Layer, ScreenshotResult, ShellError,
-    ThumbnailResult, Window,
+    ThumbnailResult, Window, WindowPlace,
 };
 use synordel_contracts::compositor::{ShellControl, Theme};
 use synordel_contracts::{Connection, ServeError};
@@ -160,6 +160,22 @@ impl contract::Server for Server {
 
     async fn discard(&self, _: &Context, id: u64) -> Result<(), ShellError> {
         self.shared.change(|desktop| desktop.discard(id))
+    }
+
+    async fn place_window(
+        &self,
+        _: &Context,
+        component: String,
+        instance: u64,
+        place: WindowPlace,
+    ) {
+        self.shared
+            .change(|desktop| desktop.place_window(component, instance, place));
+    }
+
+    async fn set_key_repeat(&self, _: &Context, delay: u32, rate: u32) -> Result<(), ShellError> {
+        self.shared
+            .change(|desktop| desktop.set_key_repeat(delay, rate))
     }
 }
 

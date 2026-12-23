@@ -155,6 +155,21 @@ contract synordel.desktop.ShellControl version 1 {
     /// Removes a window without asking its component, for one that does not
     /// answer. The component sees the end of the connection.
     method discard(id: u64) ! ShellError;
+    /// Where a window is to be, to bring back what was open before.
+    struct WindowPlace {
+        context: u32,
+        /// Device pixels with the decoration; empty = as for any new window.
+        frame: Rect,
+        minimized: bool, maximized: bool,
+    }
+    /// Sends the window of this instance to its place, or the next one it
+    /// opens within ten seconds. `instance` 0 stands for the next window of the
+    /// component. A window for another context than the current one does not
+    /// get the keyboard.
+    method place_window(component: string, instance: u64, place: WindowPlace);
+    /// Settings `input.repeat_delay` in milliseconds and `input.repeat_rate`
+    /// per second.
+    method set_key_repeat(delay: u32, rate: u32) ! ShellError;
 
     event windows_changed();
     /// Global shortcuts the compositor reserves:

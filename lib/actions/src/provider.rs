@@ -164,6 +164,15 @@ impl<P: Provider> Server for Handler<P> {
 #[must_use = "the actions disappear when this is dropped"]
 pub struct Offer {
     _task: CancelOnDrop<()>,
+    refresh: Rc<dyn Fn()>,
+}
+
+impl Offer {
+    /// The descriptors have changed, for example the values to choose from:
+    /// asks the provider again.
+    pub fn refresh(&self) {
+        (self.refresh)();
+    }
 }
 
 /// Registers the actions with the service behind `grant`, again after each of
@@ -176,6 +185,7 @@ pub fn offer<P: Provider>(startup: &Startup, grant: &str, provider: P) -> Offer 
         reason: RefCell::default(),
         changed: Notify::new(),
     });
+    let changed = shared.clone();
     let task = exec::spawn(async move {
         loop {
             let Ok(actions) = service.available().await else {
@@ -188,6 +198,7 @@ pub fn offer<P: Provider>(startup: &Startup, grant: &str, provider: P) -> Offer 
     });
     Offer {
         _task: task.cancel_on_drop(),
+        refresh: Rc::new(move || changed.changed.notify_one()),
     }
 }
 

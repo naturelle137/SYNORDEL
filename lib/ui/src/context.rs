@@ -608,6 +608,11 @@ impl<M: 'static> EventCx<'_, M> {
         }
     }
 
+    /// Content box on the surface, for things that open outside of it.
+    pub fn bounds(&self) -> Rect {
+        self.rect
+    }
+
     pub fn contains(&self, x: i32, y: i32) -> bool {
         x >= 0 && y >= 0 && x < self.rect.w && y < self.rect.h
     }

@@ -5,7 +5,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use synordel_contracts::common::{self, ObjectId, Size};
-use synordel_contracts::compositor::shell_control::{self, Edge, Layer};
+use synordel_contracts::compositor::shell_control::{self, Edge, Layer, WindowPlace};
 use synordel_contracts::compositor::{CursorShape, Theme};
 use synordel_gfx::{Icon, Rect, Scale};
 use synordel_i18n::Locale;
@@ -14,8 +14,8 @@ use synordel_rt::time::Duration;
 
 use super::metrics::Metrics;
 use super::snap::{Direction, Placement, Step, step};
-use super::surface::{Awaiting, Closing, Edges, Id, Kind};
-use super::{Desktop, Effect, PATIENCE, decor};
+use super::surface::{Awaiting, Closing, Edges, Id, Kind, Owner};
+use super::{Desktop, Effect, Expected, PATIENCE, decor};
 
 /// A component that was asked to close a window has this long to do anything
 /// at all.
@@ -29,6 +29,9 @@ const CASCADE: i32 = 32;
 const NOTICE_GAP: i32 = 16;
 /// Part of a window that stays on screen.
 const REACHABLE: i32 = 96;
+/// Windows the shell may wait for, and how long.
+const EXPECTED: usize = 256;
+const EXPECTED_LIMIT: Duration = Duration::from_secs(10);
 
 pub use shell_control::ShellError;
 
@@ -294,7 +297,7 @@ impl Desktop {
                 continue;
             };
             let placement = window.placement;
-            if !self.started && placement == Placement::Free {
+            if !self.started && placement == Placement::Free && !window.placed {
                 // Nobody has seen it: as if the bars had been there first.
                 let (size, min, dialog) = (window.size, window.min, window.dialog);
                 let connection = surface.owner.connection;
@@ -627,6 +630,81 @@ impl Desktop {
         Ok(())
     }
 
+    /// The window of an instance goes to its place, or the next one that fits
+    /// when it is made.
+    pub fn place_window(&mut self, component: String, instance: u64, place: WindowPlace) {
+        let known = self.order.iter().copied().find(|id| {
+            let surface = &self.surfaces[id];
+            let owner = &surface.owner;
+            instance != 0
+                && (owner.instance, &owner.component) == (instance, &component)
+                && surface.window().is_some_and(|window| !window.placed)
+        });
+        if let Some(id) = known {
+            return self.put(id, &place);
+        }
+        let now = self.now;
+        self.expected.retain(|expected| expected.until > now);
+        if self.expected.len() < EXPECTED {
+            self.expected.push(Expected {
+                component,
+                instance,
+                place,
+                until: now + EXPECTED_LIMIT,
+            });
+        }
+    }
+
+    pub(super) fn take_expected(&mut self, owner: &Owner) -> Option<WindowPlace> {
+        let now = self.now;
+        self.expected.retain(|expected| expected.until > now);
+        let fits = |expected: &Expected| {
+            expected.component == owner.component
+                && (expected.instance == 0 || expected.instance == owner.instance)
+        };
+        let at = self.expected.iter().position(fits)?;
+        Some(self.expected.remove(at).place)
+    }
+
+    pub(super) fn put(&mut self, id: Id, place: &WindowPlace) {
+        self.damage_surface(id);
+        let was_shown = self.is_shown(id);
+        let frame = from_contract(&place.frame);
+        // A window that filled the desktop has another size when it leaves it.
+        let free = (!frame.is_empty() && !place.maximized).then(|| self.reachable(frame));
+        let Some(window) = self.surfaces.get_mut(&id).and_then(|s| s.window_mut()) else {
+            return;
+        };
+        window.placed = true;
+        window.context = place.context;
+        window.minimized = place.minimized;
+        if let Some(free) = free {
+            window.free = free;
+        }
+        let placement = match place.maximized && !window.dialog {
+            true => Placement::Maximized,
+            false => Placement::Free,
+        };
+        if place.minimized {
+            self.order.retain(|other| *other != id);
+            self.order.insert(0, id);
+        }
+        if let Some(target) = self.place(id, placement) {
+            self.retarget(id, target, placement, None);
+        }
+        self.damage_surface(id);
+        self.windows_changed = true;
+        self.pointer.moved = true;
+        self.pending = true;
+        if was_shown != self.is_shown(id) {
+            self.update_focus();
+        }
+        // Before the component has asked, it learns this with the answer.
+        if self.surfaces[&id].sent.is_some() {
+            self.tell_state(id);
+        }
+    }
+
     fn layer_id(&self, id: u32) -> Result<Id, ShellError> {
         self.layers
             .contains(&id)
@@ -700,6 +778,15 @@ impl Desktop {
     pub fn set_motion(&mut self, motion: bool) {
         self.motion = motion;
         self.pending = true;
+    }
+
+    pub fn set_key_repeat(&mut self, delay: u32, rate: u32) -> Result<(), ShellError> {
+        if !(100..=5000).contains(&delay) || !(1..=100).contains(&rate) {
+            return Err(ShellError::BadSize);
+        }
+        self.keys.repeat_delay = Duration::from_millis(delay.into());
+        self.keys.repeat_period = Duration::from_secs(1) / rate;
+        Ok(())
     }
 
     /// Unknown layouts are replaced by the one for the language, then the

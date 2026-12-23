@@ -952,3 +952,86 @@ fn windows_that_are_early_get_the_same_place() {
     };
     assert_eq!(place(true), place(false));
 }
+
+#[test]
+fn the_shell_brings_windows_back_to_their_places() {
+    use synordel_contracts::common::Rect as Place;
+    use synordel_contracts::compositor::shell_control::WindowPlace;
+    let place = |context, x, y, width, height| WindowPlace {
+        context,
+        frame: Place {
+            x,
+            y,
+            width,
+            height,
+        },
+        ..Default::default()
+    };
+    let mut stage = Stage::with_shell();
+    let name = || String::from("component-2");
+    let first = stage.window("Eins", 300, 200);
+
+    // Known by its instance, at once.
+    stage.act(|desktop| desktop.place_window(name(), 2, place(0, 100, 90, 402, 337)));
+    stage.settle();
+    assert_eq!(stage.frame_of(first), Rect::new(100, 90, 402, 337));
+
+    // The next ones when they are made, each only once; another context keeps
+    // the keyboard where it is.
+    let far = place(7, 200, 100, 302, 237);
+    stage.act(|desktop| desktop.place_window(name(), 0, far));
+    let maximized = WindowPlace {
+        maximized: true,
+        ..place(0, 0, 0, 10, 10)
+    };
+    stage.act(|desktop| desktop.place_window(name(), 2, maximized));
+    let second = stage.window("Zwei", 300, 200);
+    assert_eq!(stage.focused(), Some(first));
+    let third = stage.window("Drei", 300, 200);
+    assert_eq!(stage.focused(), Some(third));
+    assert_eq!(stage.frame_of(third), AREA);
+    let fourth = stage.window("Vier", 300, 200);
+    let windows = stage.desktop.windows();
+    let of = |id| windows.iter().find(|w| w.id == u64::from(id)).unwrap();
+    assert_eq!(of(second).context, 7);
+    assert_eq!((of(second).frame.x, of(second).frame.width), (200, 302));
+    assert!(of(third).maximized && !of(fourth).maximized);
+    assert_eq!(of(fourth).context, 0);
+
+    // Minimised ones stay so and are the last to come back.
+    let small = WindowPlace {
+        minimized: true,
+        ..place(0, 100, 90, 402, 337)
+    };
+    stage.act(|desktop| desktop.place_window(name(), 0, small.clone()));
+    let fifth = stage.window("Fünf", 300, 200);
+    assert_eq!(stage.focused(), Some(fourth));
+    let windows = stage.desktop.windows();
+    assert_eq!(windows.last().unwrap().id, u64::from(fifth));
+    assert!(windows.last().unwrap().minimized);
+
+    // Nobody waits for ever.
+    stage.act(|desktop| desktop.place_window(name(), 0, small));
+    stage.wait(10_500);
+    stage.act(|desktop| desktop.tick());
+    let sixth = stage.window("Sechs", 300, 200);
+    assert_eq!(stage.focused(), Some(sixth));
+    stage.check("places");
+}
+
+#[test]
+fn repetition_follows_the_settings() {
+    let mut stage = Stage::with_shell();
+    let window = stage.window("Eins", 300, 200);
+    assert!(stage.desktop.set_key_repeat(0, 30).is_err());
+    assert!(stage.desktop.set_key_repeat(400, 0).is_err());
+    stage
+        .act(|desktop| desktop.set_key_repeat(1000, 10))
+        .unwrap();
+    stage.act(|desktop| desktop.key(A, true));
+    stage.wait(950);
+    assert_eq!(stage.typed(window), "a");
+    stage.wait(270);
+    assert_eq!(stage.typed(window), "aaa");
+    stage.act(|desktop| desktop.key(A, false));
+}
