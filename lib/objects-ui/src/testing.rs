@@ -105,6 +105,11 @@ impl System {
         make: impl FnOnce(&mut Kit) -> A + 'static,
         play: impl AsyncFnOnce(Live<A>) + 'static,
     ) {
+        // The store writes the real time, so the interface has the same day.
+        let setup = Setup {
+            wall: synordel_rt::time::unix_time(),
+            ..setup
+        };
         let component = grants.spawn(name, move |startup| async move {
             let mut kit = Kit::new(startup).expect("fonts");
             let app = make(&mut kit);
