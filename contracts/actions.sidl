@@ -10,6 +10,14 @@ enum Effect {
     Irreversible,
 }
 
+/// One allowed value of a parameter.
+struct ParameterChoice {
+    value: Value,
+    label: string,
+    /// Further words for it in any language, lower case.
+    words: list<string>,
+}
+
 struct Parameter {
     name: string,
     /// Label in the user's language.
@@ -18,6 +26,14 @@ struct Parameter {
     /// For `Object`: accepted kinds, empty = any.
     kinds: list<string>,
     required: bool,
+    /// Also takes a `List` of values; the action applies to all of them, in one
+    /// step that is undone as a whole.
+    many: bool,
+    /// Allowed values, empty = free.
+    choices: list<ParameterChoice>,
+    /// Action that makes a missing object from its name (`collection.create`),
+    /// empty = the object must exist.
+    creator: string,
 }
 
 struct ActionDescriptor {
@@ -31,6 +47,13 @@ struct ActionDescriptor {
     effect: Effect,
     /// Object kinds this action is offered on in the desktop.
     applies_to: list<string>,
+    /// What it does with its arguments, in the user's language, for plans and
+    /// previews: `Rename {object} to {name}`. A part in `[…]` is left out when
+    /// a parameter in it has no value.
+    sentence: string,
+    /// How people ask for it, in any language: `benenne {object} in {name} um`,
+    /// `rename {object} to {name}`. The format is described in `lib/intent`.
+    phrases: list<string>,
 }
 
 error ActionError { UnknownAction, BadArguments, Denied, NeedsConsent, Failed, Expired }
@@ -75,6 +98,16 @@ contract synordel.system.Actions version 1 {
     /// Registers a provider; its actions disappear when it ends.
     method register(provider: client<ActionProvider>, actions: list<ActionDescriptor>) ! ActionError;
 
+    /// Language of labels, previews and summaries for this connection, BCP 47;
+    /// the setting `general.locale` by default.
+    oneway set_locale(locale: string);
+    /// Like `invoke` for an irreversible action, with the token the desktop got
+    /// from `Consent.grant` for exactly this action and these arguments.
+    method invoke_with_consent(action: string, arguments: list<Property>, consent: u64) -> Outcome ! ActionError;
+    /// Why the last request of this connection failed: one sentence for the
+    /// user, empty if none did.
+    method reason() -> string;
+
     event changed();
 }
 
@@ -83,4 +116,34 @@ contract synordel.system.ActionProvider version 1 {
     method preview(action: string, arguments: list<Property>) -> string ! ActionError;
     method invoke(action: string, arguments: list<Property>, origin: Origin, author: string) -> Outcome ! ActionError;
     method undo(token: u64) -> string ! ActionError;
+    /// Language of the following texts. The provider registers its actions
+    /// again if their labels depend on it; that replaces the former ones.
+    oneway set_locale(locale: string);
+    /// Why the last request failed: one sentence for the user.
+    method reason() -> string;
+}
+
+/// The user's word on irreversible actions. Held only by the desktop shell:
+/// whoever has this contract speaks for the user.
+contract synordel.system.Consent version 1 {
+    /// A delegate wanted to do something irreversible and was refused with
+    /// `NeedsConsent`.
+    struct Request {
+        id: u64, holder: string, action: string, arguments: list<Property>,
+        /// What would happen, one sentence.
+        preview: string,
+        time: i64,
+    }
+
+    /// The user has seen the preview and agreed. The token works once, for this
+    /// action with these arguments, within two minutes.
+    method grant(action: string, arguments: list<Property>) -> u64 ! ActionError;
+    /// Open requests, oldest first. They expire after ten minutes.
+    method requests() -> list<Request>;
+    /// Lets the delegate repeat this one call within two minutes, or not.
+    /// `Expired`: the request is no longer open.
+    method answer(request: u64, allow: bool) ! ActionError;
+    oneway set_locale(locale: string);
+
+    event requested(request: Request);
 }

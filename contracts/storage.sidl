@@ -89,6 +89,15 @@ contract synordel.storage.ObjectStore version 1 {
     method stats() -> Stats ! StoreError;
     /// Reads every chunk and checks its hash; returns damaged chunks.
     method verify() -> u64 ! StoreError;
+    /// Reverts a transaction by a new one, with the token from
+    /// `Transaction.commit`. `Conflict`, without any effect, if something it
+    /// changed was changed again; `NotFound` for a used or outdated token.
+    method undo(token: u64, origin: Origin, author: string, message: string) -> u64 ! StoreError;
+    /// Like `query`, for results of any size: leaves out the first `skip`
+    /// objects and answers with as many as fit into a message.
+    method query_page(query: Query, skip: u32) -> (objects: list<ObjectInfo>, more: bool) ! StoreError;
+    /// Forgets the snapshot of this generation.
+    method delete_snapshot(generation: u64) ! StoreError;
 
     event changed(id: ObjectId, generation: u64);
 }
@@ -128,4 +137,8 @@ contract synordel.storage.Transaction version 1 {
     /// a token for `undo`.
     method commit() -> (generation: u64, undo: u64) ! StoreError;
     method abort();
+    /// As in `DataObject`, but undone together with the rest.
+    method restore(id: ObjectId, version: VersionId) ! StoreError;
+    method branch(id: ObjectId, name: string, version: VersionId) ! StoreError;
+    method switch_branch(id: ObjectId, name: string) ! StoreError;
 }

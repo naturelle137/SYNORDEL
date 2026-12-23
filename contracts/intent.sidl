@@ -4,6 +4,8 @@ use "actions.sidl";
 /// Turns a goal in the user's words into a plan of typed actions. The
 /// interpreter proposes, the action service decides, the user confirms.
 contract synordel.system.Intent version 1 {
+    /// An object id in `arguments` whose first 15 bytes are zero stands for the
+    /// result of an earlier step; the last byte is its number from 1.
     struct Step { action: string, arguments: list<Property>, description: string, effect: Effect }
     struct Plan {
         id: u64,
@@ -26,4 +28,12 @@ contract synordel.system.Intent version 1 {
     /// Runs the plan; if a step fails all earlier ones are undone.
     method execute(plan: u64) -> Result ! IntentError;
     method undo(token: u64) -> string ! IntentError;
+    /// Like `execute` for a plan with irreversible steps, with one token from
+    /// `Consent.grant` for each of them, in the order of the steps.
+    method execute_with_consent(plan: u64, consents: list<u64>) -> Result ! IntentError;
+    /// Why a goal was not understood, one sentence, and what would work.
+    method advise(text: string, focus: option<ObjectId>) -> (reason: string, suggestions: list<Suggestion>);
+    /// Language of all texts for this connection, BCP 47; the setting
+    /// `general.locale` by default. Goals are understood in every language.
+    oneway set_locale(locale: string);
 }

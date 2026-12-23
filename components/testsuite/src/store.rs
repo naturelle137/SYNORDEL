@@ -156,6 +156,30 @@ impl object_store::Server for Store {
     async fn verify(&self, _: &object_store::Context) -> Result<u64, StoreError> {
         Err(StoreError::Denied)
     }
+
+    async fn undo(
+        &self,
+        _: &object_store::Context,
+        _: u64,
+        _: Origin,
+        _: String,
+        _: String,
+    ) -> Result<u64, StoreError> {
+        Err(StoreError::Denied)
+    }
+
+    async fn query_page(
+        &self,
+        _: &object_store::Context,
+        _: Query,
+        _: u32,
+    ) -> Result<object_store::QueryPageResult, StoreError> {
+        Err(StoreError::Denied)
+    }
+
+    async fn delete_snapshot(&self, _: &object_store::Context, _: u64) -> Result<(), StoreError> {
+        Err(StoreError::Denied)
+    }
 }
 
 impl data_object::Server for Object {
