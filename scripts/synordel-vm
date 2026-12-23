@@ -34,6 +34,15 @@ notify() {
 current() { basename "$(readlink "$home/current" 2>/dev/null)" 2>/dev/null || true; }
 record() { printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M')" "$*" >>"$home/history"; say "$*"; }
 
+# A container started from here would end with this service, and hold its lock.
+wake_box() {
+    local box=${SYNORDEL_BOX:-synordel-dev}
+    command -v cargo >/dev/null && return
+    [[ $(podman inspect -f '{{.State.Running}}' "$box" 2>/dev/null) == true ]] && return
+    systemd-run --user --quiet --collect --wait -p KillMode=none \
+        distrobox enter "$box" -- true
+}
+
 build_and_test() { # commit
     local commit=$1 target=$home/target new=$images/.new
     git -C "$source" checkout --quiet --detach "$commit"
@@ -75,7 +84,7 @@ update() {
         return
     fi
     local log=$home/update.log
-    if ! (build_and_test "$commit") >"$log" 2>&1; then
+    if ! (exec 9>&-; wake_box && build_and_test "$commit") >"$log" 2>&1; then
         printf '%s' "$commit" >"$home/failed"
         record "failed ${commit:0:9}, still using $(current | cut -c1-9), see $log"
         return 1
