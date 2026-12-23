@@ -121,7 +121,11 @@ impl Thread {
                     timerq::Expiry::Thread(self.clone(), token),
                 ))
             };
-            super::block(self, token);
+            // A waker that consumed the token of an earlier wait may be late
+            // and wake us from this one: only our own token counts.
+            while self.is_armed(token) {
+                super::block(self, token);
+            }
             if let Some(timer) = timer {
                 timerq::remove(timer);
             }

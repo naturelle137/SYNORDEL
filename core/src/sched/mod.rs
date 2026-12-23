@@ -177,7 +177,7 @@ unsafe fn finish_switch() {
         result
     };
     match leaving {
-        Some(thread) if relocate => place_elsewhere(thread),
+        Some(thread) if relocate => place(thread, State::Moving, true),
         other => drop(other),
     }
 }
@@ -381,64 +381,76 @@ fn lock_home(thread: &Thread) -> (&'static PerCpu, SpinGuard<'static, RunQueue>)
     }
 }
 
+/// Wakes a sleeping thread. If it is still on its way to sleep nothing has to
+/// be done: `block` sees the consumed token.
 fn unblock(thread: &Arc<Thread>) {
-    let (rank, affinity) = {
-        let (_, _guard) = lock_home(thread);
-        // SAFETY: protected by the lock.
-        let state = unsafe { &mut *thread.state.get() };
-        if state.state != State::Blocked {
-            // Still on its way to sleep; `block` sees the consumed token.
-            return;
-        }
-        state.state = State::Moving;
-        state.slice = SLICE;
-        (state.effective.rank(time::now()), state.affinity)
-    };
-    place(thread.clone(), rank, affinity, false);
+    place(thread.clone(), State::Blocked, false);
 }
 
-/// Places a moving thread with its current profile on another processor.
-fn place_elsewhere(thread: Arc<Thread>) {
-    let (rank, affinity) = {
-        let (_, _guard) = lock_home(&thread);
-        // SAFETY: protected by the lock.
-        let state = unsafe { &*thread.state.get() };
-        (state.effective.rank(time::now()), state.affinity)
-    };
-    place(thread, rank, affinity, true);
-}
-
-/// Queues a thread in state `Moving` on the best processor for the given rank
-/// and affinity. `spread`: do not speculate on this processor becoming free.
-fn place(thread: Arc<Thread>, mut rank: u32, mut affinity: u64, spread: bool) {
+/// Queues a thread that is in state `from` on the best processor. `spread`:
+/// do not speculate on this processor becoming free.
+fn place(thread: Arc<Thread>, from: State, spread: bool) {
     let pinned = Pinned::new();
     let this = pinned.cpu();
     let now = time::now();
-    let (target, mut queue) = loop {
-        let target = select(this, &thread, rank, affinity, spread);
+    let (home, mut queue) = lock_home(&thread);
+    // SAFETY: protected by the lock of the home queue, here and below.
+    let state = unsafe { &mut *thread.state.get() };
+    if state.state != from {
+        return;
+    }
+    state.state = State::Moving;
+    state.slice = SLICE;
+    let mut home = home;
+    loop {
+        // SAFETY: see above.
+        let state = unsafe { &*thread.state.get() };
+        let rank = state.effective.rank(now);
+        let target = select(this, &thread, rank, state.affinity, spread);
+        if core::ptr::eq(target, home) {
+            return enqueue(this, home, queue, thread, now);
+        }
+        // Under the lock of the old home: whoever wants to change the profile
+        // or affinity is either done already or finds the new home.
         thread
             .cpu
             .store(target.id.load(Ordering::Relaxed), Ordering::Release);
-        let queue = target.queue.lock();
-        // Profile and affinity may have changed until this lock was taken.
-        // SAFETY: protected by the lock from here on.
-        let state = unsafe { &*thread.state.get() };
-        rank = state.effective.rank(now);
-        if state.affinity == affinity || state.affinity & target.bit() != 0 {
-            break (target, queue);
+        drop(queue);
+        queue = target.queue.lock();
+        // SAFETY: see above.
+        let affinity = unsafe { &*thread.state.get() }.affinity;
+        if affinity & target.bit() != 0 || affinity & ONLINE.load(Ordering::Relaxed) == 0 {
+            return enqueue(this, target, queue, thread, now);
         }
-        affinity = state.affinity;
-    };
-    let ours = core::ptr::eq(target, this);
-    queue.insert(target, thread, false, now);
-    let running = target.running_rank.load(Ordering::Relaxed);
-    if rank <= running && ours {
+        // The affinity has just changed. `select` may have claimed an idle
+        // processor that gets nothing now.
+        if target.running_rank.load(Ordering::Relaxed) == 0 {
+            IDLE.fetch_or(target.bit(), Ordering::SeqCst);
+        }
+        home = target;
+    }
+}
+
+/// Puts a thread into the locked queue of its home and tells the processor if
+/// that matters to it.
+fn enqueue(
+    this: &'static PerCpu,
+    home: &'static PerCpu,
+    mut queue: SpinGuard<'_, RunQueue>,
+    thread: Arc<Thread>,
+    now: u64,
+) {
+    // SAFETY: protected by the lock.
+    let rank = unsafe { &*thread.state.get() }.effective.rank(now);
+    queue.insert(home, thread, false, now);
+    let running = home.running_rank.load(Ordering::Relaxed);
+    if rank <= running && core::ptr::eq(home, this) {
         queue.schedule_timer_again(this, now);
     } else if rank > running || rank == running && !queue.is_sliced() {
         // In the second case the running thread had no competitor before; its
         // slice starts now.
         drop(queue);
-        ask_to_reschedule(this, target);
+        ask_to_reschedule(this, home);
     }
 }
 
@@ -521,7 +533,7 @@ fn select(
 pub fn start(thread: Arc<Thread>) {
     // SAFETY: nobody else schedules a new thread.
     unsafe { (*thread.state.get()).state = State::Moving };
-    place_elsewhere(thread);
+    place(thread, State::Moving, true);
 }
 
 /// Interrupts the processor on which the thread runs, so that it passes
@@ -588,7 +600,7 @@ fn set_affinity(thread: &Arc<Thread>, affinity: u64) {
             let thread = queue.remove(home, thread);
             state.state = State::Moving;
             drop(queue);
-            place_elsewhere(thread);
+            place(thread, State::Moving, true);
         }
         // The next placement respects it.
         _ => {}

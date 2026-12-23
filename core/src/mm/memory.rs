@@ -34,6 +34,9 @@ impl Account {
     }
 
     pub fn charge(&self, bytes: u64) -> Result<()> {
+        if frames::is_exhausted() {
+            return Err(Error::NoMemory);
+        }
         let before = self.used.fetch_add(bytes, Ordering::Relaxed);
         if before.saturating_add(bytes) > self.limit {
             self.used.fetch_sub(bytes, Ordering::Relaxed);

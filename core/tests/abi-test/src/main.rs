@@ -90,6 +90,7 @@ const TESTS: &[(&str, Test)] = &[
     ("memory-protect", memory::protect),
     ("memory-slice", memory::slice),
     ("memory-large", memory::large),
+    ("memory-exhausted", memory::exhausted),
     ("channel", ipc::messages),
     ("channel-handles", ipc::transfers),
     ("channel-faults", ipc::faults),

@@ -230,3 +230,55 @@ pub fn large(env: &Env) -> Outcome {
     check!(ok!(stats(env.domain)).memory_bytes <= before + 64 * PAGE);
     Ok(())
 }
+
+/// Takes all memory of the machine: calls fail in an orderly way, and after
+/// giving it back everything works again. Only in small machines, because the
+/// host has to provide what we touch.
+pub fn exhausted(env: &Env) -> Outcome {
+    if env.system().memory_total > 1 << 30 {
+        env.log("machine too large, exhaustion not tested");
+        return Ok(());
+    }
+    let commit = memory_flags::COMMIT.into();
+    let free = env.system().memory_free;
+    // Large pieces first, then the rest.
+    let mut blocks = [0u64; 1100];
+    let mut count = 0;
+    for size in [1 << 20, 16 * PAGE, PAGE] {
+        while count < blocks.len()
+            && let Ok(memory) = memory_create(size, commit)
+        {
+            blocks[count] = memory;
+            count += 1;
+        }
+    }
+    check!(memory_create(PAGE, commit) == Err(Error::NoMemory));
+    // Messages may use a part of what the kernel keeps for itself.
+    let mut channels = [[0u64; 2]; 16];
+    let mut last = Ok(());
+    for pair in &mut channels {
+        *pair = ok!(channel());
+        while last.is_ok() {
+            last = send(pair[0], &[1; 4000], &[]);
+        }
+        if last != Err(Error::Full) {
+            break;
+        }
+        last = Ok(());
+    }
+    check!(last == Err(Error::NoMemory));
+    let options = DomainOptions::default();
+    check!(Child::start(env, "hopeless", crate::child::ECHO, &options).is_err());
+    for handle in channels.iter().flatten().chain(&blocks) {
+        if *handle != 0 {
+            ok!(handle_close(*handle));
+        }
+    }
+    // Back to normal.
+    check!(env.system().memory_free + (4 << 20) > free);
+    let child = ok!(Child::start(env, "hopeful", crate::child::ECHO, &options));
+    ok!(send(child.channel, b"alive", &[]));
+    let mut buffer = [0u8; 8];
+    check!(ok!(receive_blocking(child.channel, &mut buffer)) == (5, 0));
+    Ok(())
+}

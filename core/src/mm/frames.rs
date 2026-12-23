@@ -3,6 +3,8 @@
 //! Free blocks are linked through their own first bytes; one byte per frame
 //! records where a free block starts and how large it is.
 
+use core::sync::atomic::{AtomicU64, Ordering};
+
 use synordel_abi::boot::{MemoryRegion, memory_kind};
 use synordel_abi::{Error, Result};
 
@@ -37,6 +39,10 @@ struct Buddy {
 
 // SAFETY: the raw pointer refers to memory owned by the allocator.
 unsafe impl Send for Buddy {}
+
+/// Copies of `Buddy::free` and `Buddy::reserve` for a look without the lock.
+static FREE_FRAMES: AtomicU64 = AtomicU64::new(0);
+static RESERVE: AtomicU64 = AtomicU64::new(0);
 
 static FRAMES: SpinLock<Buddy> = SpinLock::new(Buddy {
     state: core::ptr::null_mut(),
@@ -109,12 +115,14 @@ impl Buddy {
             self.push(frame + (1 << found), found);
         }
         self.free -= 1 << order;
+        FREE_FRAMES.store(self.free, Ordering::Relaxed);
         Some(frame)
     }
 
     fn release(&mut self, mut frame: u64, mut order: usize) {
         debug_assert!(self.state_of(frame) & FREE == 0, "frame freed twice");
         self.free += 1 << order;
+        FREE_FRAMES.store(self.free, Ordering::Relaxed);
         while order + 1 < ORDERS {
             let buddy = frame ^ (1 << order);
             if buddy + (1 << order) > self.limit || self.state_of(buddy) != FREE | order as u8 {
@@ -182,6 +190,7 @@ pub fn init(regions: &[MemoryRegion]) {
     }
     frames.total = frames.free;
     frames.reserve = (frames.total / 32).min(16 * 256);
+    RESERVE.store(frames.reserve, Ordering::Relaxed);
 }
 
 /// Hands over more memory, e.g. what the loader has left behind.
@@ -250,6 +259,12 @@ pub unsafe fn free_contiguous(physical: u64, count: u64) {
     FRAMES
         .lock()
         .release_run(physical / PAGE, physical / PAGE + count);
+}
+
+/// Whether half of the kernel reserve is gone. Then the kernel refuses to
+/// build structures for ring 3 as well and keeps the rest for itself.
+pub fn is_exhausted() -> bool {
+    FREE_FRAMES.load(Ordering::Relaxed) < RESERVE.load(Ordering::Relaxed) / 2
 }
 
 pub struct Usage {
