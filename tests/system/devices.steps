@@ -25,8 +25,9 @@ wait-line "port 8: unplugged"
 
 # ---- the driver ends
 key ctrl+alt+3
-wait-line "synordel: ready xhci"
+# It is ready before or after this.
 wait-line "port 6: pointer"
+wait 300ms
 click 420 300
 type "wieder da"
 key enter

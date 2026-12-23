@@ -94,8 +94,9 @@ click 786 382
 # ---- the next day: nobody is greeted, the views are where they were
 again
 wait-line "synordel: desktop ready" 60s
-wait-line "synordel: ready monitor"
-wait-line "synordel: ready console"
+# In any order.
+wait-seen "synordel: ready monitor"
+wait-seen "synordel: ready console"
 wait 1500ms
 screenshot 16-again
 key ctrl+alt+3
