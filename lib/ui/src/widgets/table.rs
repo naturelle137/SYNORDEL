@@ -433,6 +433,7 @@ impl<M: 'static> Widget<M> for Heading<M> {
                         state.current =
                             (state.current + 1).min(self.columns.len().saturating_sub(1));
                     }
+                    Key::Enter | Key::Space if key.repeat => {}
                     Key::Enter | Key::Space => self.sort_by(state.current, cx),
                     _ => return,
                 }

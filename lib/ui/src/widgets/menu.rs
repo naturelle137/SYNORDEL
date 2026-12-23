@@ -507,7 +507,7 @@ impl<M: Clone + 'static> Widget<M> for Menu<M> {
                     Key::Home => self.set_current(state, self.step(None, true), cx),
                     Key::End => self.set_current(state, self.step(None, false), cx),
                     Key::Enter | Key::Space => {
-                        if let Some(index) = state.current {
+                        if let Some(index) = state.current.filter(|_| !key.repeat) {
                             self.choose(state, index, cx);
                         }
                     }

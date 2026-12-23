@@ -988,8 +988,17 @@ impl<A: App> Ui<A> {
             return;
         }
         self.settle();
+        // Held a little too long, a key must not do things again and again;
+        // only ways are gone on.
+        let moves = matches!(
+            key,
+            Key::Left | Key::Right | Key::Up | Key::Down | Key::PageUp | Key::PageDown | Key::F(3)
+        );
         if let Some(message) = self.shortcut(event) {
-            return self.update(message);
+            if !event.repeat || moves {
+                self.update(message);
+            }
+            return;
         }
         match key {
             Key::Tab if !modifiers.control && !modifiers.alt => self.focus_next(modifiers.shift),

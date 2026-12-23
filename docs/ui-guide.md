@@ -169,6 +169,7 @@ Tab and Shift+Tab visit everything that can be used, in reading order; arrow
 keys move inside of lists, tabs and groups. The editor keeps Tab for the text,
 Shift+Tab leaves it. Give frequent actions a `.shortcut(Shortcut::ctrl('n'), …)`
 and show it in the menu; on a disabled button it does nothing.
+A held key repeats only ways (arrows, pages, F3) and text, never an action.
 
 ## Running and testing
 

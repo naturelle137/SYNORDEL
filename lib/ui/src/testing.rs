@@ -365,6 +365,23 @@ impl<A: App> Stage<A> {
         }
     }
 
+    /// Holds a key so long that it repeats this often.
+    pub fn hold_key(&mut self, key: Key, repeats: usize) {
+        let modifiers = self.modifiers;
+        for (down, repeat) in core::iter::once((true, false))
+            .chain(core::iter::repeat_n((true, true), repeats))
+            .chain([(false, false)])
+        {
+            self.input(Input::Key(KeyEvent {
+                usage: usage(key),
+                down,
+                repeat,
+                text: String::new(),
+                modifiers,
+            }));
+        }
+    }
+
     /// Presses a key together with the ones held.
     pub fn key(&mut self, key: Key) {
         let usage = usage(key);

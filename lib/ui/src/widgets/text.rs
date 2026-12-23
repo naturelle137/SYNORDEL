@@ -613,7 +613,7 @@ impl<M: Clone + 'static> Widget<M> for RichText<M> {
                         state.current = Some(links[next]);
                         return cx.handled();
                     }
-                    crate::Key::Enter => {
+                    crate::Key::Enter if !key.repeat => {
                         let chosen = state.current.and_then(|i| self.spans[i].1.link.clone());
                         if let Some(message) = chosen {
                             cx.emit(message);

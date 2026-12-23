@@ -579,7 +579,9 @@ impl<M: Clone + 'static> Plane<M> {
                 self.show(state, next, children, cx);
             }
             (_, Key::Enter) => {
-                if let (Some(id), Some(on_activate)) = (current, &self.on_activate) {
+                if let (Some(id), Some(on_activate)) = (current, &self.on_activate)
+                    && !key.repeat
+                {
                     cx.emit(on_activate(id));
                 }
             }

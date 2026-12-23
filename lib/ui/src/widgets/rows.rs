@@ -248,7 +248,9 @@ impl<M: Clone + 'static> Rows<M> {
             Key::End => last,
             Key::Enter => {
                 if let (Some(caret), Some(on_activate)) = (caret, &self.on_activate) {
-                    cx.emit(on_activate(caret));
+                    if !event.repeat {
+                        cx.emit(on_activate(caret));
+                    }
                     cx.handled();
                 }
                 return;

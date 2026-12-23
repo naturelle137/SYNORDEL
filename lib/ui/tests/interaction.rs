@@ -532,6 +532,34 @@ fn keys_and_state_follow_the_row() {
 }
 
 #[test]
+fn a_held_key_does_things_once() {
+    let mut s = stage(|p| {
+        let selection = p.log.iter().rev().find_map(|m| match m {
+            Msg::Select(selection) => Some(selection.clone()),
+            _ => None,
+        });
+        list(5, |row| text(row.index.to_string()))
+            .label("rows")
+            .selection(&selection.unwrap_or_default())
+            .on_select(Msg::Select)
+            .on_activate(Msg::Activate)
+            .element()
+            .fill()
+            .shortcut(Shortcut::key(Key::Delete), Msg::On(true))
+            .shortcut(Shortcut::key(Key::PageDown), Msg::Tick)
+    });
+    s.keys("Tab");
+    s.hold_key(Key::Down, 2);
+    s.hold_key(Key::Enter, 5);
+    s.hold_key(Key::Delete, 5);
+    let log = &s.app().log;
+    // Three steps down from nothing, then opened once.
+    let opened = log.iter().filter(|m| matches!(m, Msg::Activate(_)));
+    assert_eq!(opened.collect::<Vec<_>>(), [&Msg::Activate(2)]);
+    assert_eq!(log.iter().filter(|m| **m == Msg::On(true)).count(), 1);
+}
+
+#[test]
 fn a_disabled_button_has_no_keys() {
     let mut s = stage(|p| {
         button("on")
