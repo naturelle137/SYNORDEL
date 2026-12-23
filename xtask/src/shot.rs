@@ -24,6 +24,7 @@ Steps, separated by new lines or `;`, `#` starts a comment:
   wait 500ms | 2s                       pause
   wait-line \"text\" [30s]                until a serial line contains the text
   wait-seen \"text\" [30s]                the same, earlier lines count, too
+  count \"text\" 1                      exactly this many lines contain the text by now
   wait-exit [30s]                       until the machine is switched off without an error
   again [30s]                           the same, then switched on with the same disks
   settle [10s]                          until the picture stays the same for 0.6 s
@@ -39,6 +40,7 @@ Steps, separated by new lines or `;`, `#` starts a comment:
   plug usb-mouse NAME                   connects a USB device
   unplug NAME                           removes it again
   screenshot NAME                       writes OUT/NAME.png
+  cut-power                             ends the machine without warning, switches it on again
 
 The first lines of a script can change the system it runs on:
   #! only init pci display              keeps these components of the system
@@ -76,6 +78,11 @@ pub struct Options {
     /// Print the complete serial log instead of its last lines.
     #[arg(long)]
     full_log: bool,
+    /// After the script, plays steps from standard input until it ends. Each
+    /// line is answered with `ok` or `error: …`; an error ends only its line.
+    /// `serial.log` is brought up to date after each line.
+    #[arg(long)]
+    live: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -83,6 +90,7 @@ enum Step {
     Wait(Duration),
     WaitLine(String, Duration),
     WaitSeen(String, Duration),
+    Count(String, usize),
     WaitExit(Duration),
     Again(Duration),
     Settle(Duration),
@@ -98,6 +106,7 @@ enum Step {
     Plug(String, String),
     Unplug(String),
     Screenshot(String),
+    CutPower,
 }
 
 type Point = (u32, u32);
@@ -175,7 +184,7 @@ pub fn shot(options: &Options) -> Result<()> {
         source.push('\n');
         source.push_str(steps);
     }
-    if source.trim().is_empty() {
+    if source.trim().is_empty() && !options.live {
         source = "wait 3s\nsettle 30s\nscreenshot screen".to_owned();
     }
     // Mistakes in the script are reported before anything is compiled.
@@ -196,15 +205,24 @@ pub fn shot(options: &Options) -> Result<()> {
     session.command_line = options.cmdline.clone();
     session.data = options.data.clone();
     let mut session = Session::start(&session)?;
-    let result = play(
+    let path = out.join("serial.log");
+    let mut result = play(
         &mut session,
         &source,
         options.layout,
         options.machine.patience(),
         &out,
     );
+    if options.live && result.is_ok() {
+        result = live(
+            &mut session,
+            options.layout,
+            options.machine.patience(),
+            &out,
+            &path,
+        );
+    }
     let log = session.log()?;
-    let path = out.join("serial.log");
     fs::write(&path, log)?;
     let lines: Vec<&str> = log.lines().collect();
     let skip = if options.full_log {
@@ -217,6 +235,37 @@ pub fn shot(options: &Options) -> Result<()> {
         println!("{line}");
     }
     result
+}
+
+/// Plays what arrives on standard input, for a person or an agent who looks at
+/// the pictures between the steps.
+fn live(
+    session: &mut Session,
+    layout: Layout,
+    patience: u32,
+    out: &Path,
+    log: &Path,
+) -> Result<()> {
+    let mut player = Player {
+        session,
+        layout,
+        patience,
+        out,
+    };
+    println!("ok");
+    for line in std::io::stdin().lines() {
+        let result = parse(&line?).and_then(|steps| {
+            steps.iter().try_for_each(|(text, step)| {
+                player.play(step).with_context(|| format!("step `{text}`"))
+            })
+        });
+        fs::write(log, player.session.log()?)?;
+        match result {
+            Ok(()) => println!("ok"),
+            Err(error) => println!("error: {error:#}"),
+        }
+    }
+    Ok(())
 }
 
 /// Runs the steps of a script; pictures go to `out`. `patience` multiplies
@@ -268,6 +317,11 @@ impl Player<'_> {
             Step::WaitSeen(text, timeout) => {
                 self.session.wait_seen(text, *timeout * self.patience)?;
             }
+            Step::Count(text, expected) => {
+                let log = self.session.log()?;
+                let found = log.lines().filter(|line| line.contains(text)).count();
+                ensure!(found == *expected, "{found} lines contain `{text}`");
+            }
             Step::WaitExit(timeout) => self.wait_exit(*timeout)?,
             Step::Again(timeout) => {
                 self.wait_exit(*timeout)?;
@@ -318,6 +372,10 @@ impl Player<'_> {
                 self.session.screenshot(&path)?;
                 println!("{}", path.display());
             }
+            Step::CutPower => {
+                self.session.cut_power();
+                self.session.again()?;
+            }
         }
         Ok(())
     }
@@ -354,14 +412,19 @@ impl Player<'_> {
 
     fn press(&mut self, chord: &[&'static str], time: Duration) -> Result<()> {
         // Modifiers first, one event per report: a keyboard does the same.
-        for down in [true, false] {
-            for event in keyboard::events(chord, down) {
+        let mut events = keyboard::events(chord, true);
+        if !time.is_zero() {
+            for event in events.drain(..) {
                 self.send(event)?;
             }
-            if down {
-                thread::sleep(time);
-            }
+            thread::sleep(time);
         }
+        events.extend(keyboard::events(chord, false));
+        // Together, or a pause of a busy host would hold the key down until it
+        // repeats. The keyboard of QEMU gives one event to each report.
+        let count = events.len() as u32;
+        self.session.input(events)?;
+        thread::sleep(GAP * count);
         Ok(())
     }
 
@@ -490,6 +553,10 @@ fn step(words: &[String]) -> Result<Step> {
         ["wait-line", text, time] => Step::WaitLine(text.to_owned(), duration(time)?),
         ["wait-seen", text] => Step::WaitSeen(text.to_owned(), Duration::from_secs(30)),
         ["wait-seen", text, time] => Step::WaitSeen(text.to_owned(), duration(time)?),
+        ["count", text, number] => Step::Count(
+            text.to_owned(),
+            number.parse().context("expected a number")?,
+        ),
         ["wait-exit"] => Step::WaitExit(Duration::from_secs(30)),
         ["wait-exit", time] => Step::WaitExit(duration(time)?),
         ["again"] => Step::Again(Duration::from_secs(30)),
@@ -528,6 +595,7 @@ fn step(words: &[String]) -> Result<Step> {
             );
             Step::Screenshot(name.trim_end_matches(".png").to_owned())
         }
+        ["cut-power"] => Step::CutPower,
         _ => bail!("unknown step or wrong arguments, see `cargo xtask shot --help`"),
     })
 }

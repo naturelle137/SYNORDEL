@@ -21,6 +21,9 @@ parallel use different target directories; machines never share files.
 cargo xtask shot -c 'wait-line "desktop ready"; key ctrl+space; type "Notiz"; settle; screenshot intent'
 ```
 
+`--live` plays steps from standard input after the script: look at a picture,
+decide, send the next line. Each line is answered with `ok` or `error: …`.
+
 On an overloaded host OVMF can end in an endless loop before the loader
 starts (reason: `FIRMWARE_LIMIT` in `src/session.rs`). Every command notices
 this after a minute and starts the machine again; time limits of tests begin
@@ -68,7 +71,7 @@ service or driver that needs its own test in the running system gets it there.
 
 Then every file `tests/system/*.steps` is one boot of the complete system and a
 script for `cargo xtask shot`; a step that fails is a failed test. Assert with
-`wait-line`. Lines like `#! only init pci display`,
+`wait-line` and `count`. Lines like `#! only init pci display`,
 `#! with system/test-surfaces.toml` and `#! without demo-bad` at its beginning
 change the components of the system. Pictures land in `<target>/synordel/test/<name>/`. Lines of the
 guest like `test <name> ... ok` or `test <name> ... FAILED: <reason>` are
