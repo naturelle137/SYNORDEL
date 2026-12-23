@@ -4,6 +4,7 @@
 use alloc::vec::Vec;
 
 use crate::error::{Error, Result};
+use crate::text::IN_NAME;
 use crate::types::*;
 
 /// object id, segment → object record
@@ -24,7 +25,7 @@ pub(crate) const KIND: u8 = 0x07;
 pub(crate) const RECENT: u8 = 0x08;
 /// term → nothing
 pub(crate) const TERM: u8 = 0x09;
-/// term, 0, object id → where it occurs
+/// 0 = in the name or 1 = only elsewhere, term, 0, object id → places
 pub(crate) const POSTING: u8 = 0x0a;
 /// object id, segment → terms of the object
 pub(crate) const TERMS_OF: u8 = 0x0b;
@@ -94,10 +95,16 @@ pub(crate) fn recent(modified: i64, id: &ObjectId) -> Vec<u8> {
     let n = !((modified as u64) ^ (1 << 63));
     Key::new(RECENT).u64(n).id(id).done()
 }
-pub(crate) fn posting(term: &str, id: &ObjectId) -> Vec<u8> {
+/// Start of the postings of a term, in names or elsewhere.
+pub(crate) fn postings(in_name: bool, term: &[u8]) -> Vec<u8> {
     Key::new(POSTING)
-        .raw(term.as_bytes())
+        .raw(&[!in_name as u8])
+        .raw(term)
         .raw(&[0])
+        .done()
+}
+pub(crate) fn posting(term: &str, places: u8, id: &ObjectId) -> Vec<u8> {
+    Key(postings(places & IN_NAME != 0, term.as_bytes()))
         .id(id)
         .done()
 }
@@ -121,6 +128,14 @@ pub(crate) fn relation_parts(key: &[u8]) -> Result<(&str, ObjectId)> {
         core::str::from_utf8(kind).map_err(|_| Error::Corrupt)?,
         ObjectId(id.try_into().map_err(|_| Error::Corrupt)?),
     ))
+}
+
+/// The object id most keys have after the table byte.
+pub(crate) fn leading_id(key: &[u8]) -> Result<ObjectId> {
+    key.get(1..17)
+        .and_then(|id| id.try_into().ok())
+        .map(ObjectId)
+        .ok_or(Error::Corrupt)
 }
 
 pub(crate) fn hash_at(key: &[u8], at: usize) -> Result<[u8; 32]> {

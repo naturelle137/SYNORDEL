@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["abi", "boot", "core", "xtask", "lib/idl", "lib/idl/compiler", "lib/idl-macros", "lib/contracts", "lib/rt", "lib/rt/sys", "lib/rt/selftest", "lib/store", "lib/gfx", "lib/ui", "lib/i18n", "lib/i18n/macros", "tools/assets", "components/hello"]
+members = ["abi", "boot", "core", "core/tests/abi-test", "xtask", "lib/idl", "lib/idl/compiler", "lib/idl-macros", "lib/contracts", "lib/rt", "lib/rt/sys", "lib/rt/selftest", "lib/store", "lib/gfx", "lib/ui", "lib/i18n", "lib/i18n/macros", "tools/assets", "components/hello"]
 # Crates that build and test on the host. Loader, kernel and components are
 # built for their own targets by `cargo xtask build`.
 default-members = ["abi", "xtask", "lib/idl", "lib/idl/compiler", "lib/idl-macros", "lib/contracts", "lib/rt", "lib/rt/sys", "lib/rt/selftest", "components/hello", "lib/store", "lib/gfx", "lib/ui", "lib/i18n", "lib/i18n/macros", "tools/assets"]
@@ -28,6 +28,12 @@ synordel-i18n-macros = { path = "lib/i18n/macros" }
 [profile.dev]
 panic = "abort"
 opt-level = 1
+
+# Hashing and the randomised store tests are unbearable without it.
+[profile.dev.package.blake3]
+opt-level = 3
+[profile.dev.package.synordel-store]
+opt-level = 3
 
 [profile.release]
 panic = "abort"

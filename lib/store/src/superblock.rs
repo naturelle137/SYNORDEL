@@ -115,6 +115,10 @@ impl Superblock {
         uuid.copy_from_slice(&raw[24..40]);
         let mut root = [0; 24];
         root.copy_from_slice(&raw[184..208]);
+        // Far beyond anything real, and low enough to count on from.
+        if (0..10).any(|i| i != 2 && number(i) >> 60 != 0) {
+            return Err(Error::Corrupt);
+        }
         let capacity = number(0);
         let geometry = Geometry::new(capacity)?;
         let entries = u32_at(raw, 20) as usize;

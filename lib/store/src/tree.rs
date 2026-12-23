@@ -50,7 +50,8 @@ impl<'a, B: BlockIo> Tree<'a, B> {
         Ok(page)
     }
 
-    async fn leaf(&self, key: &[u8]) -> Result<Option<Rc<Page>>> {
+    /// Page that holds `key` if anything does.
+    pub async fn leaf(&self, key: &[u8]) -> Result<Option<Rc<Page>>> {
         if self.root.is_null() {
             return Ok(None);
         }
@@ -62,13 +63,8 @@ impl<'a, B: BlockIo> Tree<'a, B> {
     }
 
     pub async fn get(&self, key: &[u8]) -> Result<Option<Vec<u8>>> {
-        self.get_with(key, <[u8]>::to_vec).await
-    }
-
-    /// Looks at a value without copying it.
-    pub async fn get_with<R>(&self, key: &[u8], f: impl FnOnce(&[u8]) -> R) -> Result<Option<R>> {
         Ok(match self.leaf(key).await? {
-            Some(page) => page.find(key).ok().map(|i| f(page.cell(i).value)),
+            Some(page) => page.find(key).ok().map(|i| page.cell(i).value.to_vec()),
             None => None,
         })
     }

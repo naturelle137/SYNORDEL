@@ -1,8 +1,9 @@
 //! Finding objects.
 //!
-//! Words are looked up in the list of all terms: from three characters on
-//! anywhere inside a term (so `erklärung` finds `Steuererklärung`), shorter
-//! ones at its beginning. Names count more than properties, properties more
+//! A word of three or more characters is found anywhere inside another (so
+//! `erklärung` finds `Steuererklärung`) by going through the list of all
+//! terms. One or two characters match the beginning of words in the name and
+//! whole words elsewhere; anything else would be noise. Names count more than properties, properties more
 //! than content; within the same score the most recent change comes first.
 
 use alloc::vec::Vec;
@@ -13,6 +14,9 @@ use crate::keys::{self, Key};
 use crate::text::{IN_NAME, IN_PROPERTY, Word, query_words};
 use crate::tree::Tree;
 use crate::types::*;
+
+/// Characters from which on a word may be anywhere in another.
+const ANYWHERE: usize = 3;
 
 /// Candidates sorted by id, with a score.
 type Hits = Vec<(ObjectId, u32)>;
@@ -99,9 +103,10 @@ impl<B: BlockIo> Tree<'_, B> {
 
     async fn load_hits(&self, query: &Query, hits: Hits, limit: usize) -> Result<Vec<ObjectInfo>> {
         let mut order = Vec::new();
+        let mut leaf = None;
         for (id, score) in hits {
             // Erased objects stay in the indices until they are cleaned up.
-            if let Some((recovery, modified)) = self.object_glance(&id).await?
+            if let Some((recovery, modified)) = self.object_glance(&id, &mut leaf).await?
                 && wanted(query.recovery, recovery)
             {
                 order.push((score, modified, id));
@@ -147,45 +152,58 @@ impl<B: BlockIo> Tree<'_, B> {
             .into_iter()
             .flatten()
         {
-            for (term, quality) in self.matching_terms(text).await? {
-                let prefix = Key::new(keys::POSTING).raw(&term).raw(&[0]).done();
-                let mut cursor = self.seek(&prefix).await?;
-                while let Some(key) = cursor.key()
-                    && key.starts_with(&prefix)
-                {
-                    let places = cursor.value().first().copied().unwrap_or(0);
-                    let place = match places {
-                        p if p & IN_NAME != 0 => 300,
-                        p if p & IN_PROPERTY != 0 => 200,
-                        _ => 100,
-                    };
-                    hits.push((keys::trailing_id(key)?, place + quality));
-                    cursor.next().await?;
+            let short = text.chars().count() < ANYWHERE;
+            let text = text.as_bytes();
+            if short {
+                // Beginnings in names, but only the whole word elsewhere.
+                let mut names = keys::postings(true, text);
+                names.pop();
+                self.add_postings(&names, text, &mut hits).await?;
+                let elsewhere = keys::postings(false, text);
+                self.add_postings(&elsewhere, text, &mut hits).await?;
+                continue;
+            }
+            for term in self.terms_with(text).await? {
+                for in_name in [true, false] {
+                    let prefix = keys::postings(in_name, &term);
+                    self.add_postings(&prefix, text, &mut hits).await?;
                 }
             }
         }
         Ok(unique(hits))
     }
 
-    async fn matching_terms(&self, text: &str) -> Result<Vec<(Vec<u8>, u32)>> {
-        let text_bytes = text.as_bytes();
-        let anywhere = text.chars().count() >= 3;
-        let table = Key::new(keys::TERM).done();
-        let start = if anywhere {
-            table.clone()
-        } else {
-            keys::term(text)
-        };
+    /// Scores all postings whose keys start with `prefix`.
+    async fn add_postings(&self, prefix: &[u8], text: &[u8], hits: &mut Hits) -> Result<()> {
+        let mut cursor = self.seek(prefix).await?;
+        while let Some(key) = cursor.key()
+            && key.starts_with(prefix)
+        {
+            let place = match cursor.value().first().copied().unwrap_or(0) {
+                p if p & IN_NAME != 0 => 300,
+                p if p & IN_PROPERTY != 0 => 200,
+                _ => 100,
+            };
+            let (term, id) = key.split_last_chunk::<16>().ok_or(Error::Corrupt)?;
+            let end = term.len().saturating_sub(1);
+            let term = term.get(2..end).ok_or(Error::Corrupt)?;
+            let quality = match term.strip_prefix(text) {
+                Some([]) => 30,
+                Some(_) => 20,
+                None => 10,
+            };
+            hits.push((ObjectId(*id), place + quality));
+            cursor.next().await?;
+        }
+        Ok(())
+    }
+
+    async fn terms_with(&self, text: &[u8]) -> Result<Vec<Vec<u8>>> {
         let mut out = Vec::new();
-        let mut cursor = self.seek(&start).await?;
-        while let Some(term) = cursor.key().and_then(|k| k.strip_prefix(&table[..])) {
-            if term.starts_with(text_bytes) {
-                let exact = term.len() == text_bytes.len();
-                out.push((term.to_vec(), if exact { 30 } else { 20 }));
-            } else if !anywhere {
-                break;
-            } else if term.windows(text_bytes.len()).any(|w| w == text_bytes) {
-                out.push((term.to_vec(), 10));
+        let mut cursor = self.seek(&[keys::TERM]).await?;
+        while let Some(term) = cursor.key().and_then(|k| k.strip_prefix(&[keys::TERM])) {
+            if term.windows(text.len()).any(|w| w == text) {
+                out.push(term.to_vec());
             }
             cursor.next().await?;
         }

@@ -44,7 +44,7 @@ impl<B: BlockIo> Inner<B> {
                         });
                     }
                     // Freeing needs space first; try with less.
-                    Err(Error::NoSpace) if budget > 1 => budget /= 4,
+                    Err(Error::NoSpace | Error::TooLarge) if budget > 1 => budget /= 4,
                     Err(e) => return Err(e),
                 },
                 Err(Error::NoSpace | Error::TooLarge) if budget > 1 => budget /= 4,
@@ -238,9 +238,9 @@ impl<B: BlockIo> Txn<B> {
         {
             let mut terms = decode_terms(&raw)?;
             while *left > 0
-                && let Some((term, _)) = terms.pop_last()
+                && let Some((term, places)) = terms.pop_last()
             {
-                self.remove_posting(&term, &id).await?;
+                self.remove_posting(&term, places, &id).await?;
                 *left -= 1;
             }
             if terms.is_empty() {

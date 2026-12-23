@@ -99,12 +99,12 @@ fn quarter_of_a_gigabyte_is_streamed_and_shared() {
 fn performance() {
     run(async {
         const OBJECTS: usize = 100_000;
-        let store = fresh(1 << 20).await;
+        let store = fresh(1 << 18).await;
         let mut rng = Rng::new(1);
         let syllables = [
             "ka", "ro", "mi", "ste", "nu", "ber", "lo", "fa", "gen", "tu",
         ];
-        let mut word = |rng: &mut Rng| {
+        let word = |rng: &mut Rng| {
             let n = 2 + rng.below(3);
             (0..n).map(|_| *rng.pick(&syllables)).collect::<String>()
         };
@@ -148,7 +148,7 @@ fn performance() {
         drop(store);
         let (reads, _) = disk.transfers();
         let start = Instant::now();
-        let store = mount(disk.clone(), 2).await.unwrap();
+        let store = mount(disk.clone(), 3).await.unwrap();
         println!(
             "mount: {:?}, {} blocks read",
             start.elapsed(),
@@ -195,25 +195,34 @@ fn performance() {
         }
         println!("info: {:?} each", start.elapsed() / 20_000);
 
-        let mut heads = vec![];
-        for _ in 0..2000 {
-            heads.push(store.info(*rng.pick(&ids)).await.unwrap());
+        for (what, edits) in [("one word", 1), ("every word", 60)] {
+            let mut took = std::time::Duration::ZERO;
+            let mut blocks = 0;
+            for _ in 0..1000 {
+                let id = *rng.pick(&ids);
+                let text = store.read(id, None).await.unwrap();
+                let text = String::from_utf8(text).unwrap();
+                let mut words: Vec<String> = text.split(' ').map(String::from).collect();
+                for _ in 0..edits {
+                    let at = rng.below(words.len());
+                    words[at] = word(&mut rng);
+                }
+                let head = store.info(id).await.unwrap().head;
+                let writes = disk.transfers().1;
+                let start = Instant::now();
+                store
+                    .commit(id, head, words.join(" ").as_str(), cause("edit"))
+                    .await
+                    .unwrap();
+                took += start.elapsed();
+                blocks += disk.transfers().1 - writes;
+            }
+            println!(
+                "commit of a note, {what} changed: {:?}, {} blocks written",
+                took / 1000,
+                blocks / 1000
+            );
         }
-        let writes = disk.transfers().1;
-        let start = Instant::now();
-        for o in &heads {
-            // A picked object may come twice.
-            let head = store.info(o.id).await.unwrap().head;
-            store
-                .commit(o.id, head, "kurze Notiz, geändert", cause("edit"))
-                .await
-                .unwrap();
-        }
-        println!(
-            "commit of a note: {:?} each, {} blocks written",
-            start.elapsed() / 2000,
-            (disk.transfers().1 - writes) / 2000
-        );
 
         let data = rng.bytes(256 << 20);
         let start = Instant::now();

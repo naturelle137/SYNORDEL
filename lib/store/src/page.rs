@@ -144,8 +144,12 @@ impl Page {
                 return Err(Error::Corrupt);
             }
             let (key, value) = (usize::from(page.0[at]), u16_at(&page.0[..], at + 1));
-            let bad_pointer = page.level() > 0 && value != POINTER;
-            if at + CELL + key + value > BLOCK_SIZE || bad_pointer {
+            let whole_key = key + usize::from(page.0[5]);
+            let bad = match page.level() {
+                0 => value > MAX_VALUE || whole_key == 0,
+                _ => value != POINTER,
+            };
+            if at + CELL + key + value > BLOCK_SIZE || bad || whole_key > MAX_KEY {
                 return Err(Error::Corrupt);
             }
         }
@@ -228,6 +232,12 @@ impl Page {
             }
         }
         Err(lo)
+    }
+
+    /// Whether a leaf must contain `key` if the tree does.
+    pub fn spans(&self, key: &[u8]) -> bool {
+        let at = self.find(key);
+        at != Err(0) && at != Err(self.len())
     }
 
     /// Child whose range includes `key`.

@@ -142,8 +142,11 @@ impl Chunk {
             chunk.runs.push(run);
         }
         d.end()?;
+        // Runs are inside a group, so the sum cannot overflow.
         let blocks: u64 = chunk.runs.iter().map(|r| u64::from(r.blocks)).sum();
-        let fits = blocks == u64::from(chunk.len).div_ceil(BLOCK_SIZE as u64)
+        let fits = chunk.refs >> 60 == 0
+            && chunk.logical >> 60 == 0
+            && blocks == u64::from(chunk.len).div_ceil(BLOCK_SIZE as u64)
             && chunk.len as usize <= MAX_CHUNK
             && chunk.level <= MAX_LEVEL;
         if fits { Ok(chunk) } else { Err(Error::Corrupt) }

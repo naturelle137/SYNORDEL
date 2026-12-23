@@ -552,6 +552,9 @@ pub(crate) fn decode_dead(raw: &[u8]) -> Result<Vec<(Extent, u64)>> {
             start: dec.uint()?,
             blocks: dec.u32()?,
         };
+        if e.start >> 48 != 0 {
+            return Err(Error::Corrupt);
+        }
         out.push((e, dec.uint()?));
     }
     Ok(out)

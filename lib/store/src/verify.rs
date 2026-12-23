@@ -262,7 +262,7 @@ impl<B: BlockIo> Inner<B> {
         }
         let mut versions: BTreeMap<ObjectId, BTreeSet<VersionId>> = BTreeMap::new();
         for (key, raw) in tree.long_records(&[keys::VERSION], usize::MAX).await? {
-            let id = ObjectId(key[1..17].try_into().map_err(|_| Error::Corrupt)?);
+            let id = keys::leading_id(&key)?;
             let version = VersionId(keys::hash_at(&key, 17)?);
             report.expect(Version::id(&id, &raw) == version, || {
                 format!("version {version:?} has another content")
@@ -276,7 +276,7 @@ impl<B: BlockIo> Inner<B> {
             let (hashes, _) = raw.as_chunks::<32>();
             hashes.iter().for_each(|h| count(ContentHash(*h)));
         }
-        let mut saved = 0;
+        let mut saved = 0u128;
         for (hash, chunk) in &chunks {
             let expected = refs.remove(hash).unwrap_or(0);
             report.expect(chunk.refs == expected, || {
@@ -289,7 +289,7 @@ impl<B: BlockIo> Inner<B> {
             report.expect(orphan == (chunk.refs == 0), || {
                 format!("chunk {hash:?} is not queued correctly")
             });
-            saved += chunk.refs.saturating_sub(1) * chunk.logical;
+            saved += u128::from(chunk.refs.saturating_sub(1)) * u128::from(chunk.logical);
         }
         report.expect(refs.is_empty(), || {
             format!("{} chunks are missing", refs.len())
@@ -325,7 +325,7 @@ impl<B: BlockIo> Inner<B> {
             || "time or kind index has wrong entries".into(),
         );
         for (key, value) in table(keys::BRANCH) {
-            let id = ObjectId(key[1..17].try_into().map_err(|_| Error::Corrupt)?);
+            let id = keys::leading_id(key)?;
             let at = VersionId(keys::hash_at(value, 0)?);
             let ok = erased.contains(&id) || versions.get(&id).is_some_and(|v| v.contains(&at));
             report.expect(ok, || format!("a branch of {id:?} leads nowhere"));
@@ -335,7 +335,7 @@ impl<B: BlockIo> Inner<B> {
             (keys::REVERSE, keys::RELATION),
         ] {
             for (key, _) in table(table_id) {
-                let from = ObjectId(key[1..17].try_into().map_err(|_| Error::Corrupt)?);
+                let from = keys::leading_id(key)?;
                 let (kind, to) = keys::relation_parts(key)?;
                 let ok = entries.contains_key(&keys::relation(other, &to, kind, &from))
                     && known(&from)
@@ -352,7 +352,7 @@ impl<B: BlockIo> Inner<B> {
         for (key, raw) in tree.long_records(&[keys::TERMS_OF], usize::MAX).await? {
             let id = keys::trailing_id(&key)?;
             for (term, places) in decode_terms(&raw)? {
-                let key = keys::posting(&term, &id);
+                let key = keys::posting(&term, places, &id);
                 report.expect(entries.get(&key).is_some_and(|p| p[..] == [places]), || {
                     format!("term {term} of {id:?} is not indexed")
                 });
@@ -375,7 +375,7 @@ impl<B: BlockIo> Inner<B> {
             ("objects", c.objects, objects.len() as u64),
             ("versions", c.versions, all_versions as u64),
             ("chunks", c.chunks, chunks.len() as u64),
-            ("saved bytes", c.saved, saved),
+            ("saved bytes", c.saved, saved as u64),
             ("undo records", c.undo, undo.count() as u64),
         ];
         for (name, counted, actual) in totals {
@@ -456,5 +456,234 @@ impl<B: BlockIo> Inner<B> {
             format!("free blocks: {counted}, not {free}")
         });
         Ok(report)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::*;
+    use alloc::boxed::Box;
+    use core::cell::Cell;
+    use std::println;
+
+    struct Env(Cell<u64>);
+
+    impl Env {
+        fn next(&self) -> u64 {
+            let mut x = self.0.get();
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            self.0.set(x);
+            x
+        }
+        fn below(&self, n: usize) -> usize {
+            (self.next() >> 8) as usize % n.max(1)
+        }
+    }
+
+    impl Environment for Env {
+        fn now(&self) -> i64 {
+            self.next() as i64 >> 8
+        }
+        fn random(&self, out: &mut [u8]) {
+            out.fill_with(|| self.next() as u8);
+        }
+    }
+
+    type Disk = Rc<MemDisk>;
+
+    async fn open(disk: &Disk, seed: u64) -> Result<Rc<Inner<Disk>>> {
+        let env = Box::new(Env(Cell::new(seed)));
+        Inner::mount(disk.clone(), env, Options::default()).await
+    }
+
+    /// A store that has every kind of record.
+    async fn sample() -> (Disk, Store<Disk>) {
+        let disk = Rc::new(MemDisk::new(2048));
+        let env = Env(Cell::new(77));
+        Store::format(&disk, &env, FormatOptions::default())
+            .await
+            .unwrap();
+        let store = Store::mount(disk.clone(), Box::new(env), Options::default())
+            .await
+            .unwrap();
+        let me = || Cause::new(Origin::User, "me", "");
+        let big: Vec<u8> = (0..600_000u32)
+            .map(|i| (i.wrapping_mul(i | 1) >> 7) as u8)
+            .collect();
+        let a = store
+            .create("text/note", "a", "words in here", vec![], me())
+            .await
+            .unwrap()
+            .value;
+        let b = store
+            .create("a/b", "b", big.clone(), vec![], me())
+            .await
+            .unwrap()
+            .value;
+        store.snapshot("s").await.unwrap();
+        store
+            .commit(a.id, a.head, "other words", me())
+            .await
+            .unwrap();
+        store.branch(a.id, "x", a.head, me()).await.unwrap();
+        let relation = Relation {
+            source: a.id,
+            target: b.id,
+            kind: "about".into(),
+            origin: Origin::User,
+            confidence: 1,
+            time: 0,
+        };
+        store.relate(relation, me()).await.unwrap();
+        let c = store.create("a/b", "c", big[1..].to_vec(), vec![], me());
+        let c = c.await.unwrap().value.id;
+        store.set_recovery(c, true, me()).await.unwrap();
+        (disk, store)
+    }
+
+    #[test]
+    fn check_notices_contradictions() {
+        run_ready(async {
+            for table in [
+                keys::OBJECT,
+                keys::VERSION,
+                keys::BRANCH,
+                keys::RELATION,
+                keys::REVERSE,
+                keys::CHUNK,
+                keys::KIND,
+                keys::RECENT,
+                keys::TERM,
+                keys::POSTING,
+                keys::DEAD,
+            ] {
+                let (disk, _) = sample().await;
+                let inner = open(&disk, 5).await.unwrap();
+                assert!(inner.check().await.unwrap().problems.is_empty());
+                let mut txn = inner.write(false).await.unwrap();
+                let key = txn.tree().keys(&[table], 1).await.unwrap().remove(0);
+                txn.delete(&key).await.unwrap();
+                txn.commit().await.unwrap();
+                drop(txn);
+                let report = inner.check().await;
+                let problems = report.map_or(1, |r| r.problems.len());
+                assert!(problems > 0, "table {table}");
+            }
+        })
+        .unwrap();
+    }
+
+    /// Checksums protect against accidents, not against a prepared device:
+    /// records with valid checksums and senseless content must not panic.
+    #[test]
+    fn senseless_records_never_panic() {
+        run_ready(async {
+            let mut failures = 0;
+            for round in 1..=600u64 {
+                let (disk, _) = sample().await;
+                let inner = open(&disk, round).await.unwrap();
+                let env = Env(Cell::new(round * 7919));
+                {
+                    let mut txn = inner.write(false).await.unwrap();
+                    let all = txn.tree().keys(&[], usize::MAX).await.unwrap();
+                    // Every table equally often, not every record.
+                    let mut tables: Vec<u8> = all.iter().map(|k| k[0]).collect();
+                    tables.dedup();
+                    for _ in 0..1 + env.below(3) {
+                        let table = tables[env.below(tables.len())];
+                        let of_table: Vec<_> = all.iter().filter(|k| k[0] == table).collect();
+                        let mut key = of_table[env.below(of_table.len())].clone();
+                        let value = txn.tree().get(&key).await.unwrap();
+                        let mut value = value.unwrap_or_default();
+                        match env.below(4) {
+                            0 => value.truncate(env.below(value.len())),
+                            1 if key.len() > 1 => key.truncate(1 + env.below(key.len() - 1)),
+                            2 if key.len() > 1 => {
+                                let at = 1 + env.below(key.len() - 1);
+                                key[at] = env.next() as u8;
+                            }
+                            _ => {
+                                for _ in 0..1 + env.below(4) {
+                                    let at = env.below(value.len());
+                                    if let Some(byte) = value.get_mut(at) {
+                                        *byte = env.next() as u8;
+                                    }
+                                }
+                            }
+                        }
+                        txn.put(&key, &value).await.unwrap();
+                    }
+                    txn.commit().await.unwrap();
+                }
+                drop(inner);
+                failures += use_everything(&disk, round).await;
+            }
+            println!("{failures} operations failed");
+            assert!(failures > 600);
+        })
+        .unwrap();
+    }
+
+    /// Counts failed operations.
+    async fn use_everything(disk: &Disk, seed: u64) -> usize {
+        let env = Box::new(Env(Cell::new(seed)));
+        let store = Store::mount(disk.clone(), env, Options::default())
+            .await
+            .unwrap();
+        let me = || Cause::new(Origin::User, "me", "");
+        let mut failed = 0;
+        let mut note = |ok: bool| failed += usize::from(!ok);
+        for text in ["", "words", "a"] {
+            for recovery in [RecoveryFilter::Exclude, RecoveryFilter::Only] {
+                let query = Query {
+                    text: text.into(),
+                    recovery,
+                    ..Query::default()
+                };
+                note(store.query(&query).await.is_ok());
+            }
+        }
+        let query = Query {
+            kinds: vec!["a/*".into(), "text/note".into()],
+            recovery: RecoveryFilter::Include,
+            ..Query::default()
+        };
+        let objects = store.query(&query).await.unwrap_or_default();
+        for o in objects {
+            note(store.history(o.id, 9).await.is_ok());
+            note(store.versions(o.id).await.is_ok());
+            note(store.branches(o.id).await.is_ok());
+            note(store.relations(o.id).await.is_ok());
+            note(store.read(o.id, None).await.is_ok());
+            note(store.commit(o.id, o.head, "new", me()).await.is_ok());
+            note(store.rename(o.id, "other name", me()).await.is_ok());
+            note(store.switch_branch(o.id, "main", me()).await.is_ok());
+        }
+        for token in 2..12 {
+            let _ = store.undo(token, me()).await;
+        }
+        let query = Query {
+            recovery: RecoveryFilter::Only,
+            ..Query::default()
+        };
+        for o in store.query(&query).await.unwrap_or_default() {
+            note(store.erase(o.id).await.is_ok());
+        }
+        for s in store.snapshots().await.unwrap_or_default() {
+            if let Ok(view) = store.at(s.generation).await {
+                note(view.query(&Query::default()).await.is_ok());
+            }
+            note(store.delete_snapshot(s.generation).await.is_ok());
+        }
+        for _ in 0..20 {
+            note(store.gc_step(50).await.is_ok());
+        }
+        note(store.compact_step(100).await.is_ok());
+        note(store.verify().await.is_ok());
+        note(store.check().await.is_ok_and(|r| r.problems.is_empty()));
+        failed
     }
 }

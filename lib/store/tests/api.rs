@@ -195,9 +195,15 @@ fn search_ignores_case_accents_and_spelling() {
         assert!(names(&store, search("steuer brot")).await.is_empty());
         assert!(names(&store, search("?!")).await.is_empty());
         assert_eq!(names(&store, search("  ")).await.len(), 5);
-        // Names come before content, recent before old.
-        let mut order = names(&store, search("m")).await;
-        assert_eq!(order.remove(0), "Mueller Vertrag");
+        // One or two letters: beginnings in names, whole words elsewhere.
+        assert_eq!(names(&store, search("m")).await, ["Mueller Vertrag"]);
+        assert_eq!(names(&store, search("in")).await, ["Mueller Vertrag"]);
+        // Names come before properties and content.
+        store
+            .create("text/note", "Zürich", "", vec![], cause(""))
+            .await
+            .unwrap();
+        assert_eq!(names(&store, search("zürich")).await, ["Zürich", "Foto"]);
 
         // The index follows every kind of change.
         let o = store.query(&search("brot")).await.unwrap().remove(0);

@@ -256,3 +256,75 @@ fn fragmented_space_is_used_and_compacted() {
         assert!(store.read(big.id, None).await.unwrap() == data);
     });
 }
+
+#[test]
+fn a_full_store_with_snapshots_recovers() {
+    run(async {
+        let store = fresh(2048).await;
+        let mut rng = Rng::new(9);
+        for round in 0..4 {
+            let mut ids = vec![];
+            loop {
+                let data = rng.bytes(rng.clone().below(60_000));
+                match store.create("a/b", "x", data, vec![], cause("")).await {
+                    Ok(o) => ids.push(o.value.id),
+                    Err(Error::NoSpace) => break,
+                    Err(e) => panic!("{e}"),
+                }
+                if ids.len() % 10 == 5 {
+                    match store.snapshot("s").await {
+                        Ok(_) | Err(Error::NoSpace) => {}
+                        Err(e) => panic!("{e}"),
+                    }
+                }
+            }
+            assert!(store.snapshots().await.unwrap().len() > 1);
+            assert_consistent(&store, "full").await;
+            // Snapshots keep everything, so they have to go first.
+            for s in store.snapshots().await.unwrap() {
+                store.delete_snapshot(s.generation).await.unwrap();
+            }
+            collect_all(&store).await;
+            for id in ids {
+                store.set_recovery(id, true, cause("")).await.unwrap();
+                store.erase(id).await.unwrap();
+            }
+            collect_all(&store).await;
+            assert_eq!(store.stats().chunks, 0, "round {round}");
+            assert_consistent(&store, "emptied").await;
+        }
+    });
+}
+
+#[test]
+fn an_oversized_transaction_is_refused_as_a_whole() {
+    run(async {
+        let options = Options {
+            max_transaction_pages: 24,
+            ..Options::default()
+        };
+        let disk = fresh(8192).await.io().clone();
+        let store = Store::mount(disk, Box::new(TestEnv::new(3)), options)
+            .await
+            .unwrap();
+        let mut ids = vec![];
+        for _ in 0..600 {
+            let made = store.create("text/note", "wort", "a b", vec![], cause(""));
+            ids.push(made.await.unwrap().value.id);
+        }
+        let before = dump(&store.view()).await.unwrap();
+        let mut tx = store.begin(cause("too much"));
+        for id in &ids {
+            tx.rename(*id, "anders").unwrap();
+        }
+        assert_eq!(tx.commit().await.unwrap_err(), Error::TooLarge);
+        assert_eq!(dump(&store.view()).await.unwrap(), before);
+        // Collecting adapts to the budget by itself.
+        for id in &ids {
+            store.set_recovery(*id, true, cause("")).await.unwrap();
+            store.erase(*id).await.unwrap();
+        }
+        collect_all(&store).await;
+        assert_consistent(&store, "end").await;
+    });
+}

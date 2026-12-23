@@ -185,7 +185,7 @@ impl<B: BlockIo> Txn<B> {
             );
         }
         let mut new = old.clone();
-        new.versions += 1;
+        new.versions = new.versions.saturating_add(1);
         new.modified = self.now;
         if new.branch == branch {
             new.head = version;
@@ -469,27 +469,36 @@ impl<B: BlockIo> Txn<B> {
             return Ok(());
         }
         for (term, places) in &new {
-            if old.get(term) != Some(places) {
-                self.put(&keys::posting(term, &id), &[*places]).await?;
-                self.put(&keys::term(term), &[]).await?;
+            let before = old.get(term);
+            if before == Some(places) {
+                continue;
             }
+            let key = keys::posting(term, *places, &id);
+            match before.map(|before| keys::posting(term, *before, &id)) {
+                Some(old_key) if old_key != key => {
+                    self.delete(&old_key).await?;
+                }
+                Some(_) => {}
+                None => self.put(&keys::term(term), &[]).await?,
+            }
+            self.put(&key, &[*places]).await?;
         }
-        for term in old.keys().filter(|term| !new.contains_key(*term)) {
-            self.remove_posting(term, &id).await?;
+        for (term, places) in old.iter().filter(|(term, _)| !new.contains_key(*term)) {
+            self.remove_posting(term, *places, &id).await?;
         }
         self.put_long(&key, &encode_terms(&new)).await
     }
 
     /// Removes the term itself with its last object.
-    pub async fn remove_posting(&mut self, term: &str, id: &ObjectId) -> Result<()> {
-        self.delete(&keys::posting(term, id)).await?;
-        let prefix = Key::new(keys::POSTING)
-            .raw(term.as_bytes())
-            .raw(&[0])
-            .done();
-        if self.tree().keys(&prefix, 1).await?.is_empty() {
-            self.delete(&keys::term(term)).await?;
+    pub async fn remove_posting(&mut self, term: &str, places: u8, id: &ObjectId) -> Result<()> {
+        self.delete(&keys::posting(term, places, id)).await?;
+        for in_name in [true, false] {
+            let prefix = keys::postings(in_name, term.as_bytes());
+            if !self.tree().keys(&prefix, 1).await?.is_empty() {
+                return Ok(());
+            }
         }
+        self.delete(&keys::term(term)).await?;
         Ok(())
     }
 }

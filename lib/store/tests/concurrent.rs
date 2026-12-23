@@ -286,3 +286,40 @@ fn device_errors_are_reported_and_survived() {
         assert_consistent(&store, "end").await;
     });
 }
+
+/// Content found in the store while uploading may lose its last reference
+/// before the upload is committed.
+#[test]
+fn shared_content_may_vanish_during_an_upload() {
+    block_on(async {
+        for size in [10_000, 2_000_000] {
+            let store = setup(8192).await;
+            let data = Rng::new(size as u64).bytes(size);
+            let old = store
+                .create("a/b", "old", data.clone(), vec![], cause(""))
+                .await
+                .unwrap()
+                .value;
+            let mut writer = store.writer();
+            writer.write(&data).await.unwrap();
+            let content = writer.finish().await.unwrap();
+            store.set_recovery(old.id, true, cause("")).await.unwrap();
+            store.erase(old.id).await.unwrap();
+            collect_all(&store).await;
+            assert_eq!(store.stats().chunks, 0);
+            // Would overwrite the old blocks if they were free.
+            for i in 0..20 {
+                let noise = Rng::new(i).bytes(100_000);
+                let made = store.create("a/b", "noise", noise, vec![], cause(""));
+                made.await.unwrap();
+            }
+            let new = store
+                .create("a/b", "new", content, vec![], cause(""))
+                .await
+                .unwrap()
+                .value;
+            assert!(store.read(new.id, None).await.unwrap() == data);
+            assert_consistent(&store, "end").await;
+        }
+    });
+}

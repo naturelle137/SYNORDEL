@@ -135,8 +135,11 @@ impl Model {
     }
 
     /// Lower case, accents gone or spelled out.
-    fn searchable(&self, id: ObjectId) -> Vec<String> {
+    fn searchable(&self, id: ObjectId, all: bool) -> Vec<String> {
         let mut text = self.text(&Fact::Name(id)).to_string();
+        if !all {
+            return terms(&text);
+        }
         for value in self.properties(id).values() {
             if let Value::Text(t) = value {
                 text += &format!(" {t}");
@@ -146,24 +149,27 @@ impl Model {
             text += " ";
             text += &String::from_utf8_lossy(self.content(id));
         }
-        text.split(|c: char| !c.is_alphanumeric())
-            .filter(|w| !w.is_empty())
-            .flat_map(|w| [fold(w, false), fold(w, true)])
-            .collect()
+        terms(&text)
     }
 
     fn finds(&self, id: ObjectId, word: &str) -> bool {
-        let terms = self.searchable(id);
+        let name = self.searchable(id, false);
+        let all = self.searchable(id, true);
         [fold(word, false), fold(word, true)].iter().any(|w| {
-            terms.iter().any(|t| {
-                if w.chars().count() >= 3 {
-                    t.contains(w.as_str())
-                } else {
-                    t.starts_with(w.as_str())
-                }
-            })
+            if w.chars().count() >= 3 {
+                all.iter().any(|t| t.contains(w.as_str()))
+            } else {
+                all.contains(w) || name.iter().any(|t| t.starts_with(w.as_str()))
+            }
         })
     }
+}
+
+fn terms(text: &str) -> Vec<String> {
+    text.split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .flat_map(|w| [fold(w, false), fold(w, true)])
+        .collect()
 }
 
 fn fold(word: &str, spelled: bool) -> String {

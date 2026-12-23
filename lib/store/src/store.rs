@@ -3,7 +3,6 @@
 use alloc::boxed::Box;
 use alloc::rc::Rc;
 use alloc::string::String;
-use alloc::vec;
 use alloc::vec::Vec;
 
 use crate::content::{Body, ContentWriter, StagedContent};
@@ -479,7 +478,9 @@ impl<B: BlockIo> View<B> {
     pub async fn read(&self, id: ObjectId, version: Option<VersionId>) -> Result<Vec<u8>> {
         let reader = self.open(id, version).await?;
         let size = usize::try_from(reader.size()).map_err(|_| Error::TooLarge)?;
-        let mut data = vec![0; size];
+        let mut data = Vec::new();
+        data.try_reserve_exact(size).map_err(|_| Error::TooLarge)?;
+        data.resize(size, 0);
         reader.read_at(0, &mut data).await?;
         Ok(data)
     }

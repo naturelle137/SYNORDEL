@@ -1,6 +1,7 @@
 //! Object, version and relation records, and reading them.
 
 use alloc::collections::{BTreeSet, BinaryHeap};
+use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -9,6 +10,7 @@ use crate::content::Body;
 use crate::error::{Error, Result};
 use crate::io::BlockIo;
 use crate::keys::{self, Key};
+use crate::page::Page;
 use crate::tree::Tree;
 use crate::types::*;
 
@@ -198,18 +200,26 @@ impl<B: BlockIo> Tree<'_, B> {
     }
 
     pub async fn object_exists(&self, id: &ObjectId) -> Result<bool> {
-        Ok(self.object_glance(id).await?.is_some())
+        Ok(self.object_glance(id, &mut None).await?.is_some())
     }
 
     /// Recovery state and modification time, without decoding the record.
-    pub async fn object_glance(&self, id: &ObjectId) -> Result<Option<(bool, i64)>> {
+    /// `leaf` keeps the page for the next call; ids in order find it there.
+    pub async fn object_glance(
+        &self,
+        id: &ObjectId,
+        leaf: &mut Option<Rc<Page>>,
+    ) -> Result<Option<(bool, i64)>> {
         let key = Key::new(keys::OBJECT).id(id).raw(&[0, 0]).done();
-        self.get_with(&key, |raw| {
-            let mut d = Dec(raw);
-            Ok((d.u8()? != 0, d.i64()?))
-        })
-        .await?
-        .transpose()
+        if !leaf.as_ref().is_some_and(|page| page.spans(&key)) {
+            *leaf = self.leaf(&key).await?;
+        }
+        let Some(page) = leaf else { return Ok(None) };
+        let Ok(i) = page.find(&key) else {
+            return Ok(None);
+        };
+        let mut d = Dec(page.cell(i).value);
+        Ok(Some((d.u8()? != 0, d.i64()?)))
     }
 
     pub async fn version(&self, id: &ObjectId, version: &VersionId) -> Result<Version> {
