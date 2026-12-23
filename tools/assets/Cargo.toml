@@ -1,0 +1,10 @@
+[package]
+name = "synordel-assets"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Generates brand/generated: fonts, icons, outlines, boot graphics"
+
+[dependencies]
+png = "0.18"
+synordel-gfx = { workspace = true, features = ["std"] }
