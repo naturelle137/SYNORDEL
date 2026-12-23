@@ -1,0 +1,17 @@
+[package]
+name = "synordel-nvme"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Driver for NVM Express disks"
+
+[package.metadata.synordel]
+name = "nvme"
+
+[dependencies]
+synordel-contracts.workspace = true
+synordel-rt.workspace = true
+
+[lints.clippy]
+await_holding_refcell_ref = "deny"
+undocumented_unsafe_blocks = "deny"
