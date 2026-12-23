@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Builds the current checkout and opens it in the reference machine (window,
+# KVM, persistent data disk in build/vm). Works on the host and inside the
+# distrobox. Options: scripts/vm --help
+set -euo pipefail
+exec "$(dirname "$0")/dev" cargo xtask run "$@"
