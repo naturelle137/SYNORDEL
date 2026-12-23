@@ -10,6 +10,8 @@ ports. Client of `synordel.input.Sink`. No hubs, no other device classes.
   state left by the firmware or a crashed driver does not matter.
 - One task per root port: wait for a device, run it, release its keys, clean
   up. Memory of an unplugged device is used for the next one.
+- The keyboard of QEMU is asked every 100 ms whether a key is still held: on a
+  busy host the release comes late, and the key would be repeated.
 - The driver knows no layout: it sends usages. Lights come back as the event
   `lights`.
 - `tests/controller.rs` plays a controller and devices with every fault and checks

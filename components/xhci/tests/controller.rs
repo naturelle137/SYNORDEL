@@ -60,6 +60,9 @@ struct Gadget {
     requests: RefCell<Vec<(Setup, Vec<u8>)>>,
     /// Transfers that fail before it works.
     failures: Cell<u32>,
+    vendor: u16,
+    /// Answer to the question for a report.
+    state: Cell<[u8; 8]>,
 }
 
 impl Gadget {
@@ -72,6 +75,8 @@ impl Gadget {
             refuses: Vec::new(),
             requests: RefCell::default(),
             failures: Cell::new(0),
+            vendor: 0x1234,
+            state: Cell::default(),
         }
     }
 
@@ -101,8 +106,8 @@ impl Gadget {
                 0,
                 0,
                 self.max_packet,
-                0x34,
-                0x12,
+                self.vendor as u8,
+                (self.vendor >> 8) as u8,
                 0x78,
                 0x56,
                 0,
@@ -149,6 +154,7 @@ impl Gadget {
                 10, // endpoint
             ],
             (0x81, 6, 0x22) => self.report_descriptor.to_vec(),
+            (0xA1, 1, 1) => self.state.get().to_vec(),
             (0x00, 9, _) | (0x21, 0x09..=0x0B, _) | (0x02, 1, _) => Vec::new(),
             other => panic!("unknown request {other:x?}"),
         };
@@ -864,6 +870,47 @@ fn keyboard_and_mouse() {
             assert_eq!(machine.driver.terminate().await, 0);
         });
     }
+}
+
+/// The release of a key that a busy host has not delivered yet.
+#[test]
+fn a_virtual_keyboard_is_asked_for_the_release() {
+    block_on(async {
+        let machine = start(32, |_| {}).await;
+        let virtual_one = Gadget {
+            vendor: 0x0627,
+            ..Gadget::keyboard()
+        };
+        let keyboard = machine.bus.plug(1, virtual_one);
+        machine.listens(1).await;
+        // Held: it is asked more than once, and nothing changes.
+        keyboard.state.set([2, 0, 4, 0, 0, 0, 0, 0]);
+        machine.bus.report(1, &keyboard.state.get());
+        machine
+            .compositor
+            .until(&["key 0xe1 true", "key 0x4 true"])
+            .await;
+        let asked = async |count: usize| {
+            while keyboard.asked(0xA1, 1).len() < count {
+                synordel_rt::time::sleep(Duration::from_millis(1)).await;
+            }
+        };
+        let limit = Duration::from_secs(60);
+        assert!(timeout(limit, asked(3)).await.is_ok());
+        // Released, and only the answer says so. A modifier is not repeated.
+        keyboard.state.set([2, 0, 0, 0, 0, 0, 0, 0]);
+        machine.compositor.until(&["key 0x4 false"]).await;
+        let count = keyboard.asked(0xA1, 1).len();
+        synordel_rt::time::sleep(Duration::from_millis(250)).await;
+        assert_eq!(keyboard.asked(0xA1, 1).len(), count);
+        // Real keyboards answer such questions in many ways: they are not asked.
+        let real = machine.bus.plug(2, Gadget::keyboard());
+        machine.listens(2).await;
+        machine.press(2, 5);
+        machine.compositor.until(&["key 0x5 true"]).await;
+        synordel_rt::time::sleep(Duration::from_millis(250)).await;
+        assert!(real.asked(0xA1, 1).is_empty());
+    });
 }
 
 /// More reports than any ring has places.

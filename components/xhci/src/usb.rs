@@ -8,6 +8,7 @@ pub mod request {
     pub const GET_DESCRIPTOR: u8 = 6;
     pub const SET_CONFIGURATION: u8 = 9;
     /// Requests of the class HID
+    pub const GET_REPORT: u8 = 0x01;
     pub const SET_REPORT: u8 = 0x09;
     pub const SET_IDLE: u8 = 0x0A;
     pub const SET_PROTOCOL: u8 = 0x0B;
@@ -106,6 +107,14 @@ impl Setup {
         const OUTPUT: u16 = 2;
         let value = OUTPUT << 8 | u16::from(id);
         Self::class(interface, request::SET_REPORT, value, length)
+    }
+
+    /// The report without a number as it is now.
+    pub fn input_report(interface: u8, length: u16) -> Setup {
+        const INPUT: u16 = 1;
+        let mut setup = Self::class(interface, request::GET_REPORT, INPUT << 8, length);
+        setup.kind |= Self::IN;
+        setup
     }
 
     /// Ends the halt of an endpoint.
@@ -305,6 +314,10 @@ mod tests {
         let setup = Setup::descriptor(descriptor::DEVICE, 18);
         assert_eq!(setup.words(), [0x0100_0680, 0x0012_0000]);
         assert!(setup.is_in());
+        assert_eq!(
+            Setup::input_report(1, 8).words(),
+            [0x0100_01A1, 0x0008_0001]
+        );
         assert_eq!(
             Setup::output_report(1, 2, 3).words(),
             [0x0202_0921, 0x0003_0001]

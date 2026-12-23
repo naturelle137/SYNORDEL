@@ -37,6 +37,10 @@ const REPORT_SIZE: usize = (PAGE - REPORT_AREA) / REPORTS;
 const _: () = assert!(REPORTS < REPORT_ENTRIES - 1 && REPORT_SIZE >= 64);
 
 const CONTROL_LIMIT: Duration = Duration::from_secs(2);
+/// Maker of the devices of QEMU.
+const QEMU: u16 = 0x0627;
+/// How long a key of such a keyboard is held before it is asked again.
+const HELD: Duration = Duration::from_millis(100);
 /// Failures of an endpoint in a row before the device is given up.
 const FAILURES: u32 = 8;
 
@@ -361,7 +365,8 @@ impl Device {
             };
             info!("port {port}: {kind} {name:04x?}");
         }
-        exec::join_all(inputs.iter().map(|input| self.serve(input, output))).await;
+        let asked = description.vendor == QEMU;
+        exec::join_all(inputs.iter().map(|input| self.serve(input, output, asked))).await;
         Ok(End::Silent)
     }
 
@@ -453,7 +458,7 @@ impl Device {
     }
 
     /// Passes on the reports of one interface.
-    async fn serve(&self, input: &Input, output: &Rc<Output>) {
+    async fn serve(&self, input: &Input, output: &Rc<Output>, asked: bool) {
         let held = Held {
             input,
             output: output.clone(),
@@ -465,9 +470,15 @@ impl Device {
             self.request(input, report);
         }
         self.controller.registers.ring(self.slot, index);
+        let asking = async {
+            match asked {
+                true => self.ask_for_release(input, output).await,
+                false => core::future::pending().await,
+            }
+        };
         exec::select(
             self.receive(input, index, &held.output),
-            self.show_lights(input, output),
+            exec::select(self.show_lights(input, output), asking),
         )
         .await;
     }
@@ -518,6 +529,37 @@ impl Device {
             self.controller.registers.ring(self.slot, index);
             input.decoder.borrow_mut().report(&data, &mut events);
             output.send(&mut events);
+            input.queue.reported.notify_one();
+        }
+    }
+
+    /// QEMU delivers a report when its own thread gets a processor. On a busy
+    /// host the release of a key can come so late that the key is repeated:
+    /// "sortieree". The answer to a question is there at once, and brings the
+    /// next report with it.
+    async fn ask_for_release(&self, input: &Input, output: &Output) {
+        let layout = input.layout();
+        if !layout.has_keys() || layout.is_numbered() {
+            return core::future::pending().await;
+        }
+        let setup = Setup::input_report(input.interface.number, input.size as u16);
+        loop {
+            if !input.decoder.borrow().holds_key() {
+                input.queue.reported.notified().await;
+                continue;
+            }
+            if timeout(HELD, input.queue.reported.notified()).await.is_ok() {
+                continue;
+            }
+            match self.read(setup).await {
+                Ok(data) if data.len() == input.size => {
+                    let mut events = Vec::new();
+                    input.decoder.borrow_mut().report(&data, &mut events);
+                    output.send(&mut events);
+                }
+                // It does not know the question.
+                _ => return core::future::pending().await,
+            }
         }
     }
 
@@ -585,6 +627,8 @@ struct Queue {
     /// Address of each request and the number of its report.
     requests: RefCell<Vec<(u64, usize)>>,
     arrived: Notify,
+    /// A report has been passed on.
+    reported: Notify,
 }
 
 impl Listener for Queue {

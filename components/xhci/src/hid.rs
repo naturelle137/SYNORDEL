@@ -410,6 +410,11 @@ impl Layout {
         self.controls.iter().any(|(_, control)| is_key(control))
     }
 
+    /// Whether reports begin with their number.
+    pub fn is_numbered(&self) -> bool {
+        self.numbered
+    }
+
     pub fn has_pointer(&self) -> bool {
         let is_axis = |control: &Control| matches!(control, Control::Axis { .. });
         self.controls.iter().any(|(_, control)| is_axis(control))
@@ -522,6 +527,12 @@ impl Decoder {
             all.buttons |= one.buttons;
         }
         all
+    }
+
+    /// Whether a key is down that the system would repeat.
+    pub fn holds_key(&self) -> bool {
+        let keys = self.union().keys;
+        (0..256u16).any(|key| contains(&keys, key) && !MODIFIERS.contains(&key))
     }
 
     /// Reads one report.
