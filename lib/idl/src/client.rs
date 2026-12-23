@@ -192,10 +192,10 @@ impl ClientCore {
     ) -> Result<T, CallError<E>> {
         let transaction = self.inner.next_transaction();
         let mut request = self.request(ordinal, transaction, encode)?;
-        let reply =
-            self.inner
-                .channel
-                .call(&request.bytes, &mut request.handles, FOREVER)?;
+        let reply = self
+            .inner
+            .channel
+            .call(&request.bytes, &mut request.handles, FOREVER)?;
         self.inner.read_reply(ordinal, reply)
     }
 
@@ -420,10 +420,7 @@ impl Source for Inner {
 /// Implemented by the generated event enums.
 pub trait DecodeEvent: Sized {
     /// `None` for an event this version of the contract does not know.
-    fn decode_event(
-        ordinal: u32,
-        decoder: &mut Decoder<'_>,
-    ) -> Result<Option<Self>, DecodeError>;
+    fn decode_event(ordinal: u32, decoder: &mut Decoder<'_>) -> Result<Option<Self>, DecodeError>;
 }
 
 /// Events of one connection. Several streams of the same connection share

@@ -139,6 +139,15 @@ fn kernel() -> MutexGuard<'static, Kernel> {
     KERNEL.get_or_init(Mutex::default).lock().unwrap()
 }
 
+/// Core refuses signals that do not exist, so the emulation does, too.
+fn check_signals(mask: u32) -> Result<()> {
+    let known = signals::USER_MASK | (signals::REVOKED << 1) - 1;
+    if mask == 0 || mask & !known != 0 {
+        return Err(Error::Invalid);
+    }
+    Ok(())
+}
+
 fn now() -> u64 {
     static START: OnceLock<Instant> = OnceLock::new();
     // Not zero, so that a deadline of 0 is always in the past.
@@ -264,12 +273,10 @@ impl Kernel {
             };
             let expired = *deadline <= now;
             if expired {
-                *deadline = if *period == 0 {
-                    FOREVER
-                } else {
-                    let missed = (now - *deadline) / *period;
-                    *deadline + (missed + 1) * *period
-                };
+                // Without a period there is no next time.
+                *deadline = (now - *deadline)
+                    .checked_div(*period)
+                    .map_or(FOREVER, |missed| *deadline + (missed + 1) * *period);
             }
             next = next.min(*deadline);
             let armed = *deadline != FOREVER;
@@ -491,6 +498,7 @@ pub mod calls {
     }
 
     pub fn object_wait(object: RawHandle, signals: u32, deadline: Deadline) -> Result<u32> {
+        check_signals(signals)?;
         blocking(deadline, Error::Empty, |kernel| {
             let observed = kernel
                 .capability(object, Rights::WAIT)?
@@ -506,6 +514,7 @@ pub mod calls {
     }
 
     pub fn object_watch(port: RawHandle, object: RawHandle, key: u64, signals: u32) -> Result<()> {
+        check_signals(signals)?;
         let kernel = kernel();
         let port = kernel.object(port, ObjectType::Port, Rights::WRITE)?;
         let object = kernel.capability(object, Rights::WAIT)?.object;
@@ -633,12 +642,7 @@ pub mod calls {
         Ok(kernel().create(data, 0))
     }
 
-    pub fn memory_create_physical(
-        _: RawHandle,
-        _: u64,
-        _: u64,
-        _: CacheMode,
-    ) -> Result<RawHandle> {
+    pub fn memory_create_physical(_: RawHandle, _: u64, _: u64, _: CacheMode) -> Result<RawHandle> {
         Err(Error::Unsupported)
     }
 

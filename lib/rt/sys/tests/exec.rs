@@ -4,9 +4,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
 
-use synordel_sys::exec::{
-    Cancelled, Either, block_on, join, join_all, select, spawn, yield_now,
-};
+use synordel_sys::exec::{Cancelled, Either, block_on, join, join_all, select, spawn, yield_now};
 use synordel_sys::sync::{Mutex, Notify, TrySendError, channel, oneshot};
 use synordel_sys::time::{Elapsed, Instant, Interval, sleep, timeout};
 use synordel_sys::{Event, Timer, thread};
@@ -287,7 +285,7 @@ fn lock_excludes_threads() {
 #[test]
 #[should_panic(expected = "only works inside of an executor")]
 fn using_a_timer_without_executor_panics() {
-    let mut sleep = Box::pin(sleep(MS));
+    let mut sleep = core::pin::pin!(sleep(MS));
     let waker = core::task::Waker::noop();
     let _ = sleep
         .as_mut()

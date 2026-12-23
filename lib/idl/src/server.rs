@@ -274,11 +274,7 @@ impl Request {
         let reply = self.reply(status::OK, value);
         // A result that does not fit is the service's fault; the client has
         // to learn about it instead of waiting forever.
-        Answer(
-            reply
-                .or_else(|_| self.reply(status::NO_RESULT, ()))
-                .ok(),
-        )
+        Answer(reply.or_else(|_| self.reply(status::NO_RESULT, ())).ok())
     }
 
     pub fn answer_result<T: Encode, E: Encode>(&self, result: Result<T, E>) -> Answer {

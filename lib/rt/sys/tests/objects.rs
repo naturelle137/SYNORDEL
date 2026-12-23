@@ -93,7 +93,9 @@ fn call_picks_its_reply() {
         server
     })
     .unwrap();
-    let reply = client.call(b"\x05\0\0\0?", &mut Vec::new(), FOREVER).unwrap();
+    let reply = client
+        .call(b"\x05\0\0\0?", &mut Vec::new(), FOREVER)
+        .unwrap();
     assert_eq!(reply.bytes.len(), 10_004);
     assert_eq!(client.read().unwrap().bytes, b"\0\0\0\0event");
     let _server = server.join_blocking().unwrap();
@@ -128,11 +130,7 @@ fn rights_shrink_and_leases_revoke() {
 fn mappings_share_memory() {
     let memory = Memory::create(3 * 4096).unwrap();
     let mut first = memory.map(Access::ReadWrite).unwrap();
-    let second = memory
-        .slice(4096, 4096)
-        .unwrap()
-        .map(Access::Read)
-        .unwrap();
+    let second = memory.slice(4096, 4096).unwrap().map(Access::Read).unwrap();
     first.as_mut_slice_of::<u32>()[1024] = 0x0102_0304;
     assert_eq!(second.as_slice()[..4], [4, 3, 2, 1]);
     assert_eq!(second.register::<u16>(2).read(), 0x0102);

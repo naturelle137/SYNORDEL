@@ -199,11 +199,10 @@ fn start(builder: &Builder, main: Main) -> Result<Thread> {
         stack: base,
         stack_len: len,
     }));
-    // As after a `call`: 8 bytes below a 16-byte boundary.
-    let stack_top = base + len - 8;
     let entry = thread_main as *const () as u64;
-    // SAFETY: `thread_main` never returns; the stack belongs to it alone.
-    let started = unsafe { raw::thread_start(thread.raw(), entry, stack_top, start as u64, 0) };
+    // SAFETY: `thread_main` never returns; the stack belongs to it alone. The
+    // kernel aligns the stack pointer as after a `call`.
+    let started = unsafe { raw::thread_start(thread.raw(), entry, base + len, start as u64, 0) };
     if let Err(error) = started {
         // SAFETY: the thread does not exist, so the box is still ours.
         drop(unsafe { Box::from_raw(start) });

@@ -9,7 +9,9 @@
 // Generated code names this crate from outside, also when it is this crate.
 extern crate self as synordel_contracts;
 
-pub use synordel_idl::{CallError, ClientEnd, Contract, ServerEnd, Subscribers};
+pub use synordel_idl::{
+    CallError, ClientEnd, Connection, Contract, SendError, ServeError, ServerEnd, Subscribers, pair,
+};
 
 macro_rules! contracts {
     ($($module:ident $file:literal),* $(,)?) => {

@@ -6,7 +6,7 @@ use core::future::Future;
 use core::pin::Pin;
 use core::task::{Context, Poll, Waker};
 
-use synordel_abi::{Deadline, HandleInfo, RawHandle, Result, Rights, Topic};
+use synordel_abi::{Deadline, HandleInfo, RawHandle, Result, Rights, Topic, signals};
 
 use crate::exec::{self, Source};
 use crate::object::Lease;
@@ -81,7 +81,14 @@ impl Handle {
 
     /// The signals set right now.
     pub fn observe(&self) -> Result<u32> {
-        match raw::object_wait(self.0, u32::MAX, 0) {
+        const ALL: u32 = signals::READABLE
+            | signals::WRITABLE
+            | signals::PEER_CLOSED
+            | signals::TERMINATED
+            | signals::SIGNALED
+            | signals::REVOKED
+            | signals::USER_MASK;
+        match raw::object_wait(self.0, ALL, 0) {
             Err(synordel_abi::Error::TimedOut) => Ok(0),
             result => result,
         }

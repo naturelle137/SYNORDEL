@@ -366,7 +366,11 @@ impl Generator {
         line!(self, "__f.write_str(match self {{");
         for variant in variants {
             let variant = &variant.name.text;
-            line!(self, "Self::{variant} => {:?},", format!("{name}: {variant}"));
+            line!(
+                self,
+                "Self::{variant} => {:?},",
+                format!("{name}: {variant}")
+            );
         }
         line!(self, "}}) }} }}");
         line!(self, "impl ::core::error::Error for {name} {{}}");

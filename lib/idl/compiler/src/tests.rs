@@ -33,10 +33,7 @@ fn syntax_errors_name_the_place() {
         "1:14: expected `,` or `}`, found end of file"
     );
     assert_eq!(error("struct Ä {}"), "1:8: unexpected character `Ä`");
-    assert_eq!(
-        error("/* x */"),
-        "1:1: unexpected character `/`"
-    );
+    assert_eq!(error("/* x */"), "1:1: unexpected character `/`");
     assert_eq!(error("use \"x"), "1:5: missing closing `\"`");
     assert_eq!(
         error("contract a.B version 0 {}"),
@@ -58,7 +55,11 @@ fn syntax_errors_name_the_place() {
         error("struct A { x: [u8; 0] }"),
         "1:20: array length must be 1 to 4096"
     );
-    let deep = format!("struct A {{ x: {}u8{} }}", "list<".repeat(99), ">".repeat(99));
+    let deep = format!(
+        "struct A {{ x: {}u8{} }}",
+        "list<".repeat(99),
+        ">".repeat(99)
+    );
     assert_eq!(error(&deep), "1:55: type is nested too deeply");
 }
 
@@ -67,23 +68,71 @@ fn semantic_errors_name_the_place() {
     let cases = [
         ("struct A { x: Foo }", "1:15: unknown type `Foo`"),
         ("struct A { x: u128 }", "1:15: unknown type `u128`"),
-        ("struct A { x: u8, x: u8 }", "1:19: `x` is already declared (line 1)"),
-        ("struct A { x: u8 }\nenum A { B }", "2:6: `A` is already declared (line 1)"),
-        ("struct a { x: u8 }", "1:8: `a` must be written in PascalCase"),
-        ("struct A { xY: u8 }", "1:12: `xY` must be written in snake_case"),
-        ("struct A { x: option<A> }", "1:8: `A` contains itself and has no finite size; use a `list`"),
-        ("struct A { x: B }\nunion B { C(A) }", "1:8: `A` contains itself and has no finite size; use a `list`"),
+        (
+            "struct A { x: u8, x: u8 }",
+            "1:19: `x` is already declared (line 1)",
+        ),
+        (
+            "struct A { x: u8 }\nenum A { B }",
+            "2:6: `A` is already declared (line 1)",
+        ),
+        (
+            "struct a { x: u8 }",
+            "1:8: `a` must be written in PascalCase",
+        ),
+        (
+            "struct A { xY: u8 }",
+            "1:12: `xY` must be written in snake_case",
+        ),
+        (
+            "struct A { x: option<A> }",
+            "1:8: `A` contains itself and has no finite size; use a `list`",
+        ),
+        (
+            "struct A { x: B }\nunion B { C(A) }",
+            "1:8: `A` contains itself and has no finite size; use a `list`",
+        ),
         ("struct A {}", "1:8: `A` is empty"),
-        ("contract a.B version 1 { struct Client { x: u8 } }", "1:33: `Client` is generated for every contract"),
-        ("contract a.B version 1 { method events(); }", "1:33: `events` is generated for every client"),
-        ("contract a.B version 1 { method x(); method x_sync(); }", "1:45: `x_sync` is already declared (line 1)"),
-        ("contract a.B version 1 { method x(cx: u8); }", "1:35: `cx` is reserved"),
-        ("contract a.B version 1 { method x() ! E; }", "1:39: unknown error `E`"),
-        ("enum E { A }\ncontract a.B version 1 { method x() ! E; }", "2:39: `E` is not declared with `error`"),
-        ("contract a.B version 1 { method x(b: B); }", "1:38: `B` is a contract; write `client<B>`"),
-        ("contract a.B version 1 { method x(b: client<C>); }", "1:45: unknown contract `C`"),
-        ("struct S { x: u8 }\ncontract a.B version 1 { struct S { x: u8 } }", "2:33: `S` is already declared (line 1)"),
-        ("contract a.B version 1 { method x() -> (a: u8); struct XResult { a: u8 } }", "1:33: `XResult` is already declared (line 1)"),
+        (
+            "contract a.B version 1 { struct Client { x: u8 } }",
+            "1:33: `Client` is generated for every contract",
+        ),
+        (
+            "contract a.B version 1 { method events(); }",
+            "1:33: `events` is generated for every client",
+        ),
+        (
+            "contract a.B version 1 { method x(); method x_sync(); }",
+            "1:45: `x_sync` is already declared (line 1)",
+        ),
+        (
+            "contract a.B version 1 { method x(cx: u8); }",
+            "1:35: `cx` is reserved",
+        ),
+        (
+            "contract a.B version 1 { method x() ! E; }",
+            "1:39: unknown error `E`",
+        ),
+        (
+            "enum E { A }\ncontract a.B version 1 { method x() ! E; }",
+            "2:39: `E` is not declared with `error`",
+        ),
+        (
+            "contract a.B version 1 { method x(b: B); }",
+            "1:38: `B` is a contract; write `client<B>`",
+        ),
+        (
+            "contract a.B version 1 { method x(b: client<C>); }",
+            "1:45: unknown contract `C`",
+        ),
+        (
+            "struct S { x: u8 }\ncontract a.B version 1 { struct S { x: u8 } }",
+            "2:33: `S` is already declared (line 1)",
+        ),
+        (
+            "contract a.B version 1 { method x() -> (a: u8); struct XResult { a: u8 } }",
+            "1:33: `XResult` is already declared (line 1)",
+        ),
     ];
     for (text, expected) in cases {
         assert_eq!(error(text), expected, "{text}");
@@ -97,11 +146,8 @@ fn imports_are_checked() {
         missing.to_string(),
         "a.sidl:2:5: cannot read \"b.sidl\": no such file"
     );
-    let circular = compile_files(&[
-        ("a.sidl", "use \"b.sidl\";"),
-        ("b.sidl", "use \"a.sidl\";"),
-    ])
-    .unwrap_err();
+    let circular =
+        compile_files(&[("a.sidl", "use \"b.sidl\";"), ("b.sidl", "use \"a.sidl\";")]).unwrap_err();
     assert_eq!(
         circular.to_string(),
         "b.sidl:1:5: circular import: a.sidl -> b.sidl -> a.sidl"
@@ -163,10 +209,7 @@ fn contract_id_covers_name_and_version() {
         }
         hash
     });
-    assert_ne!(
-        id("contract a version 1 {}"),
-        id("contract a version 2 {}")
-    );
+    assert_ne!(id("contract a version 1 {}"), id("contract a version 2 {}"));
 }
 
 #[test]
@@ -192,10 +235,7 @@ fn damaged_input_never_panics() {
         let at = (seed >> 8) as usize % damaged.len();
         match index % 3 {
             0 => damaged.truncate(at),
-            1 => damaged[at] = "{}<>();,:!\"x9 "
-                .chars()
-                .nth(seed as usize % 14)
-                .unwrap(),
+            1 => damaged[at] = "{}<>();,:!\"x9 ".chars().nth(seed as usize % 14).unwrap(),
             _ => drop(damaged.remove(at)),
         }
         let damaged: String = damaged.into_iter().collect();

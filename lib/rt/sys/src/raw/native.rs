@@ -227,13 +227,7 @@ pub fn thread_set_profile(
     authority: RawHandle,
     profile: &Profile,
 ) -> Result<()> {
-    call!(
-        ThreadSetProfile,
-        thread.0,
-        authority.0,
-        &raw const *profile
-    )
-    .map(drop)
+    call!(ThreadSetProfile, thread.0, authority.0, &raw const *profile).map(drop)
 }
 
 pub fn thread_yield() {
@@ -319,12 +313,7 @@ pub unsafe fn memory_unmap(domain: RawHandle, address: u64, len: u64) -> Result<
 /// # Safety
 /// If `domain` is the calling domain, later uses of the range must respect
 /// the new flags.
-pub unsafe fn memory_protect(
-    domain: RawHandle,
-    address: u64,
-    len: u64,
-    flags: u32,
-) -> Result<()> {
+pub unsafe fn memory_protect(domain: RawHandle, address: u64, len: u64, flags: u32) -> Result<()> {
     call!(MemoryProtect, domain.0, address, len, flags).map(drop)
 }
 
@@ -509,4 +498,3 @@ pub fn log_read(authority: RawHandle, buffer: &mut [u8], offset: u64) -> Result<
 pub fn system_power(authority: RawHandle, action: PowerAction) -> Result<()> {
     call!(SystemPower, authority.0, action as u32).map(drop)
 }
-

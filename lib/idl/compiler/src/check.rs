@@ -281,7 +281,7 @@ impl<'a> Checker<'a> {
             self.unique(&mut methods, &twin)?;
             match result {
                 ResultType::None => {}
-                ResultType::Single(ty) => self.ty(scope, ty, method.name.position)?,
+                ResultType::Single(ty) => self.ty(scope, ty)?,
                 ResultType::Named(fields) => {
                     self.fields(scope, fields)?;
                     let generated = Name {
@@ -326,7 +326,7 @@ impl<'a> Checker<'a> {
         for field in fields {
             self.value_name(&field.name)?;
             self.unique(&mut names, &field.name)?;
-            self.ty(scope, &field.ty, field.name.position)?;
+            self.ty(scope, &field.ty)?;
         }
         Ok(())
     }
@@ -345,7 +345,7 @@ impl<'a> Checker<'a> {
                     self.type_name(&variant.name)?;
                     self.unique(&mut names, &variant.name)?;
                     if let Some(payload) = &variant.payload {
-                        self.ty(scope, payload, variant.name.position)?;
+                        self.ty(scope, payload)?;
                     }
                 }
                 variants.is_empty()
@@ -369,9 +369,9 @@ impl<'a> Checker<'a> {
         Ok(())
     }
 
-    fn ty(&self, scope: Scope<'a>, ty: &'a Type, position: Position) -> Checked {
+    fn ty(&self, scope: Scope<'a>, ty: &'a Type) -> Checked {
         match ty {
-            Type::List(element) | Type::Option(element) => self.ty(scope, element, position),
+            Type::List(element) | Type::Option(element) => self.ty(scope, element),
             Type::Client(name) | Type::Server(name) => {
                 if scope.resolve_contract(&name.text).is_some() {
                     Ok(())
@@ -404,7 +404,7 @@ enum Follow {
     All,
 }
 
-fn referenced<'a>(ty: &'a Type, follow: Follow) -> Option<&'a Name> {
+fn referenced(ty: &Type, follow: Follow) -> Option<&Name> {
     match ty {
         Type::Named(name) => Some(name),
         Type::Option(element) => referenced(element, follow),
