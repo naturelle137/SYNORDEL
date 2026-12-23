@@ -6,7 +6,9 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail, ensure};
 use clap::Args;
-use fatfs::{FatType, FileSystem, FormatVolumeOptions, FsOptions};
+use fatfs::{
+    Date, DateTime, FatType, FileSystem, FormatVolumeOptions, FsOptions, Time, TimeProvider,
+};
 use synordel_boot::config::{BootConfig, Tries};
 use synordel_boot::manifest::{BUNDLE, CORE, FileDigest, Manifest};
 
@@ -47,6 +49,34 @@ impl Default for Options {
             previous: None,
             tries: 3,
             output: None,
+        }
+    }
+}
+
+/// Date of all files in an image, so that equal input gives equal bytes.
+#[derive(Debug)]
+struct FixedTime;
+
+static FIXED_TIME: FixedTime = FixedTime;
+
+impl TimeProvider for FixedTime {
+    fn get_current_date(&self) -> Date {
+        Date {
+            year: 2026,
+            month: 1,
+            day: 1,
+        }
+    }
+
+    fn get_current_date_time(&self) -> DateTime {
+        DateTime {
+            date: self.get_current_date(),
+            time: Time {
+                hour: 0,
+                min: 0,
+                sec: 0,
+                millis: 0,
+            },
         }
     }
 }
@@ -161,7 +191,7 @@ pub fn write_system(
         .volume_label(*b"SYNORDEL   ");
     fatfs::format_volume(&mut partition, options)?;
     {
-        let volume = FileSystem::new(&mut partition, FsOptions::new())?;
+        let volume = FileSystem::new(&mut partition, FsOptions::new().time_provider(&FIXED_TIME))?;
         for (name, data) in &files {
             let mut directory = volume.root_dir();
             let (parents, file) = name.rsplit_once('/').context("file in the root")?;
@@ -336,4 +366,67 @@ pub fn create_data(options: &DataOptions) -> Result<()> {
         sectors,
     }
     .write(&mut disk)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn generation(number: u32) -> Generation {
+        Generation {
+            number,
+            core: vec![number as u8; 5000],
+            bundle: (0..300_000u32).map(|i| (i * number) as u8).collect(),
+        }
+    }
+
+    #[test]
+    fn images_are_reproducible_and_readable() {
+        let directory = std::env::temp_dir().join(format!("synordel-image-{}", std::process::id()));
+        fs::create_dir_all(&directory).unwrap();
+        let config = BootConfig {
+            default: 2,
+            fallback: Some(1),
+            tries: Tries::Left(3),
+            command_line: "lang=de",
+        };
+        let generations = [generation(2), generation(1)];
+        let (one, two) = (directory.join("one.img"), directory.join("two.img"));
+        for path in [&one, &two] {
+            write_system(path, b"MZ loader", &generations, &config).unwrap();
+        }
+        assert!(fs::read(&one).unwrap() == fs::read(&two).unwrap());
+
+        let (loader, system) = read_system(&one).unwrap();
+        assert_eq!(loader, b"MZ loader");
+        assert_eq!(system.number, 2);
+        assert!(system.bundle == generations[0].bundle);
+
+        set_command_line(&one, "lang=en test").unwrap();
+        let changed = with_partition(&one, |volume| read_file(volume, CONFIG)).unwrap();
+        let changed = parse_config(&changed).unwrap();
+        assert_eq!(changed.command_line, "lang=en test");
+        assert_eq!(changed.tries, Tries::Left(3));
+        assert!(set_command_line(&one, &"x".repeat(300)).is_err());
+
+        damage(&one, "synordel/gen-2/core.elf").unwrap();
+        assert!(read_system(&one).unwrap().1.core != generations[0].core);
+        fs::remove_dir_all(&directory).unwrap();
+    }
+
+    #[test]
+    fn data_disks_are_never_overwritten() {
+        let path = std::env::temp_dir().join(format!("synordel-data-{}.img", std::process::id()));
+        let options = DataOptions {
+            path: path.clone(),
+            size: 1,
+        };
+        create_data(&options).unwrap();
+        let mut disk = File::open(&path).unwrap();
+        let (kind, _, size) = gpt::first_partition(&mut disk).unwrap();
+        assert_eq!(kind, gpt::SYNORDEL_STORE);
+        assert!(size > 1000 * MIB);
+        assert!(create_data(&options).is_err());
+        fs::remove_file(&path).unwrap();
+    }
 }

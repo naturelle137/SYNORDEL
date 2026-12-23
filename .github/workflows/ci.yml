@@ -31,8 +31,6 @@ jobs:
           restore-keys: host-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}-
       # Installs the version and components of rust-toolchain.toml.
       - run: rustup toolchain install
-      # scripts/dev looks for the emulator before it runs anything directly.
-      - run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends qemu-system-x86
       - run: scripts/check.sh lint test
 
   image-and-boot:

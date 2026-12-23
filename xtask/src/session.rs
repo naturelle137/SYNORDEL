@@ -84,11 +84,9 @@ fn remove_leftovers(machines: &Path) {
 
 impl Session {
     pub fn start(options: &Options) -> Result<Self> {
-        let directory = paths::output().join("machines").join(format!(
-            "{}-{}",
-            options.name,
-            std::process::id()
-        ));
+        let machines = paths::output().join("machines");
+        remove_leftovers(&machines);
+        let directory = machines.join(format!("{}-{}", options.name, std::process::id()));
         if directory.exists() {
             fs::remove_dir_all(&directory)?;
         }

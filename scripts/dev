@@ -9,15 +9,15 @@ box=${SYNORDEL_BOX:-synordel-dev}
 if ! command -v cargo >/dev/null && [[ -f $HOME/.cargo/env ]]; then
     . "$HOME/.cargo/env"
 fi
-if command -v cargo >/dev/null && command -v qemu-system-x86_64 >/dev/null; then
+if command -v cargo >/dev/null; then
     exec "$@"
 fi
 if ! command -v distrobox >/dev/null; then
-    echo "scripts/dev: needs cargo and qemu-system-x86_64, or distrobox" >&2
+    echo "scripts/dev: needs cargo (rustup) or distrobox" >&2
     exit 1
 fi
 if [[ -n ${SYNORDEL_IN_BOX:-} ]]; then
-    echo "scripts/dev: cargo or qemu-system-x86_64 is missing in $box" >&2
+    echo "scripts/dev: no cargo in $box" >&2
     exit 1
 fi
 exec distrobox enter "$box" -- env SYNORDEL_IN_BOX=1 \
