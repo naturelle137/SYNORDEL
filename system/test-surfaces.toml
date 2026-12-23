@@ -72,3 +72,27 @@ contract = "synordel.desktop.Compositor"
 name = "log"
 kind = "authority"
 rights = ["log"]
+
+[[component]]
+id = "demo-speed"
+program = "component/demo-surface"
+label = { de = "Messung", en = "Measurement" }
+memory = "64 MiB"
+autostart = true
+
+[[component.grant]]
+name = "compositor"
+kind = "service"
+provider = "compositor"
+contract = "synordel.desktop.Compositor"
+
+[[component.grant]]
+name = "input"
+kind = "service"
+provider = "compositor"
+contract = "synordel.input.Sink"
+
+[[component.grant]]
+name = "log"
+kind = "authority"
+rights = ["log"]

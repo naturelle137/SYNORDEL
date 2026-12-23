@@ -7,6 +7,7 @@
 //! | `demo-shell` | background, bars, overlay, report |
 //! | `demo-windows` | a window for text and one for the pointer |
 //! | `demo-bad` | a window that breaks every rule |
+//! | `demo-speed` | measures the time from a key to the picture |
 #![no_std]
 
 extern crate alloc;
@@ -14,6 +15,7 @@ extern crate alloc;
 mod bad;
 mod board;
 mod shell;
+mod speed;
 mod windows;
 
 use alloc::format;
@@ -45,6 +47,7 @@ pub async fn run(startup: Startup) {
         "demo-shell" => shell::run(&startup).await,
         "demo-windows" => windows::run(&startup).await,
         "demo-bad" => bad::run(&startup).await,
+        "demo-speed" => speed::run(&startup).await,
         other => Err(format!("unknown role {other}")),
     };
     if let Err(reason) = result {

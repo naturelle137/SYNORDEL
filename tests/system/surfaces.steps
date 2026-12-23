@@ -1,6 +1,6 @@
 #! only init pci display xhci compositor
 #! with system/test-surfaces.toml
-#! without demo-bad
+#! without demo-bad demo-speed
 # Windows, keys and pointer arrive where they belong. The clients are those of
 # components/demo-surface; they write to the log what reaches them.
 wait-seen "demo: windows are there"

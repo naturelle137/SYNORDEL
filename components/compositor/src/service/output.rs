@@ -101,8 +101,11 @@ impl Output {
                     return;
                 }
             }
-            sleep_until(last + PERIOD).await;
-            last = Instant::now();
+            let turn = last + PERIOD;
+            sleep_until(turn).await;
+            let now = Instant::now();
+            // A little late, the rhythm stays; after a pause it begins anew.
+            last = if now - turn < PERIOD / 4 { turn } else { now };
             shared.begun.set(shared.begun.get() + 1);
 
             let (started, changed) = shared.change(|desktop| {

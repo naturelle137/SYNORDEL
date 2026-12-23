@@ -1,5 +1,6 @@
 #! only init pci display xhci compositor
 #! with system/test-surfaces.toml
+#! without demo-speed
 # A component that breaks every rule: wrong buffers, memory it takes back, a
 # flood of pictures, garbage, no answers (components/demo-surface/src/bad.rs).
 # Everybody else goes on.

@@ -1,6 +1,6 @@
 #! only init pci display xhci compositor
 #! with system/test-surfaces.toml
-#! without demo-bad
+#! without demo-bad demo-speed
 # Input devices come and go, their driver and the compositor crash: afterwards
 # everything works as before.
 wait-seen "demo: windows are there"

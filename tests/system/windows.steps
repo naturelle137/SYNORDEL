@@ -1,6 +1,6 @@
 #! only init pci display xhci compositor
 #! with system/test-surfaces.toml
-#! without demo-bad
+#! without demo-bad demo-speed
 # Moving, resizing, snapping, order and settings of windows, looked at.
 wait-seen "demo: windows are there"
 wait-seen "port 6: pointer"
