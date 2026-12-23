@@ -634,6 +634,8 @@ impl<A: App> Ui<A> {
         for id in open {
             if self.scopes.iter().all(|s| s.0 != id) {
                 self.scopes.push((id, self.core.focus));
+                // Shows what Enter does, whatever opened the dialog.
+                self.core.focus_visible = true;
                 let inside = |wanted: NodeId| {
                     let mut path = Vec::new();
                     self.node(id).is_some_and(|n| n.path_to(wanted, &mut path))
@@ -1014,10 +1016,14 @@ impl<A: App> Ui<A> {
         let mut found = None;
         self.node(self.scope())?
             .visit((0, 0), &self.core, &mut |node, _| {
-                for (shortcut, message) in &node.props.shortcuts {
-                    if shortcut.matches(event) {
-                        found = Some(message.clone());
-                    }
+                let shortcuts = &node.props.shortcuts;
+                let Some((_, message)) = shortcuts.iter().rfind(|s| s.0.matches(event)) else {
+                    return;
+                };
+                // A button that cannot be pressed has no keys either.
+                let semantics = node.widget.semantics(node.state.as_ref());
+                if semantics.is_none_or(|semantics| semantics.enabled) {
+                    found = Some(message.clone());
                 }
             });
         found

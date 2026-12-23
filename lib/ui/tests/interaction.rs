@@ -531,6 +531,20 @@ fn keys_and_state_follow_the_row() {
     assert_eq!(focused(&s).as_deref(), Some("b"));
 }
 
+#[test]
+fn a_disabled_button_has_no_keys() {
+    let mut s = stage(|p| {
+        button("on")
+            .enabled(!p.on)
+            .on_press(Msg::On(true))
+            .shortcut(Shortcut::ctrl('d'), Msg::On(true))
+    });
+    s.keys("Ctrl+D");
+    s.keys("Ctrl+D");
+    let presses = s.app().log.iter().filter(|m| **m == Msg::On(true)).count();
+    assert_eq!(presses, 1);
+}
+
 fn note(p: &Probe) -> Element<Msg> {
     editor(&p.buffer)
         .label("text")
