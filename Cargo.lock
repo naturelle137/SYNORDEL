@@ -514,6 +514,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "synordel-display-gop"
+version = "0.1.0"
+dependencies = [
+ "synordel-contracts",
+ "synordel-rt",
+]
+
+[[package]]
 name = "synordel-gfx"
 version = "0.1.0"
 dependencies = [
@@ -562,6 +570,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "synordel-init"
+version = "0.1.0"
+dependencies = [
+ "synordel-boot",
+ "synordel-contracts",
+ "synordel-idl",
+ "synordel-rt",
+ "synordel-testsuite",
+]
+
+[[package]]
+name = "synordel-pci"
+version = "0.1.0"
+dependencies = [
+ "synordel-contracts",
+ "synordel-rt",
+]
+
+[[package]]
 name = "synordel-rt"
 version = "0.1.0"
 dependencies = [
@@ -593,6 +620,14 @@ name = "synordel-sys"
 version = "0.1.0"
 dependencies = [
  "synordel-abi",
+]
+
+[[package]]
+name = "synordel-testsuite"
+version = "0.1.0"
+dependencies = [
+ "synordel-contracts",
+ "synordel-rt",
 ]
 
 [[package]]

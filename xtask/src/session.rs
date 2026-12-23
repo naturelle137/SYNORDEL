@@ -40,6 +40,8 @@ pub struct Options {
     pub size: (u32, u32),
     pub cpus: u32,
     pub memory_mib: u32,
+    /// Further devices, see `Machine::devices`.
+    pub devices: Vec<String>,
 }
 
 impl Options {
@@ -53,6 +55,7 @@ impl Options {
             size: (1280, 800),
             cpus: 4,
             memory_mib: 2048,
+            devices: Vec::new(),
         }
     }
 }
@@ -134,6 +137,7 @@ impl Session {
             display: Display::None,
             terminal: false,
             exit_on_reset: true,
+            devices: options.devices.clone(),
         };
         let mut session = Session {
             running: machine.start()?,

@@ -52,6 +52,8 @@ pub struct Machine {
     pub terminal: bool,
     /// Leave QEMU instead of restarting the machine.
     pub exit_on_reset: bool,
+    /// Further devices, as for `-device`.
+    pub devices: Vec<String>,
 }
 
 impl Machine {
@@ -134,6 +136,9 @@ impl Machine {
             "-device",
             &format!("VGA,vgamem_mb=64,edid=on,xres={width},yres={height}"),
         ]);
+        for device in &self.devices {
+            command.args(["-device", device]);
+        }
         command.args([
             "-display",
             match self.display {

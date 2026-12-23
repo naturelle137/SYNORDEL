@@ -7,6 +7,8 @@ description = "Example component: a counter service and a client of it"
 
 [package.metadata.synordel]
 name = "hello"
+# An example is not part of the system.
+test = true
 
 [dependencies]
 synordel-contracts.workspace = true

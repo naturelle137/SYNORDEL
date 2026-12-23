@@ -1,0 +1,19 @@
+[package]
+name = "synordel-init"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Component manager: turns the manifest into running, supervised components"
+
+[package.metadata.synordel]
+name = "init"
+
+[dependencies]
+synordel-boot = { path = "../../boot" }
+synordel-contracts.workspace = true
+synordel-idl.workspace = true
+synordel-rt.workspace = true
+
+[dev-dependencies]
+# An object store for tests.
+synordel-testsuite = { path = "../testsuite" }

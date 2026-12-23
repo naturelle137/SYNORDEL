@@ -91,6 +91,7 @@ pub fn run(options: &Options) -> Result<()> {
         display: options.display,
         terminal: true,
         exit_on_reset: false,
+        devices: Vec::new(),
     };
     let mut running = machine.start()?;
     thread::spawn(move || guard_firmware(&machine));

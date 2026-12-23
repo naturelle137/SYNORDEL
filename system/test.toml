@@ -1,0 +1,201 @@
+# Added to system.toml in test images (`cargo xtask test system`). Same format.
+# `test=system` on the command line runs the component `testsuite`.
+
+[[component]]
+id = "testsuite"
+label = { de = "Systemtest", en = "System test" }
+memory = "64 MiB"
+
+[[component.grant]]
+name = "log"
+kind = "authority"
+rights = ["log"]
+
+[[component.grant]]
+name = "components"
+kind = "service"
+provider = "init"
+contract = "synordel.system.Components"
+
+[[component.grant]]
+name = "counter"
+kind = "service"
+provider = "counter"
+contract = "synordel.example.Counter"
+
+[[component.grant]]
+name = "display"
+kind = "service"
+provider = "display"
+contract = "synordel.device.Display"
+
+[[component.grant]]
+name = "bus"
+kind = "service"
+provider = "pci"
+contract = "synordel.device.PciBus"
+
+[[component.grant]]
+name = "edu"
+kind = "service"
+provider = "test-edu"
+contract = "synordel.test.Probe"
+
+[[component.grant]]
+name = "network"
+kind = "service"
+provider = "test-network"
+contract = "synordel.test.Probe"
+
+[[component.grant]]
+name = "failing"
+kind = "service"
+provider = "test-failing"
+contract = "synordel.test.Probe"
+
+[[component.grant]]
+name = "circle"
+kind = "service"
+provider = "test-circle-1"
+contract = "synordel.test.Probe"
+
+[[component.grant]]
+name = "poor"
+kind = "service"
+provider = "test-poor"
+contract = "synordel.test.Probe"
+
+# A service that restarts.
+[[component]]
+id = "counter"
+program = "component/hello"
+label = { de = "Zähler", en = "Counter" }
+memory = "16 MiB"
+restart = "always"
+provides = ["synordel.example.Counter"]
+
+[[component.grant]]
+name = "log"
+kind = "authority"
+rights = ["log"]
+
+# Stands in for the object store; see components/testsuite/src/store.rs.
+[[component]]
+id = "test-store"
+program = "component/testsuite"
+label = { de = "Teststore", en = "Test store" }
+memory = "16 MiB"
+restart = "always"
+provides = ["synordel.storage.ObjectStore"]
+
+[[component.grant]]
+name = "log"
+kind = "authority"
+rights = ["log"]
+
+# Does what its argument says, mostly something bad.
+[[component]]
+id = "test-app"
+program = "component/testsuite"
+label = { de = "Testanwendung", en = "Test application" }
+application = true
+multiple = true
+opens = ["text/*"]
+memory = "16 MiB"
+
+[[component.grant]]
+name = "document"
+kind = "document"
+
+[[component.grant]]
+name = "counter"
+kind = "service"
+provider = "counter"
+contract = "synordel.example.Counter"
+
+[[component.grant]]
+name = "log"
+kind = "authority"
+rights = ["log"]
+
+# Owns nothing at all.
+[[component]]
+id = "test-poor"
+program = "component/testsuite"
+label = { de = "Ohne Rechte", en = "Without rights" }
+memory = "4 MiB"
+provides = ["synordel.test.Probe"]
+
+# Ends at once, every time.
+[[component]]
+id = "test-failing"
+program = "component/testsuite"
+label = { de = "Fehlerhaft", en = "Failing" }
+memory = "4 MiB"
+restart = "always"
+provides = ["synordel.test.Probe"]
+
+# Two components that need each other before they are ready.
+[[component]]
+id = "test-circle-1"
+program = "component/testsuite"
+label = { de = "Kreis 1", en = "Circle 1" }
+memory = "4 MiB"
+provides = ["synordel.test.Probe"]
+
+[[component.grant]]
+name = "other"
+kind = "service"
+provider = "test-circle-2"
+contract = "synordel.test.Probe"
+
+[[component]]
+id = "test-circle-2"
+program = "component/testsuite"
+label = { de = "Kreis 2", en = "Circle 2" }
+memory = "4 MiB"
+provides = ["synordel.test.Probe"]
+
+[[component.grant]]
+name = "other"
+kind = "service"
+provider = "test-circle-1"
+contract = "synordel.test.Probe"
+
+# QEMU's device for teaching: MMIO, DMA and one message interrupt.
+[[component]]
+id = "test-edu"
+program = "component/testsuite"
+label = { de = "Übungsgerät", en = "Educational device" }
+memory = "16 MiB"
+restart = "always"
+provides = ["synordel.test.Probe"]
+pci = { class = 0, subclass = 255, interface = 0 }
+
+[[component.grant]]
+name = "device"
+kind = "device"
+
+[[component.grant]]
+name = "log"
+kind = "authority"
+rights = ["log"]
+
+# A network card, for its MSI-X vectors.
+[[component]]
+id = "test-network"
+program = "component/testsuite"
+label = { de = "Netzwerkkarte", en = "Network card" }
+memory = "16 MiB"
+restart = "always"
+provides = ["synordel.test.Probe"]
+pci = { class = 2, subclass = 0, interface = 0 }
+
+[[component.grant]]
+name = "device"
+kind = "device"
+
+[[component.grant]]
+name = "log"
+kind = "authority"
+rights = ["log"]

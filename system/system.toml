@@ -1,0 +1,105 @@
+# The desired state of the system: every component and everything it may do.
+# `cargo xtask image` checks this file and compiles it into the bundle;
+# `components/init` turns it into running components. A component gets what is
+# listed here and nothing else.
+#
+# Fields of a component:
+#   id            name in this file, in the log and for `Components`
+#   program       bundle entry, default "component/<id>"
+#   label         { de, en }, for the desktop
+#   icon          name from the system icon set
+#   class         "deadline" (compositor), "interactive" (on the way from input
+#                 to picture), "normal" (default), "background"
+#   memory        limit, such as "64 MiB"; its use is an error of the component
+#   restart       "always": again after every end, with growing pauses; after
+#                 seven repetitions in a row it stays off. "never" (default)
+#   autostart     true: at boot. Otherwise when the first client connects
+#   application   true: started by the user; `multiple` allows several
+#                 instances, `opens` lists the kinds of objects ("image/*")
+#   provides      contracts it serves
+#   pci           { class, subclass, interface }: driver, one instance for each
+#                 matching function
+#
+# Grants ([[component.grant]]) have a name, under which the program finds them,
+# and `description` = { de, en }, which the desktop shows. Kinds:
+#   service       connection to `contract` of component `provider`
+#   authority     kernel permissions, `rights` = [...], see abi::authority
+#   device        the PCI function (drivers)
+#   document      the object the user has chosen (applications)
+#   framebuffer   the picture memory of the firmware
+#   bundle        bundle entry `provider`, read-only
+#   boot-info     addresses of firmware tables
+#
+# Rules: the smallest set that works. `log` belongs to every component, or
+# nobody learns why it has failed.
+
+version = "0.1.0"
+
+# ---- component manager -------------------------------------------------------
+
+[[component]]
+id = "init"
+label = { de = "Komponentenverwaltung", en = "Component manager" }
+icon = "component"
+provides = ["synordel.system.Components"]
+# Started by Core, so its limit and class are not up to this file.
+memory = "unlimited"
+restart = "never"
+
+[[component.grant]]
+name = "authority"
+kind = "authority"
+rights = ["domains", "mmio", "io-ports", "interrupts", "dma", "scheduling", "system-info", "power", "log", "log-read", "clock"]
+description = { de = "Alle Rechte des Kernels verteilen", en = "Hand out all permissions of the kernel" }
+
+# ---- drivers -----------------------------------------------------------------
+
+[[component]]
+id = "pci"
+label = { de = "Gerätebus", en = "Device bus" }
+icon = "component"
+class = "interactive"
+# Pays for the memory that drivers share with their devices.
+memory = "512 MiB"
+restart = "always"
+autostart = true
+provides = ["synordel.device.PciBus"]
+
+[[component.grant]]
+name = "hardware"
+kind = "authority"
+rights = ["mmio", "interrupts", "dma"]
+description = { de = "Geräte an Treiber vergeben", en = "Lend devices to drivers" }
+
+[[component.grant]]
+name = "boot"
+kind = "boot-info"
+description = { de = "Adresse des Gerätebusses", en = "Address of the device bus" }
+
+[[component.grant]]
+name = "log"
+kind = "authority"
+rights = ["log"]
+description = { de = "Ins Systemprotokoll schreiben", en = "Write to the system log" }
+
+[[component]]
+id = "display"
+program = "component/display-gop"
+label = { de = "Bildschirm", en = "Display" }
+icon = "component"
+class = "interactive"
+memory = "16 MiB"
+restart = "always"
+autostart = true
+provides = ["synordel.device.Display"]
+
+[[component.grant]]
+name = "framebuffer"
+kind = "framebuffer"
+description = { de = "Das Bild auf dem Bildschirm ändern", en = "Change the picture on the screen" }
+
+[[component.grant]]
+name = "log"
+kind = "authority"
+rights = ["log"]
+description = { de = "Ins Systemprotokoll schreiben", en = "Write to the system log" }

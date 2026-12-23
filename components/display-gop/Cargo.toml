@@ -1,0 +1,13 @@
+[package]
+name = "synordel-display-gop"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Display driver for the framebuffer that the firmware has set up"
+
+[package.metadata.synordel]
+name = "display-gop"
+
+[dependencies]
+synordel-contracts.workspace = true
+synordel-rt.workspace = true

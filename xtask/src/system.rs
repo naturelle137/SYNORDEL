@@ -1,5 +1,6 @@
 //! `system/system.toml`, the desired state of the system, and its compiled
-//! form for `init` (`contracts/manifest.sidl`). Format: `xtask/README.md`.
+//! form for `init` (`contracts/manifest.sidl`). The format is described in
+//! that file. `system/test.toml` adds components for test images.
 //!
 //! Every mistake that can be found here is an error: `init` runs before
 //! anything could show a message.
@@ -14,7 +15,7 @@ use synordel_abi::authority;
 use synordel_contracts::manifest::{
     ComponentSpec, GrantKind, GrantSpec, Manifest, PciMatch, Restart,
 };
-use synordel_idl::wire::{Encode, Encoder};
+use synordel_idl::wire::{self, Encode, Encoder};
 
 use crate::bundle::Contents;
 use crate::paths;
@@ -26,6 +27,8 @@ const SIZE_MAX: usize = 1024 * 1024;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct System {
+    /// Only in `system.toml`.
+    #[serde(default)]
     version: String,
     /// Bundle entry → file in the repository.
     #[serde(default)]
@@ -127,20 +130,33 @@ enum RestartRule {
 /// Adds the files named in `system/system.toml` and the compiled manifest to
 /// the bundle, which already holds the programs.
 pub fn add(contents: &mut Contents) -> Result<()> {
-    let path = paths::root().join("system/system.toml");
-    if !path.exists() {
-        eprintln!("note: no system/system.toml, the image has no manifest");
-        return Ok(());
-    }
+    let base = Manifest {
+        commit: commit(),
+        ..Manifest::default()
+    };
+    extend(contents, "system/system.toml", base)
+}
+
+/// Adds the components of `system/test.toml` to the manifest in the bundle.
+pub fn add_tests(contents: &mut Contents) -> Result<()> {
+    let manifest = contents.get(ENTRY).context("the image has no manifest")?;
+    let base = wire::from_bytes(manifest)
+        .map_err(|error| anyhow::anyhow!("cannot read the manifest of the image: {error}"))?;
+    extend(contents, "system/test.toml", base)
+}
+
+fn extend(contents: &mut Contents, file: &str, base: Manifest) -> Result<()> {
+    let path = paths::root().join(file);
     let text = std::fs::read_to_string(&path)
         .with_context(|| format!("cannot read {}", path.display()))?;
-    let manifest = compile(&text, &paths::root(), contents, commit())
+    let manifest = compile(&text, &paths::root(), contents, base)
         .with_context(|| path.display().to_string())?;
     contents.insert(ENTRY.to_owned(), manifest);
     Ok(())
 }
 
-fn compile(text: &str, root: &Path, contents: &mut Contents, commit: String) -> Result<Vec<u8>> {
+/// Checks `text` and adds its components behind those of `base`.
+fn compile(text: &str, root: &Path, contents: &mut Contents, base: Manifest) -> Result<Vec<u8>> {
     let system: System = toml::from_str(text)?;
     for (entry, file) in &system.files {
         let data = std::fs::read(root.join(file))
@@ -150,7 +166,23 @@ fn compile(text: &str, root: &Path, contents: &mut Contents, commit: String) -> 
             "[files] {entry}: the bundle has this entry already"
         );
     }
-    let mut provided = BTreeMap::new();
+    let Manifest {
+        version,
+        commit,
+        mut components,
+    } = base;
+    ensure!(
+        version.is_empty() != system.version.is_empty(),
+        "exactly the first file has a `version`"
+    );
+    let earlier: Vec<(String, Vec<String>)> = components
+        .iter()
+        .map(|component| (component.id.clone(), component.provides.clone()))
+        .collect();
+    let mut provided: BTreeMap<&str, &Vec<String>> = earlier
+        .iter()
+        .map(|(id, provides)| (id.as_str(), provides))
+        .collect();
     for component in &system.component {
         ensure!(
             provided
@@ -160,16 +192,13 @@ fn compile(text: &str, root: &Path, contents: &mut Contents, commit: String) -> 
             component.id
         );
     }
-    let components = system
-        .component
-        .iter()
-        .map(|component| {
-            compile_component(component, &provided, contents)
-                .with_context(|| format!("component {}", component.id))
-        })
-        .collect::<Result<Vec<_>>>()?;
+    for component in &system.component {
+        let component = compile_component(component, &provided, contents)
+            .with_context(|| format!("component {}", component.id))?;
+        components.push(component);
+    }
     let manifest = Manifest {
-        version: system.version,
+        version: version + &system.version,
         commit,
         components,
     };
@@ -208,6 +237,12 @@ fn compile_component(
                 .with_context(|| format!("grant {}", grant.name))?,
         );
     }
+    let memory_limit = parse_size(&component.memory)?;
+    // Core starts `init` and gives it no limit; everything else has one.
+    ensure!(
+        (memory_limit == 0) == (component.id == "init"),
+        "`unlimited` is for init only, and init has no limit"
+    );
     Ok(ComponentSpec {
         id: component.id.clone(),
         program,
@@ -231,7 +266,7 @@ fn compile_component(
             Class::Background => "background",
         }
         .to_owned(),
-        memory_limit: parse_size(&component.memory)?,
+        memory_limit,
         restart: match component.restart {
             RestartRule::Never => Restart::Never,
             RestartRule::Always => Restart::Always,
@@ -330,8 +365,11 @@ fn authority_bit(name: &str) -> Result<u32> {
     }
 }
 
-/// `512 KiB`, `64 MiB`, `1 GiB`
+/// `512 KiB`, `64 MiB`, `1 GiB`; `unlimited` is 0.
 fn parse_size(text: &str) -> Result<u64> {
+    if text == "unlimited" {
+        return Ok(0);
+    }
     let parse = || {
         let (number, unit) = text.split_once(' ')?;
         let shift = match unit {
@@ -415,7 +453,11 @@ mod tests {
             ("component/storage".to_owned(), vec![1]),
             ("component/note".to_owned(), vec![2]),
         ]);
-        let bytes = compile(text, &paths::root(), &mut contents, "abc".to_owned())?;
+        let base = Manifest {
+            commit: "abc".into(),
+            ..Manifest::default()
+        };
+        let bytes = compile(text, &paths::root(), &mut contents, base)?;
         assert!(contents.contains_key("font/test"));
         let mut decoder = Decoder::new(&bytes, Vec::new());
         let manifest = Manifest::decode(&mut decoder).expect("decodes");
@@ -441,6 +483,33 @@ mod tests {
     }
 
     #[test]
+    fn test_images_have_more_components() {
+        let mut contents = Contents::from([("component/tester".to_owned(), vec![1])]);
+        let base = run(GOOD).unwrap();
+        let more = r#"
+            [[component]]
+            id = "tester"
+            label = { de = "Prüfer", en = "Tester" }
+            memory = "1 MiB"
+            [[component.grant]]
+            name = "store"
+            kind = "service"
+            provider = "storage"
+            contract = "synordel.storage.ObjectStore"
+        "#;
+        let mut extend = |text: &str| -> Result<Manifest> {
+            let bytes = compile(text, &paths::root(), &mut contents, base.clone())?;
+            Ok(wire::from_bytes(&bytes).unwrap())
+        };
+        let manifest = extend(more).unwrap();
+        assert_eq!((&*manifest.version, &*manifest.commit), ("0.1.0", "abc"));
+        assert_eq!(manifest.components.len(), 3);
+        assert_eq!(manifest.components[2].grants[0].provider, "storage");
+        let twice = extend(&more.replace("\"tester\"", "\"note\"")).unwrap_err();
+        assert!(format!("{twice:#}").contains("defined twice"));
+    }
+
+    #[test]
     fn mistakes_have_helpful_messages() {
         for (from, to, message) in [
             (
@@ -462,6 +531,8 @@ mod tests {
             ("id = \"note\"", "id = \"nota\"", "components/ with"),
             ("id = \"note\"", "id = \"storage\"", "defined twice"),
             ("\"1 GiB\"", "\"1 GB\"", "such as 64 MiB"),
+            ("\"1 GiB\"", "\"unlimited\"", "for init only"),
+            ("version = \"0.1.0\"", "", "has a `version`"),
             (
                 "provider = \"font/test\"",
                 "provider = \"font/x\"",

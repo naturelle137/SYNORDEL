@@ -1,0 +1,13 @@
+[package]
+name = "synordel-pci"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "PCI Express bus service: finds functions and lends each to one driver"
+
+[package.metadata.synordel]
+name = "pci"
+
+[dependencies]
+synordel-contracts.workspace = true
+synordel-rt.workspace = true

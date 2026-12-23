@@ -53,10 +53,7 @@ pub fn build(options: &Options) -> Result<Artifacts> {
     let core = stripped.join("core.elf");
     strip(&kernel(options), &core)?;
 
-    let packages = find_components(&paths::root().join("components"))?;
-    let names: Vec<&str> = packages.values().map(String::as_str).collect();
-    let programs = compile_components(options, &names)?;
-    let components = packages.into_keys().zip(programs).collect();
+    let components = compile_found(options, false)?;
     Ok(Artifacts {
         loader: paths::target()
             .join(LOADER_TARGET)
@@ -75,6 +72,20 @@ pub fn kernel(options: &Options) -> PathBuf {
             .join(options.profile())
             .join("synordel-core")
     })
+}
+
+/// Components with `test = true`, which are only in test images: bundle name
+/// without `component/` → program.
+pub fn test_components(options: &Options) -> Result<BTreeMap<String, PathBuf>> {
+    compile_found(options, true)
+}
+
+fn compile_found(options: &Options, test: bool) -> Result<BTreeMap<String, PathBuf>> {
+    let mut found = find_components(&paths::root().join("components"))?;
+    found.retain(|_, component| component.test == test);
+    let names: Vec<&str> = found.values().map(|c| c.package.as_str()).collect();
+    let programs = compile_components(options, &names)?;
+    Ok(found.into_keys().zip(programs).collect())
 }
 
 /// Compiles a single component that is not part of the system.
@@ -128,7 +139,7 @@ pub fn lint() -> Result<()> {
     cargo("clippy", &options, &KERNEL, &deny)?;
     let packages = find_components(&paths::root().join("components"))?;
     if !packages.is_empty() {
-        let names: Vec<&str> = packages.values().map(String::as_str).collect();
+        let names: Vec<&str> = packages.values().map(|c| c.package.as_str()).collect();
         cargo("clippy", &options, &component_arguments(&names)?, &deny)?;
     }
     Ok(())
@@ -155,9 +166,17 @@ fn cargo(
     Ok(())
 }
 
-/// Crates below `directory` with `[package.metadata.synordel] name = "…"`:
-/// bundle name → package name. The program must be called like the package.
-fn find_components(directory: &Path) -> Result<BTreeMap<String, String>> {
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Component {
+    /// The program must be called like the package.
+    package: String,
+    /// Not part of the system, only of test images.
+    test: bool,
+}
+
+/// Crates below `directory` with `[package.metadata.synordel] name = "…"`,
+/// by this name.
+fn find_components(directory: &Path) -> Result<BTreeMap<String, Component>> {
     let mut found = BTreeMap::new();
     let mut pending = vec![directory.to_owned()];
     while let Some(directory) = pending.pop() {
@@ -171,13 +190,17 @@ fn find_components(directory: &Path) -> Result<BTreeMap<String, String>> {
                 pending.push(path);
             } else if entry.file_name() == "Cargo.toml" {
                 let text = fs::read_to_string(&path)?;
-                let Some((name, package)) = component_of(&text)
+                let Some((name, component)) = component_of(&text)
                     .with_context(|| format!("cannot read {}", path.display()))?
                 else {
                     continue;
                 };
-                if let Some(other) = found.insert(name.clone(), package.clone()) {
-                    bail!("component {name} is defined by {other} and {package}");
+                let package = component.package.clone();
+                if let Some(other) = found.insert(name.clone(), component) {
+                    bail!(
+                        "component {name} is defined by {} and {package}",
+                        other.package
+                    );
                 }
             }
         }
@@ -185,7 +208,7 @@ fn find_components(directory: &Path) -> Result<BTreeMap<String, String>> {
     Ok(found)
 }
 
-fn component_of(manifest: &str) -> Result<Option<(String, String)>> {
+fn component_of(manifest: &str) -> Result<Option<(String, Component)>> {
     let manifest: toml::Table = manifest.parse()?;
     let Some(package) = manifest.get("package") else {
         return Ok(None);
@@ -204,7 +227,13 @@ fn component_of(manifest: &str) -> Result<Option<(String, String)>> {
     };
     let name = text(component).context("package.metadata.synordel has no name")?;
     let package = text(package).context("package has no name")?;
-    Ok(Some((name, package)))
+    let test = match component.get("test") {
+        Some(test) => test
+            .as_bool()
+            .context("package.metadata.synordel: test is true or false")?,
+        None => false,
+    };
+    Ok(Some((name, Component { package, test })))
 }
 
 /// Copies a program without symbols and debug information. The original stays
@@ -235,16 +264,20 @@ pub fn tool(name: &str) -> Result<PathBuf> {
 
 #[cfg(test)]
 mod tests {
-    use super::component_of;
+    use super::{Component, component_of};
 
     #[test]
     fn components_are_recognised_by_metadata() {
         let component =
             "[package]\nname = \"synordel-nvme\"\n[package.metadata.synordel]\nname = \"nvme\"";
-        assert_eq!(
-            component_of(component).unwrap(),
-            Some(("nvme".into(), "synordel-nvme".into()))
-        );
+        let expected = |test| {
+            let package = "synordel-nvme".into();
+            Some(("nvme".to_owned(), Component { package, test }))
+        };
+        assert_eq!(component_of(component).unwrap(), expected(false));
+        let test = component.to_owned() + "\ntest = true";
+        assert_eq!(component_of(&test).unwrap(), expected(true));
+        assert!(component_of(&(component.to_owned() + "\ntest = 1")).is_err());
         assert_eq!(component_of("[package]\nname = \"helper\"").unwrap(), None);
         assert_eq!(component_of("[workspace]").unwrap(), None);
         assert!(component_of("[package]\nname = \"x\"\n[package.metadata.synordel]").is_err());

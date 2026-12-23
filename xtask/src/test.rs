@@ -5,8 +5,9 @@
 //! - `core`: self test of the kernel (`core-selftest`)
 //! - `abi`: system calls and component runtime, from programs that take the
 //!   place of `init`
-//! - `system`: one boot of the complete system for every script in
-//!   `tests/system/*.steps` (steps of `cargo xtask shot`)
+//! - `system`: the tests of `components/testsuite` in the running system, then
+//!   one boot for every script in `tests/system/*.steps` (steps of `cargo
+//!   xtask shot`)
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -25,13 +26,19 @@ use crate::keyboard::{self, Layout};
 use crate::qemu::is_success;
 use crate::session::{MachineOptions, Picture, Session};
 use crate::symbols::Symbols;
-use crate::{bundle, compile, paths, shot};
+use crate::{bundle, compile, paths, shot, system};
 
 /// Suite `abi`: name of the boot and crate that takes the place of `init`.
 const INIT_TESTS: [(&str, &str); 2] = [
     ("syscalls", "synordel-abi-test"),
     ("runtime", "synordel-rt-test"),
 ];
+/// Devices for the drivers in `system/test.toml`.
+const TEST_DEVICES: [&str; 2] = ["edu,dma_mask=0xffffffffffffffff", "e1000e,romfile="];
+/// `components/testsuite` shows its picture; see `check_test_picture`.
+const TEST_PICTURE: &str = "synordel: test picture";
+/// The component manager's last words.
+const POWER_OFF: &str = "synordel: power off";
 /// The loader's last words.
 const ENTERING: &str = "loader: entering core generation";
 
@@ -240,7 +247,7 @@ impl Runner<'_> {
                 let program = compile::component(&runner.options.compile, package)?;
                 let (loader, mut system) = image::read_system(&runner.image)?;
                 // Everything else stays: the runtime test starts components.
-                let mut contents = bundle::read(&system.bundle)?;
+                let mut contents = runner.test_contents(&system)?;
                 let program = fs::read(&program)
                     .with_context(|| format!("cannot read {}", program.display()))?;
                 contents.insert("component/init".to_owned(), program);
@@ -251,7 +258,46 @@ impl Runner<'_> {
         }
     }
 
+    /// The bundle of `system` with the programs for tests.
+    fn test_contents(&self, system: &Generation) -> Result<bundle::Contents> {
+        let mut contents = bundle::read(&system.bundle)?;
+        for (name, program) in compile::test_components(&self.options.compile)? {
+            let program =
+                fs::read(&program).with_context(|| format!("cannot read {}", program.display()))?;
+            contents.insert(format!("component/{name}"), program);
+        }
+        Ok(contents)
+    }
+
+    /// The complete system tests itself, then switches off.
+    fn components(&mut self) {
+        self.boot(Suite::System, "components", |runner, log| {
+            let (loader, mut system) = image::read_system(&runner.image)?;
+            let mut contents = runner.test_contents(&system)?;
+            system::add_tests(&mut contents)?;
+            system.bundle = bundle::write(system.number, &contents)?;
+            let image = runner.variant("system.img", &loader, &[system], None)?;
+
+            let mut options = runner.options.machine.session("test", &image);
+            options.command_line = Some("test=system".to_owned());
+            options.devices = TEST_DEVICES.map(str::to_owned).to_vec();
+            let mut session = Session::start(&options)?;
+            let result = (|| {
+                session.wait_line(TEST_PICTURE, runner.timeout())?;
+                check_test_picture(&session.picture()?)?;
+                check_status(session.wait_exit(runner.timeout())?)?;
+                // The machine was switched off, not left by the kernel.
+                let log = session.log()?;
+                ensure!(log.contains(POWER_OFF), "no orderly end");
+                Ok(())
+            })();
+            log.push_str(session.log()?);
+            result
+        });
+    }
+
     fn system(&mut self) -> Result<()> {
+        self.components();
         let directory = paths::root().join("tests/system");
         let mut scripts: Vec<PathBuf> = match fs::read_dir(&directory) {
             Ok(entries) => entries
@@ -409,6 +455,29 @@ fn check_splash(picture: &Picture, size: (u32, u32)) -> Result<()> {
         // Just before and after the end of the loader's progress
         (line(28), layout.line_y, splash::BLUE),
         (line(32), layout.line_y + 1, splash::LINE),
+    ] {
+        let found = picture.pixel(x, y).context("outside of the picture")?;
+        ensure!(
+            found == color,
+            "pixel {x} {y} is {found:06x}, not {color:06x}"
+        );
+    }
+    Ok(())
+}
+
+/// Red and blue show whether the bytes of a pixel are in the right order.
+fn check_test_picture(picture: &Picture) -> Result<()> {
+    let (width, height) = (picture.width, picture.height);
+    for (x, y, color) in [
+        (0, 0, 0xc0_3020),
+        (width / 2 - 1, height - 1, 0xc0_3020),
+        (width / 2, 0, 0x20_40c0),
+        (width - 1, height - 1, 0x20_40c0),
+        // A second, smaller picture inside of the first one
+        (100, 50, 0xf0_f0f0),
+        (299, 149, 0xf0_f0f0),
+        (99, 50, 0xc0_3020),
+        (100, 150, 0xc0_3020),
     ] {
         let found = picture.pixel(x, y).context("outside of the picture")?;
         ensure!(
