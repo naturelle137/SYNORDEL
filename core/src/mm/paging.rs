@@ -65,8 +65,8 @@ fn entry(table: u64, index: usize) -> *mut u64 {
     physical_to_virtual(table).cast::<u64>().wrapping_add(index)
 }
 
-/// Finds the entry of `address` at `level`, creating tables with `allocate`
-/// and splitting a large page that is in the way.
+/// Finds the entry of `address` at `level`, creating tables with `allocate`.
+/// A large page in the way is an error: callers remove it first.
 ///
 /// # Safety
 /// `root` is a live table the caller may modify.
@@ -87,37 +87,12 @@ unsafe fn entry_for(
             // SAFETY: as above; the new table is cleared.
             unsafe { slot.write_volatile(table | links) };
         } else if value & LARGE != 0 {
-            // SAFETY: as above.
-            table = unsafe { split(slot, current, links, allocate)? };
+            return Err(Error::Exists);
         } else {
             table = value & ADDRESS;
         }
     }
     Ok(entry(table, index(address, level)))
-}
-
-/// Replaces a large page by a table with the same translation.
-///
-/// # Safety
-/// `slot` points to a large page entry at `level` in a live table.
-unsafe fn split(
-    slot: *mut u64,
-    level: u32,
-    links: u64,
-    allocate: &mut dyn FnMut() -> Result<u64>,
-) -> Result<u64> {
-    let table = allocate()?;
-    let step = PAGE << (9 * (level - 2));
-    // SAFETY: promise of the caller; the new table is private until linked.
-    unsafe {
-        let value = slot.read_volatile();
-        let leaf = if level == 2 { value & !LARGE } else { value };
-        for i in 0..512 {
-            entry(table, i).write(leaf + i as u64 * step);
-        }
-        slot.write_volatile(table | links);
-    }
-    Ok(table)
 }
 
 /// Physical address behind `address` in the given tables.
@@ -302,43 +277,31 @@ pub unsafe fn map_user(
     Ok(())
 }
 
-/// Entry value of a mapped 4 KiB page or the large page around it.
-///
+/// What the tables say about the 2 MiB around an address.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Area {
+    Empty,
+    /// Divided into 4 KiB pages, present or not.
+    Table,
+    LargePage,
+}
+
 /// # Safety
 /// `root` is live and not modified concurrently.
-pub unsafe fn user_entry(root: u64, address: u64) -> u64 {
+pub unsafe fn user_area(root: u64, address: u64) -> Area {
     let mut table = root;
-    for level in (1..=4).rev() {
+    for level in (2..=4).rev() {
         // SAFETY: promise of the caller.
         let value = unsafe { entry(table, index(address, level)).read_volatile() };
-        if value & PRESENT == 0 || level == 1 || value & LARGE != 0 {
-            return value;
+        if value & PRESENT == 0 {
+            return Area::Empty;
+        }
+        if value & LARGE != 0 {
+            return Area::LargePage;
         }
         table = value & ADDRESS;
     }
-    0
-}
-
-/// Makes sure that no large page crosses `address`.
-///
-/// # Safety
-/// As [`map_user`].
-pub unsafe fn split_user(
-    root: u64,
-    address: u64,
-    allocate: &mut dyn FnMut() -> Result<u64>,
-) -> Result<()> {
-    if address.is_multiple_of(LARGE_PAGE) || address >= USER_END {
-        return Ok(());
-    }
-    // SAFETY: promise of the caller.
-    unsafe {
-        let value = user_entry(root, address);
-        if value & PRESENT != 0 && value & LARGE != 0 {
-            entry_for(root, address, 1, USER_LINKS, allocate)?;
-        }
-    }
-    Ok(())
+    Area::Table
 }
 
 /// Removes all translations in a range. Tables that become empty are unlinked

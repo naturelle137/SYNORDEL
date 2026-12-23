@@ -26,7 +26,8 @@ pub enum Syscall {
     /// (handle, signals, deadline) -> observed signals. Needs WAIT.
     ObjectWait = 10,
     /// (port, handle, key, signals). One-shot: one packet when any signal is
-    /// or becomes set. Needs WAIT on handle, WRITE on port.
+    /// or becomes set. Needs WAIT on handle, WRITE on port. If the capability
+    /// is revoked first the packet reports `signals::REVOKED`.
     ObjectWatch = 11,
     /// (port, handle, key). Drops the watch and its undelivered packets.
     ObjectUnwatch = 12,
@@ -49,7 +50,8 @@ pub enum Syscall {
     DomainExit = 23,
     /// (domain, *name, name_len) -> thread
     ThreadCreate = 24,
-    /// (thread, entry, stack_top, arg0, arg1)
+    /// (thread, entry, stack_top, arg0, arg1). `stack_top` is a multiple of 16;
+    /// the thread starts like a called function with rsp = stack_top - 8.
     ThreadStart = 25,
     ThreadExit = 26,
     /// (thread, authority SCHEDULING | 0, *const Profile). Without authority
@@ -106,7 +108,7 @@ pub enum Syscall {
     /// (timer, deadline, period ns | 0). Clears SIGNALED.
     TimerSet = 69,
     TimerCancel = 70,
-    /// (*const AtomicU32, expected, deadline)
+    /// (*const AtomicU32, expected, deadline). `BadState` if the word differs.
     FutexWait = 71,
     /// (*const AtomicU32, count) -> woken
     FutexWake = 72,
@@ -137,7 +139,9 @@ pub enum Syscall {
     RandomGet = 93,
     /// (authority LOG, *const u8, len). One line, prefixed with the domain.
     LogWrite = 94,
-    /// (authority LOG_READ, *mut u8, len, offset) -> bytes read
+    /// (authority LOG_READ, *mut u8, len, offset) -> bytes read. The offset
+    /// counts bytes since boot; `NotFound` with the oldest available offset as
+    /// value if that part was overwritten.
     LogRead = 95,
     /// (authority POWER, PowerAction)
     SystemPower = 96,

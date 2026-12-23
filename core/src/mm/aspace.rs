@@ -214,7 +214,9 @@ impl AddressSpace {
             return Err(error);
         }
         regions.map.insert(address, region);
-        regions.cursor = address + len + PAGE;
+        if wanted == 0 {
+            regions.cursor = address + len + PAGE;
+        }
         // From now on a revocation finds this address space. If it has
         // happened already, the mapping must not survive.
         if let Some(lease) = lease
@@ -233,11 +235,21 @@ impl AddressSpace {
         }
         let contiguous = region.memory.contiguous().is_some();
         let mut address = start;
+        let mut area = paging::Area::Table;
         while address < end {
             let page = region.page + (address - base) / PAGE;
             let mut step = PAGE;
+            if address == start || address.is_multiple_of(LARGE_PAGE) {
+                // SAFETY: the regions are locked.
+                area = unsafe { paging::user_area(self.root, address) };
+            }
+            if area == paging::Area::LargePage {
+                address = round_down(address, LARGE_PAGE) + LARGE_PAGE;
+                continue;
+            }
             if let Some(frame) = region.memory.frame(page) {
                 let large = contiguous
+                    && area == paging::Area::Empty
                     && (address | frame.physical).is_multiple_of(LARGE_PAGE)
                     && end - address >= LARGE_PAGE;
                 let flags = paging::user_flags(
@@ -287,10 +299,19 @@ impl AddressSpace {
     }
 
     /// Makes `start` and `end` borders of regions and of large pages.
-    fn cut(&self, regions: &mut Regions, start: u64, end: u64) -> Result<()> {
+    fn cut(&self, regions: &mut Regions, start: u64, end: u64) {
         for at in [start, end] {
             // SAFETY: the regions are locked.
-            unsafe { paging::split_user(self.root, at, &mut || self.new_table())? };
+            let divides = !at.is_multiple_of(LARGE_PAGE)
+                && at < USER_END
+                && unsafe { paging::user_area(self.root, at) } == paging::Area::LargePage;
+            if divides {
+                // Never replaced in place: a processor that sees both page
+                // sizes at once may stop with a machine check. The rest comes
+                // back as small pages when it is touched.
+                let large = round_down(at, LARGE_PAGE);
+                self.clear(regions, large, large + LARGE_PAGE);
+            }
         }
         for at in [start, end] {
             let Some((&base, region)) = regions.map.range_mut(..at).next_back() else {
@@ -303,7 +324,6 @@ impl AddressSpace {
                 regions.map.insert(at, upper);
             }
         }
-        Ok(())
     }
 
     /// Removes whole regions between two borders; returns whether any existed.
@@ -335,7 +355,7 @@ impl AddressSpace {
     pub fn unmap(&self, address: u64, len: u64) -> Result<()> {
         let end = Self::check_range(address, len)?;
         let mut regions = self.regions.lock();
-        self.cut(&mut regions, address, end)?;
+        self.cut(&mut regions, address, end);
         if self.remove(&mut regions, address, end) {
             Ok(())
         } else {
@@ -371,7 +391,7 @@ impl AddressSpace {
         if covered < end {
             return Err(Error::NotFound);
         }
-        self.cut(&mut regions, address, end)?;
+        self.cut(&mut regions, address, end);
         if protection.is_none() {
             self.clear(&mut regions, address, end);
         }
