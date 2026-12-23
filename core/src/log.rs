@@ -291,10 +291,20 @@ pub mod serial {
         if !PRESENT.load(Ordering::Relaxed) {
             return;
         }
-        let end = time::now() + PATIENCE_NS;
         // Whoever is sending has a part of a line in its hands. It may need
-        // this processor to finish.
-        while DRAINING.swap(true, Ordering::Acquire) && time::now() < end {
+        // this processor to finish. A slow port is no reason to interfere, two
+        // senders would mix their lines; only one that makes no progress is
+        // given up.
+        let mut sent = SENT.load(Ordering::Relaxed);
+        let mut end = time::now() + PATIENCE_NS;
+        while DRAINING.swap(true, Ordering::Acquire) {
+            let now = SENT.load(Ordering::Relaxed);
+            if now != sent {
+                sent = now;
+                end = time::now() + PATIENCE_NS;
+            } else if time::now() >= end {
+                break;
+            }
             let me = crate::sched::current();
             // Also in a thread whose domain has ended.
             let token = me.arm_uninterruptible();
