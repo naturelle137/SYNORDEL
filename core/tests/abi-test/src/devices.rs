@@ -58,9 +58,12 @@ pub fn line_interrupt(env: &Env) -> Outcome {
         // 1024 per second.
         ok!(write(0x0a, a & 0xf0 | 6));
         ok!(write(0x0b, b | 0x40));
-        for _ in 0..20 {
+        // A tick that arrives between the signal and our reading is served
+        // together with the one before and still signals once more.
+        let mut served = 0;
+        while served < 20 {
             ok!(object_wait(interrupt, SIGNALED, now() + 5_000 * MS));
-            check!(ok!(read(0x0c)) & 0x40 != 0);
+            served += u32::from(ok!(read(0x0c)) & 0x40 != 0);
             ok!(interrupt_ack(interrupt));
         }
         // Not served for a while: nothing piles up, nothing is lost.

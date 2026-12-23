@@ -129,7 +129,8 @@ framebuffer without EXECUTE, the bundle of `init` without WRITE.
   until the answer is written.
 - **`futex_wait`** returns `BadState` if the word differs. Words in shared
   memory work between domains.
-- **Interrupts** that arrive before the acknowledgement signal again after it.
+- **Interrupts** that arrive before the acknowledgement signal again after it,
+  so a driver may be woken once more after it has served everything.
 - **`Class::Deadline`:** 0.5 ms ≤ period ≤ 1 s. With its budget used up the
   thread competes as `Normal` with its priority until the next period. All
   budgets together may reserve 80 % of the processors (`Full`).
