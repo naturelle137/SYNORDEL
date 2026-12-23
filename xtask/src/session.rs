@@ -226,6 +226,18 @@ impl Session {
         qmp.execute(command, arguments)
     }
 
+    /// Plugs in a USB device, for example `usb-mouse`.
+    pub fn plug(&mut self, device: &str, id: &str) -> Result<()> {
+        let arguments = json!({ "driver": device, "id": id, "bus": "usb.0" });
+        self.execute("device_add", arguments)?;
+        Ok(())
+    }
+
+    pub fn unplug(&mut self, id: &str) -> Result<()> {
+        self.execute("device_del", json!({ "id": id }))?;
+        Ok(())
+    }
+
     /// Sends input events that take effect at the same moment.
     pub fn input(&mut self, events: Vec<Value>) -> Result<()> {
         self.execute("input-send-event", json!({ "events": events }))?;

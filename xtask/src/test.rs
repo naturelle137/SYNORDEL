@@ -324,7 +324,12 @@ impl Runner<'_> {
             let script = fs::read_to_string(&path)?;
             self.boot(Suite::System, &name, |runner, log| {
                 let pictures = runner.directory.join(&name);
-                runner.with_session(&runner.image, None, log, |session| {
+                let image = shot::Changes::read(&script).apply(
+                    &runner.image,
+                    &runner.options.compile,
+                    &runner.directory.join("script.img"),
+                )?;
+                runner.with_session(&image, None, log, |session| {
                     let patience = runner.options.machine.patience();
                     shot::play(session, &script, Layout::De, patience, &pictures)
                 })

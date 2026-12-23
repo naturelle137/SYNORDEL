@@ -107,6 +107,7 @@ pub struct Desktop {
     clipboard: Option<Rc<str>>,
 
     effects: VecDeque<Effect>,
+    /// The shell learns it with the next picture, once for all changes.
     windows_changed: bool,
     damage: Region,
     ghosts: Vec<compose::Ghost>,
@@ -168,9 +169,6 @@ impl Desktop {
     }
 
     pub fn take_effects(&mut self) -> VecDeque<Effect> {
-        if core::mem::take(&mut self.windows_changed) {
-            self.effects.push_back(Effect::Windows);
-        }
         core::mem::take(&mut self.effects)
     }
 
@@ -323,7 +321,7 @@ impl Desktop {
         let Some(surface) = self.surfaces.get(&id) else {
             return;
         };
-        let was_window = surface.window().is_some();
+        let was_window = surface.window().is_some() && surface.mapped;
         let was_layer = surface.layer().is_some();
         // Popups end with their parent.
         let is_child = |popup: &&Id| matches!(&self.surfaces[*popup].kind, Kind::Popup(popup) if popup.parent == id);

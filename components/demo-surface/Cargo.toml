@@ -1,0 +1,15 @@
+[package]
+name = "synordel-demo-surface"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Windows and a small shell for tests of the compositor; only part of test images"
+
+[package.metadata.synordel]
+name = "demo-surface"
+test = true
+
+[dependencies]
+synordel-contracts.workspace = true
+synordel-gfx.workspace = true
+synordel-rt.workspace = true

@@ -1,0 +1,13 @@
+[package]
+name = "synordel-xhci"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "USB host controller (xHCI) with keyboards and pointing devices"
+
+[package.metadata.synordel]
+name = "xhci"
+
+[dependencies]
+synordel-contracts.workspace = true
+synordel-rt.workspace = true

@@ -132,6 +132,7 @@ contract synordel.desktop.ShellControl version 1 {
     /// and notices can be translucent.
     method create_layer(layer: Layer, edge: Edge, size: Size) -> (id: u32, surface: client<Surface>) ! ShellError;
     method set_layer_visible(id: u32, visible: bool) ! ShellError;
+    /// The topmost first, minimised ones last.
     method windows() -> list<Window>;
     method focus(id: u64) ! ShellError;
     method minimize(id: u64, minimized: bool) ! ShellError;

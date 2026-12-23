@@ -67,16 +67,17 @@ impl Desktop {
             let around = parent.and_then(|id| Some(self.surfaces[id].window()?.frame));
             return centered(around.unwrap_or(area));
         }
-        // Not exactly above another window.
+        // Title bars do not cover each other.
+        let shift = metrics.px(CASCADE);
         let taken = |x: i32, y: i32| {
+            let near = |frame: Rect| (frame.x - x).abs() < shift && (frame.y - y).abs() < shift;
             self.order.iter().any(|id| {
                 self.surfaces[id].window().is_some_and(|window| {
-                    window.context == self.context && (window.target.x, window.target.y) == (x, y)
+                    window.context == self.context && !window.minimized && near(window.target)
                 })
             })
         };
         let mut frame = centered(area);
-        let shift = metrics.px(CASCADE);
         for _ in 0..64 {
             if !taken(frame.x, frame.y) {
                 break;
@@ -824,10 +825,18 @@ fn place_layer(area: Rect, edge: Edge, (width, height): (i32, i32)) -> Rect {
     Rect::new(area.x + x, area.y + y, width, height)
 }
 
-/// Lengths beyond `i32` are cut.
+/// Cuts off what lies further away than any display is wide, so that later
+/// sums cannot overflow.
 pub fn from_contract(rect: &common::Rect) -> Rect {
-    let length = |length: u32| i32::try_from(length).unwrap_or(i32::MAX);
-    Rect::new(rect.x, rect.y, length(rect.width), length(rect.height))
+    const FAR: i64 = 1 << 29;
+    let edges = |start: i32, length: u32| {
+        let start = i64::from(start);
+        let end = start + i64::from(length);
+        (start.clamp(-FAR, FAR) as i32, end.clamp(-FAR, FAR) as i32)
+    };
+    let (left, right) = edges(rect.x, rect.width);
+    let (top, bottom) = edges(rect.y, rect.height);
+    Rect::from_edges(left, top, right, bottom)
 }
 
 pub fn to_contract(rect: &Rect) -> common::Rect {

@@ -9,11 +9,12 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, bail, ensure};
 use clap::Args;
 use serde_json::{Value, json};
+use synordel_boot::config::{BootConfig, Tries};
 
 use crate::keyboard::{self, Chord, Layout};
 use crate::qemu::is_success;
 use crate::session::{MachineOptions, Session};
-use crate::{compile, paths};
+use crate::{bundle, compile, image, paths, system};
 
 /// Time between two input events: longer than one USB polling interval.
 const GAP: Duration = Duration::from_millis(16);
@@ -25,13 +26,21 @@ Steps, separated by new lines or `;`, `#` starts a comment:
   wait-exit [30s]                       until the machine is switched off without an error
   settle [10s]                          until the picture stays the same for 0.6 s
   key ctrl+space                        press keys together (names of a US keyboard)
+  hold ctrl+tab 500ms                   the same, held for this time
   type \"Grüße\"                          type text with the keyboard layout
   layout de | us                        layout for the following `type` steps
   move X Y                              pointer, in pixels
   click X Y [left|right|middle]         double-click has the same arguments
   drag X1 Y1 X2 Y2 [300ms]              with the left button
   scroll X Y LINES                      positive = down
+  nudge DX DY                           movement of a mouse, see `plug`
+  plug usb-mouse NAME                   connects a USB device
+  unplug NAME                           removes it again
   screenshot NAME                       writes OUT/NAME.png
+
+The first lines of a script can change the system it runs on:
+  #! with system/test-surfaces.toml     adds the components of a file
+  #! without shell                      removes components
 
 Example:
   cargo xtask shot -c 'wait-line \"desktop ready\"; key ctrl+space; type \"Notiz\"; settle; screenshot intent'";
@@ -73,16 +82,73 @@ enum Step {
     WaitExit(Duration),
     Settle(Duration),
     Key(Chord),
+    Hold(Chord, Duration),
     Type(String),
     Layout(Layout),
     Move(Point),
     Click(Point, String, u32),
     Drag(Point, Point, Duration),
     Scroll(Point, i32),
+    Nudge(i32, i32),
+    Plug(String, String),
+    Unplug(String),
     Screenshot(String),
 }
 
 type Point = (u32, u32);
+
+/// Differences between the system and what a script needs, from the comments
+/// `#! with FILE` and `#! without ID…` at its beginning.
+#[derive(Debug, Default, PartialEq)]
+pub struct Changes {
+    with: Vec<String>,
+    without: Vec<String>,
+}
+
+impl Changes {
+    pub fn read(script: &str) -> Changes {
+        let mut changes = Changes::default();
+        for line in script.lines().filter_map(|line| line.strip_prefix("#!")) {
+            let mut words = line.split_whitespace().map(str::to_owned);
+            match words.next().as_deref() {
+                Some("with") => changes.with.extend(words),
+                Some("without") => changes.without.extend(words),
+                _ => {}
+            }
+        }
+        changes
+    }
+
+    /// Writes the changed image to `path`; without changes the original one
+    /// is good.
+    pub fn apply(&self, image: &Path, compile: &compile::Options, path: &Path) -> Result<PathBuf> {
+        if *self == Changes::default() {
+            return Ok(image.to_owned());
+        }
+        let (loader, mut system) = image::read_system(image)?;
+        let mut contents = bundle::read(&system.bundle)?;
+        if !self.with.is_empty() {
+            for (name, program) in compile::test_components(compile)? {
+                let data = fs::read(&program)
+                    .with_context(|| format!("cannot read {}", program.display()))?;
+                contents.insert(format!("component/{name}"), data);
+            }
+        }
+        for file in &self.with {
+            system::add_tests(&mut contents, file)?;
+        }
+        system::remove(&mut contents, &self.without)?;
+        system.bundle = bundle::write(system.number, &contents)?;
+        let config = BootConfig {
+            default: system.number,
+            fallback: None,
+            tries: Tries::Confirmed,
+            command_line: "",
+        };
+        image::write_system(path, &loader, &[system], &config)?;
+        Ok(path.to_owned())
+    }
+}
 
 pub fn shot(options: &Options) -> Result<()> {
     let mut source = match &options.script {
@@ -102,6 +168,11 @@ pub fn shot(options: &Options) -> Result<()> {
     parse(&source)?;
 
     let image = options.machine.image(&options.compile)?;
+    let image = Changes::read(&source).apply(
+        &image,
+        &options.compile,
+        &paths::output().join("shot-system.img"),
+    )?;
     let out = options
         .out
         .clone()
@@ -188,11 +259,12 @@ impl Player<'_> {
                 ensure!(is_success(status), "the machine ended with {status}");
             }
             Step::Settle(timeout) => self.settle(*timeout * self.patience)?,
-            Step::Key(chord) => self.press(chord)?,
+            Step::Key(chord) => self.press(chord, Duration::ZERO)?,
+            Step::Hold(chord, time) => self.press(chord, *time)?,
             Step::Type(text) => {
                 for character in text.chars() {
                     for chord in keyboard::strokes(character, self.layout)? {
-                        self.press(&chord)?;
+                        self.press(&chord, Duration::ZERO)?;
                     }
                 }
             }
@@ -219,6 +291,13 @@ impl Player<'_> {
                     self.button(button, false)?;
                 }
             }
+            Step::Nudge(dx, dy) => {
+                let axis = |axis: &str, value: i32| json!({ "type": "rel", "data": { "axis": axis, "value": value } });
+                self.session.input(vec![axis("x", *dx), axis("y", *dy)])?;
+                thread::sleep(GAP);
+            }
+            Step::Plug(device, name) => self.session.plug(device, name)?,
+            Step::Unplug(name) => self.session.unplug(name)?,
             Step::Screenshot(name) => {
                 let path = self.out.join(name).with_extension("png");
                 self.session.screenshot(&path)?;
@@ -249,11 +328,14 @@ impl Player<'_> {
         Ok(())
     }
 
-    fn press(&mut self, chord: &[&'static str]) -> Result<()> {
+    fn press(&mut self, chord: &[&'static str], time: Duration) -> Result<()> {
         // Modifiers first, one event per report: a keyboard does the same.
         for down in [true, false] {
             for event in keyboard::events(chord, down) {
                 self.send(event)?;
+            }
+            if down {
+                thread::sleep(time);
             }
         }
         Ok(())
@@ -387,6 +469,7 @@ fn step(words: &[String]) -> Result<Step> {
         ["settle"] => Step::Settle(Duration::from_secs(10)),
         ["settle", time] => Step::Settle(duration(time)?),
         ["key", chord] => Step::Key(keyboard::chord(chord)?),
+        ["hold", chord, time] => Step::Hold(keyboard::chord(chord)?, duration(time)?),
         ["type", text] => Step::Type(text.to_owned()),
         ["layout", "de"] => Step::Layout(Layout::De),
         ["layout", "us"] => Step::Layout(Layout::Us),
@@ -404,6 +487,12 @@ fn step(words: &[String]) -> Result<Step> {
         ["scroll", x, y, lines] => {
             Step::Scroll(point(x, y)?, lines.parse().context("expected lines")?)
         }
+        ["nudge", x, y] => Step::Nudge(
+            x.parse().context("expected DX DY")?,
+            y.parse().context("expected DX DY")?,
+        ),
+        ["plug", device, name] => Step::Plug(device.to_owned(), name.to_owned()),
+        ["unplug", name] => Step::Unplug(name.to_owned()),
         ["screenshot", name] => {
             ensure!(
                 !name.contains("..") && !name.starts_with('/'),
@@ -466,6 +555,15 @@ mod tests {
     }
 
     #[test]
+    fn changes_of_the_system() {
+        let changes = Changes::read("#! with a.toml\n# text\n#! without shell note\nwait 1s");
+        assert_eq!(changes.with, ["a.toml"]);
+        assert_eq!(changes.without, ["shell", "note"]);
+        assert_eq!(Changes::read("wait 1s # with x"), Changes::default());
+        assert!(parse("#! with a.toml\n").unwrap().is_empty());
+    }
+
+    #[test]
     fn mistakes_are_reported() {
         for script in [
             "jump",
@@ -476,6 +574,8 @@ mod tests {
             "type \"open",
             "screenshot ../x",
             "layout fr",
+            "hold a",
+            "plug mouse",
         ] {
             assert!(parse(script).is_err(), "{script}");
         }

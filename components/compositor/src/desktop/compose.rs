@@ -10,8 +10,8 @@ use synordel_rt::time::Duration;
 use synordel_ui::Tone;
 use synordel_ui::motion::Motion;
 
-use super::Desktop;
 use super::surface::{Id, Kind};
+use super::{Desktop, Effect};
 
 /// Picture of something that has gone and fades out.
 pub struct Ghost {
@@ -44,6 +44,7 @@ impl Desktop {
     /// Whether [`Desktop::frame`] has something to do.
     pub fn wants_frame(&self) -> bool {
         self.pending
+            || self.windows_changed
             || self.pointer.moved
             || !self.damage.is_empty()
             || !self.ghosts.is_empty()
@@ -54,6 +55,9 @@ impl Desktop {
     /// it has changed. The caller then calls [`Desktop::render`] with it.
     pub fn frame(&mut self) -> Region {
         self.pending = false;
+        if core::mem::take(&mut self.windows_changed) {
+            self.effects.push_back(Effect::Windows);
+        }
         if self.pointer.moved {
             self.look_below();
         }

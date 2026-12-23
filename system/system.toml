@@ -135,6 +135,35 @@ kind = "authority"
 rights = ["log"]
 description = { de = "Ins Systemprotokoll schreiben", en = "Write to the system log" }
 
+[[component]]
+id = "xhci"
+label = { de = "Eingabegeräte", en = "Input devices" }
+icon = "keyboard"
+class = "interactive"
+# Memory for transfers belongs to the device bus.
+memory = "8 MiB"
+restart = "always"
+autostart = true
+pci = { class = 12, subclass = 3, interface = 48 }
+
+[[component.grant]]
+name = "device"
+kind = "device"
+description = { de = "USB-Geräte steuern", en = "Control USB devices" }
+
+[[component.grant]]
+name = "compositor"
+kind = "service"
+provider = "compositor"
+contract = "synordel.input.Sink"
+description = { de = "Tasten und Zeiger an die Fensterverwaltung melden", en = "Report keys and pointer to the compositor" }
+
+[[component.grant]]
+name = "log"
+kind = "authority"
+rights = ["log"]
+description = { de = "Ins Systemprotokoll schreiben", en = "Write to the system log" }
+
 # ---- services ----------------------------------------------------------------
 
 [[component]]

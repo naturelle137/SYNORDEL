@@ -1,0 +1,68 @@
+# Clients of the compositor for `tests/system/surfaces.steps`, instead of the
+# desktop shell and its applications. Roles: components/demo-surface.
+
+[[component]]
+id = "demo-shell"
+program = "component/demo-surface"
+label = { de = "Testoberfläche", en = "Test shell" }
+memory = "64 MiB"
+restart = "always"
+autostart = true
+
+[[component.grant]]
+name = "shell"
+kind = "service"
+provider = "compositor"
+contract = "synordel.desktop.ShellControl"
+
+[[component.grant]]
+name = "font/inter-regular"
+kind = "bundle"
+provider = "font/inter-regular"
+
+[[component.grant]]
+name = "log"
+kind = "authority"
+rights = ["log"]
+
+[[component]]
+id = "demo-windows"
+program = "component/demo-surface"
+label = { de = "Testfenster", en = "Test windows" }
+memory = "64 MiB"
+restart = "always"
+autostart = true
+
+[[component.grant]]
+name = "compositor"
+kind = "service"
+provider = "compositor"
+contract = "synordel.desktop.Compositor"
+
+[[component.grant]]
+name = "font/inter-regular"
+kind = "bundle"
+provider = "font/inter-regular"
+
+[[component.grant]]
+name = "log"
+kind = "authority"
+rights = ["log"]
+
+[[component]]
+id = "demo-bad"
+program = "component/demo-surface"
+label = { de = "Störer", en = "Troublemaker" }
+memory = "64 MiB"
+autostart = true
+
+[[component.grant]]
+name = "compositor"
+kind = "service"
+provider = "compositor"
+contract = "synordel.desktop.Compositor"
+
+[[component.grant]]
+name = "log"
+kind = "authority"
+rights = ["log"]
