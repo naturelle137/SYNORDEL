@@ -4,6 +4,7 @@ use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::process::ExitStatus;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -90,7 +91,7 @@ impl Drop for Workspace {
     }
 }
 
-/// Directories of processes that were killed. `<name>-<process>`
+/// Directories of processes that were killed. `<name>-<number>-<process>`
 fn remove_leftovers(machines: &Path) {
     let Ok(entries) = fs::read_dir(machines) else {
         return;
@@ -112,7 +113,10 @@ impl Session {
     pub fn start(options: &Options) -> Result<Self> {
         let machines = paths::output().join("machines");
         remove_leftovers(&machines);
-        let directory = machines.join(format!("{}-{}", options.name, std::process::id()));
+        static NUMBER: AtomicU32 = AtomicU32::new(0);
+        let number = NUMBER.fetch_add(1, Ordering::Relaxed);
+        let process = std::process::id();
+        let directory = machines.join(format!("{}-{number}-{process}", options.name));
         if directory.exists() {
             fs::remove_dir_all(&directory)?;
         }

@@ -13,6 +13,8 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitStatus;
+use std::sync::Mutex;
+use std::thread;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail, ensure};
@@ -60,6 +62,10 @@ pub struct Options {
     /// Time limit for one boot in seconds, without the firmware.
     #[arg(long, default_value_t = 60)]
     timeout: u64,
+    /// Machines at the same time for the scripts; default: half as many as
+    /// there are processors, at most three.
+    #[arg(long, value_name = "N")]
+    jobs: Option<usize>,
     /// Summary for programs; default `<target>/synordel/test/summary.json`.
     #[arg(long, value_name = "FILE")]
     json: Option<PathBuf>,
@@ -154,6 +160,13 @@ pub fn test(options: &Options) -> Result<()> {
     Ok(())
 }
 
+/// One file of `tests/system`.
+struct Script {
+    name: String,
+    text: String,
+    image: Result<PathBuf>,
+}
+
 struct Runner<'a> {
     options: &'a Options,
     image: PathBuf,
@@ -174,6 +187,16 @@ impl Runner<'_> {
         name: &str,
         run: impl FnOnce(&Self, &mut String) -> Result<()>,
     ) {
+        let boot = self.run(suite, name, run);
+        self.boots.push(boot);
+    }
+
+    fn run(
+        &self,
+        suite: Suite,
+        name: &str,
+        run: impl FnOnce(&Self, &mut String) -> Result<()>,
+    ) -> Boot {
         let start = Instant::now();
         let mut log = String::new();
         let mut result = run(self, &mut log);
@@ -208,7 +231,7 @@ impl Runner<'_> {
                 println!("  {line}");
             }
         }
-        self.boots.push(boot);
+        boot
     }
 
     fn session(&self, name: &str, image: &Path, command_line: Option<&str>) -> Result<Session> {
@@ -328,27 +351,69 @@ impl Runner<'_> {
                 bail!("no scripts in {}", directory.display())
             });
         }
+        let mut jobs = Vec::new();
         for path in scripts {
             let name = path
                 .file_stem()
                 .and_then(|name| name.to_str())
                 .context("script name is not UTF-8")?
                 .to_owned();
-            let script = fs::read_to_string(&path)?;
-            self.boot(Suite::System, &name, |runner, log| {
-                let pictures = runner.directory.join(&name);
-                let image = shot::Changes::read(&script).apply(
-                    &runner.image,
-                    &runner.options.compile,
-                    &runner.directory.join("script.img"),
-                )?;
-                runner.with_session(&image, None, log, |session| {
-                    let patience = runner.options.machine.patience();
-                    shot::play(session, &script, Layout::De, patience, &pictures)
-                })
-            });
+            let text = fs::read_to_string(&path)?;
+            // One after the other: they compile, and share what they compile.
+            let image = shot::Changes::read(&text).apply(
+                &self.image,
+                &self.options.compile,
+                &self.directory.join(format!("script-{name}.img")),
+            );
+            jobs.push(Script { name, text, image });
         }
+        // Measurements need the computer for themselves.
+        let (alone, together): (Vec<Script>, Vec<Script>) =
+            jobs.into_iter().partition(|script| script.name == "speed");
+        self.scripts(together, self.machines());
+        self.scripts(alone, 1);
         Ok(())
+    }
+
+    /// Machines at the same time: a script mostly waits, but a machine without
+    /// a processor of its own is late with everything.
+    fn machines(&self) -> usize {
+        let processors = thread::available_parallelism().map_or(1, usize::from);
+        let limit = match self.options.machine.patience() {
+            1 => (processors / 2).clamp(1, 3),
+            // Software emulation keeps all processors busy.
+            _ => 1,
+        };
+        self.options.jobs.unwrap_or(limit).max(1)
+    }
+
+    fn scripts(&mut self, scripts: Vec<Script>, machines: usize) {
+        let runner = &*self;
+        let waiting = Mutex::new(scripts.into_iter());
+        let work = || {
+            let mut boots = Vec::new();
+            loop {
+                let next = waiting.lock().expect("no thread panics").next();
+                let Some(script) = next else {
+                    return boots;
+                };
+                boots.push(runner.run(Suite::System, &script.name, |runner, log| {
+                    let pictures = runner.directory.join(&script.name);
+                    runner.with_session(&script.image?, None, log, |session| {
+                        let patience = runner.options.machine.patience();
+                        shot::play(session, &script.text, Layout::De, patience, &pictures)
+                    })
+                }));
+            }
+        };
+        let boots: Vec<Boot> = thread::scope(|scope| {
+            let threads: Vec<_> = (0..machines).map(|_| scope.spawn(work)).collect();
+            let results = threads.into_iter().map(|thread| thread.join());
+            results
+                .flat_map(|boots| boots.expect("no thread panics"))
+                .collect()
+        });
+        self.boots.extend(boots);
     }
 
     // ---- loader -----------------------------------------------------------

@@ -24,6 +24,8 @@ cargo xtask shot -c 'wait-line "desktop ready"; key ctrl+space; type "Notiz"; se
 `--live` plays steps from standard input after the script: look at a picture,
 decide, send the next line. Each line is answered with `ok` or `error: …`.
 
+`tools/showcase.steps` takes the pictures that show what the system is like.
+
 On an overloaded host OVMF can end in an endless loop before the loader
 starts (reason: `FIRMWARE_LIMIT` in `src/session.rs`). Every command notices
 this after a minute and starts the machine again; time limits of tests begin
@@ -73,7 +75,9 @@ Then every file `tests/system/*.steps` is one boot of the complete system and a
 script for `cargo xtask shot`; a step that fails is a failed test. Assert with
 `wait-line` and `count`. Lines like `#! only init pci display`,
 `#! with system/test-surfaces.toml` and `#! without demo-bad` at its beginning
-change the components of the system. Pictures land in `<target>/synordel/test/<name>/`. Lines of the
+change the components of the system. Pictures land in `<target>/synordel/test/<name>/`. The scripts
+run side by side, half as many machines as the host has processors and at most
+three (`--jobs`); `speed` measures and gets the host for itself. Lines of the
 guest like `test <name> ... ok` or `test <name> ... FAILED: <reason>` are
 counted as single tests.
 

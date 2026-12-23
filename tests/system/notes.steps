@@ -94,6 +94,14 @@ key ctrl+s
 wait-line " saved" 20s
 wait 300ms
 screenshot 10-store
+# The action service, which never looks at the events of the store, has noticed
+# its end, too.
+key ctrl+space
+type "erstelle eine notiz Danach mit dem text Alles da"
+wait 300ms
+key enter
+wait-line "synordel_intent::service: 1 steps done"
+wait 300ms
 
 # ---- the machine is switched off right after the last letter
 type " Ende."

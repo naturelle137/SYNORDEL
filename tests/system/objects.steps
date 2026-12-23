@@ -32,7 +32,6 @@ screenshot 04-undone
 
 # ---- search
 key ctrl+f
-click 300 97
 type "lavendel"
 wait 700ms
 screenshot 05-search
@@ -71,13 +70,9 @@ key delete
 settle
 screenshot 08-consent
 click 779 433
-settle
-screenshot 09-allowed
-key tab
-key enter
 wait-line "done: object.erase"
 settle
-screenshot 10-erased
+screenshot 09-erased
 
 # ---- the next day everything is as it was
 click 28 772

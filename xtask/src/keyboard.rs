@@ -27,6 +27,13 @@ pub fn events(chord: &[&str], down: bool) -> Vec<Value> {
     }
 }
 
+/// Down and up, modifiers around the others: a keyboard does the same.
+pub fn stroke(chord: &[&str]) -> Vec<Value> {
+    let mut events = events(chord, true);
+    events.extend(self::events(chord, false));
+    events
+}
+
 /// `ctrl+shift+a`, names of keys as printed on a US keyboard.
 pub fn chord(text: &str) -> Result<Chord> {
     text.split('+')

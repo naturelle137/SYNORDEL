@@ -29,6 +29,8 @@ key ctrl+e
 wait-line "shell is ended on request"
 wait-line "synordel: desktop ready"
 wait 1s
+count "synordel: ready console" 1
+count "synordel: ready monitor" 1
 screenshot 2-shell
 key ctrl+alt+1
 settle
@@ -57,10 +59,7 @@ wait 700ms
 screenshot 6-consent
 key tab
 key enter
-wait 500ms
-click 700 400
-type "component.restart xhci"
-key enter
+# The console has waited for the answer and does it now.
 wait-line "synordel: ready xhci"
 wait 1500ms
 screenshot 7-input

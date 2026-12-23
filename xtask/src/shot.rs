@@ -19,6 +19,10 @@ use crate::{bundle, compile, image, paths, system};
 /// Time between two input events: longer than one USB polling interval.
 const GAP: Duration = Duration::from_millis(16);
 
+/// Events that are typed at once. The keyboard of QEMU gives one to each report
+/// and keeps 16 until the guest asks; the rest is for a guest that is late.
+const QUEUE: usize = 8;
+
 const STEPS: &str = "\
 Steps, separated by new lines or `;`, `#` starts a comment:
   wait 500ms | 2s                       pause
@@ -331,11 +335,17 @@ impl Player<'_> {
             Step::Key(chord) => self.press(chord, Duration::ZERO)?,
             Step::Hold(chord, time) => self.press(chord, *time)?,
             Step::Type(text) => {
+                let mut events = Vec::new();
                 for character in text.chars() {
                     for chord in keyboard::strokes(character, self.layout)? {
-                        self.press(&chord, Duration::ZERO)?;
+                        let stroke = keyboard::stroke(&chord);
+                        if events.len() + stroke.len() > QUEUE {
+                            self.keys(core::mem::take(&mut events))?;
+                        }
+                        events.extend(stroke);
                     }
                 }
+                self.keys(events)?;
             }
             Step::Layout(layout) => self.layout = *layout,
             Step::Move(point) => {
@@ -411,20 +421,22 @@ impl Player<'_> {
     }
 
     fn press(&mut self, chord: &[&'static str], time: Duration) -> Result<()> {
-        // Modifiers first, one event per report: a keyboard does the same.
-        let mut events = keyboard::events(chord, true);
-        if !time.is_zero() {
-            for event in events.drain(..) {
-                self.send(event)?;
-            }
-            thread::sleep(time);
+        if time.is_zero() {
+            return self.keys(keyboard::stroke(chord));
         }
-        events.extend(keyboard::events(chord, false));
-        // Together, or a pause of a busy host would hold the key down until it
-        // repeats. The keyboard of QEMU gives one event to each report.
+        self.keys(keyboard::events(chord, true))?;
+        thread::sleep(time);
+        self.keys(keyboard::events(chord, false))
+    }
+
+    /// Sends events of the keyboard together, or a pause of a busy host would
+    /// hold a key down until it repeats.
+    fn keys(&mut self, events: Vec<Value>) -> Result<()> {
         let count = events.len() as u32;
-        self.session.input(events)?;
-        thread::sleep(GAP * count);
+        if count > 0 {
+            self.session.input(events)?;
+            thread::sleep(GAP * count);
+        }
         Ok(())
     }
 
