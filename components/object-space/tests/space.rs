@@ -204,6 +204,7 @@ fn every_view_of_a_collection() {
 fn searching_marks_what_it_has_found() {
     block_on(async {
         let (system, _) = system().await;
+        let inner = system.clone();
         play(&system, setup(), async move |mut app| {
             app.expect("Pflanzplan").await;
             app.keys("Ctrl+F").await;
@@ -211,6 +212,18 @@ fn searching_marks_what_it_has_found() {
             app.expect("3 Treffer").await;
             app.expect("Der Balkon soll grün werden").await;
             app.save("object-space", "search");
+            // From the field into the results: the first is selected, opens.
+            app.keys("Down").await;
+            app.expect("Eigenschaften").await;
+            app.keys("Enter").await;
+            app.settle().await;
+            assert_eq!(inner.manager.launched.borrow().len(), 1);
+            // Enter does not have to wait for the results.
+            app.keys("Ctrl+F").await;
+            app.type_now("willkommen");
+            app.keys("Enter").await;
+            app.expect("1 Treffer für „willkommen“").await;
+            app.expect("Schlagwörter").await;
             // Once more: what is typed takes the place of what was there.
             app.keys("Ctrl+F").await;
             app.enter("gibt es nicht").await;

@@ -12,7 +12,7 @@ use synordel_appkit::contracts::common::{Value, ValueType};
 use synordel_appkit::contracts::components::components::State;
 use synordel_appkit::contracts::storage::ObjectInfo;
 use synordel_appkit::values::{kind_matches, object_id, parse, parse_time, show};
-use synordel_appkit::{kind_name, state_name};
+use synordel_appkit::{MAIN, branch_name, kind_name, relation_name, state_name};
 use synordel_i18n::Locale;
 
 /// How a value is written for people. The value itself stays what it is.
@@ -30,7 +30,14 @@ pub enum Format {
     Kind,
     /// State of a component by its English name in small letters.
     State,
+    /// Kind of a relation, with `INCOMING` in front if it leads here.
+    Relation,
+    /// Branch of a history.
+    Branch,
 }
+
+/// Mark of relations that lead to the object they were asked for.
+pub const INCOMING: &str = "<";
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Column {
@@ -113,6 +120,11 @@ pub fn write(value: &Value, format: Format, locale: Locale, now: i64) -> String 
         (Format::State, Value::Text(word)) => {
             state_of(word).map_or(word.clone(), |state| state_name(state, locale).into())
         }
+        (Format::Relation, Value::Text(kind)) => match kind.strip_prefix(INCOMING) {
+            Some(kind) => relation_name(kind, false, locale),
+            None => relation_name(kind, true, locale),
+        },
+        (Format::Branch, Value::Text(name)) => branch_name(name, locale),
         (_, Value::Time(time)) => locale.relative(*time, now),
         (_, value) => show(value, locale),
     }
@@ -267,6 +279,23 @@ pub fn read_for(text: &str, column: &Column, now: i64, locale: Locale) -> Option
             });
             state.map(|state| Value::Text(state_word(state).into()))
         }
+        (Format::Relation, _) => {
+            let word = text.to_lowercase();
+            let mut kinds = RELATIONS.iter().flat_map(|kind| {
+                [
+                    (String::from(*kind), true),
+                    (alloc::format!("{INCOMING}{kind}"), false),
+                ]
+            });
+            let known = kinds.find(|(value, outward)| {
+                let name = relation_name(value.trim_start_matches(INCOMING), *outward, locale);
+                name.to_lowercase() == word
+            });
+            Some(Value::Text(known.map_or(text.into(), |(value, _)| value)))
+        }
+        (Format::Branch, _) if text.eq_ignore_ascii_case(&branch_name(MAIN, locale)) => {
+            Some(Value::Text(MAIN.into()))
+        }
         // `7d` is the moment seven days ago.
         (_, ValueType::Time) => parse_time(text, now, locale)
             .or_else(|| now.checked_sub(parse_duration(text)?))
@@ -276,6 +305,9 @@ pub fn read_for(text: &str, column: &Column, now: i64, locale: Locale) -> Option
         (_, kind) => parse(text, kind, now, locale),
     }
 }
+
+/// Relations with a name for people.
+const RELATIONS: [&str; 4] = ["contains", "derived-from", "about", "related"];
 
 /// Kinds have a name for people; both are understood.
 const KINDS: [&str; 6] = [
@@ -496,6 +528,15 @@ mod tests {
     }
 
     #[test]
+    fn relations_and_branches_have_names() {
+        let relation = |kind| write(&text(kind), Format::Relation, DE, NOW);
+        assert_eq!(relation("derived-from"), "entstanden aus");
+        assert_eq!(relation("<contains"), "liegt in");
+        assert_eq!(relation("cites"), "cites");
+        assert_eq!(write(&text("main"), Format::Branch, DE, NOW), "Hauptzweig");
+    }
+
+    #[test]
     fn order_of_values() {
         assert!(compare(&text("apfel"), &text("Birne")).is_lt());
         assert!(compare(&Value::Int(2), &Value::Float(2.5)).is_lt());
@@ -521,6 +562,13 @@ mod tests {
             read("Notizen", ValueType::Text, Format::Kind),
             Some(text("text/note"))
         );
+        let relation = |word| read(word, ValueType::Text, Format::Relation);
+        assert_eq!(relation("Enthält"), Some(text("contains")));
+        assert_eq!(relation("daraus entstanden"), Some(text("<derived-from")));
+        assert_eq!(relation("about"), Some(text("about")));
+        let branch = |word| read(word, ValueType::Text, Format::Branch);
+        assert_eq!(branch("hauptzweig"), Some(text("main")));
+        assert_eq!(branch("Südseite"), Some(text("Südseite")));
         assert_eq!(
             read("video/mp4", ValueType::Text, Format::Kind),
             Some(text("video/mp4"))

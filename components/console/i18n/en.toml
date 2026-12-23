@@ -72,7 +72,6 @@ time = "Time"
 author = "Author"
 message = "Reason"
 relation = "Relation"
-direction = "Direction"
 confidence = "Confidence"
 state = "State"
 memory = "Memory"
@@ -118,10 +117,6 @@ contains = "contains"
 observe = "Read only"
 reversible = "Reversible changes only"
 all = "No limits"
-
-[direction]
-to = "to"
-from = "from"
 
 [word]
 yes = "yes"

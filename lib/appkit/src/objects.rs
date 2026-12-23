@@ -43,6 +43,34 @@ pub fn kind_name(kind: &str, locale: Locale) -> &'static str {
     }
 }
 
+/// A relation as one of its ends sees it: the one it goes out from, or the one
+/// it leads to.
+pub fn relation_name(kind: &str, outward: bool, locale: Locale) -> String {
+    let t = Texts::new(locale);
+    match (kind, outward) {
+        ("contains", true) => t.relation_contains(),
+        ("contains", false) => t.relation_inside(),
+        ("derived-from", true) => t.relation_derived(),
+        ("derived-from", false) => t.relation_origin(),
+        ("about", true) => t.relation_about(),
+        ("about", false) => t.relation_subject(),
+        ("related", _) => t.relation_related(),
+        (kind, true) => return kind.into(),
+        (kind, false) => return t.relation_back(kind),
+    }
+    .into()
+}
+
+/// Name of the branch every object begins with.
+pub const MAIN: &str = "main";
+
+pub fn branch_name(name: &str, locale: Locale) -> String {
+    match name {
+        MAIN => Texts::new(locale).branch_main().into(),
+        name => name.into(),
+    }
+}
+
 /// Glyph and name of an object, for a cell or a heading.
 pub fn object_name<M: Clone + 'static>(kind: &str, name: impl Into<String>) -> Element<M> {
     row![icon(glyph(kind)).two_tone(), text(name).element().grow(1)]

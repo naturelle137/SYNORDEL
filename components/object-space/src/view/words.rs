@@ -45,20 +45,7 @@ pub(super) fn place_icon(place: Place) -> &'static str {
 
 /// A relation seen from one of its ends: `entstanden aus`.
 pub(super) fn relation_name(relation: &Relation, from: ObjectId, locale: Locale) -> String {
-    let t = Texts::new(locale);
-    let outward = relation.source == from;
-    match (relation.kind.as_str(), outward) {
-        (CONTAINS, true) => t.relation_contains(),
-        (CONTAINS, false) => t.relation_inside(),
-        ("derived-from", true) => t.relation_derived(),
-        ("derived-from", false) => t.relation_origin(),
-        ("about", true) => t.relation_about(),
-        ("about", false) => t.relation_subject(),
-        ("related", _) => t.relation_related(),
-        (kind, true) => return kind.into(),
-        (kind, false) => return t.relation_back(kind),
-    }
-    .into()
+    synordel_appkit::relation_name(&relation.kind, relation.source == from, locale)
 }
 
 /// Who says that it is so.

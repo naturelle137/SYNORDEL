@@ -4,10 +4,10 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use synordel_appkit::Explain;
 use synordel_appkit::ui::*;
+use synordel_appkit::{Explain, MAIN, branch_name};
 use synordel_objects_ui::markup::{self, Kind};
-use synordel_objects_ui::versions::{self, MAIN, branch_name};
+use synordel_objects_ui::versions;
 
 use crate::note::{Look, Message, Note, Phase, Question};
 use crate::texts::Texts;

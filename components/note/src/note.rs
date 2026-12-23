@@ -10,13 +10,13 @@ use synordel_appkit::contracts::storage::{
     DataObject, ObjectInfo, StoreError, VersionId, data_object,
 };
 use synordel_appkit::ui::*;
-use synordel_appkit::{Connections, Explain, Kit, Link, WindowHandle, glyph};
+use synordel_appkit::{Connections, Explain, Kit, Link, MAIN, WindowHandle, branch_name, glyph};
 use synordel_i18n::Locale;
 use synordel_idl::CallError;
 use synordel_objects_ui::content::{self, Problem};
 use synordel_objects_ui::difference;
 use synordel_objects_ui::markup::{self, Kind};
-use synordel_objects_ui::versions::{self, Versions, branch_name};
+use synordel_objects_ui::versions::Versions;
 use synordel_rt::time::{sleep, timeout};
 use synordel_rt::{debug, info};
 
@@ -985,7 +985,7 @@ impl Note {
                 if name.is_empty() {
                     return Task::none();
                 }
-                if name == versions::MAIN || self.versions.branches.contains(&name) {
+                if name == MAIN || self.versions.branches.contains(&name) {
                     return Task::toast(Toast::problem(t.branch_exists(name)));
                 }
                 let turn = Turn::Branched(name.clone(), self.saved.info.branch.clone());

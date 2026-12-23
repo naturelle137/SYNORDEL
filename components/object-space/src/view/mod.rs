@@ -146,9 +146,11 @@ fn toolbar(space: &ObjectSpace, cx: &Cx) -> Element<Message> {
         .placeholder(t.search_place())
         .clearable(t.search_clear())
         .on_input(Message::Search)
+        .on_submit(Message::Results)
         .grow(1)
         .max_width(380)
-        .id("search");
+        .id("search")
+        .shortcut(Shortcut::key(Key::Down), Message::Results);
     row![
         icon_button("arrow-left", t.back())
             .enabled(space.can_go_back())

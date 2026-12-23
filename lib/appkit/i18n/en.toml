@@ -41,6 +41,19 @@ history = "History"
 system = "System object"
 other = "Object"
 
+[relation]
+contains = "contains"
+inside = "is in"
+derived = "derived from"
+origin = "led to"
+about = "refers to"
+subject = "referred to by"
+related = "related to"
+back = "{kind} (reversed)"
+
+[branch]
+main = "Main branch"
+
 [value]
 true = "yes"
 false = "no"

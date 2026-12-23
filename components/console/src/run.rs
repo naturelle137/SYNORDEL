@@ -16,8 +16,8 @@ use synordel_i18n::Locale;
 
 use crate::commands::{BUILTINS, Builtin, is_called};
 use crate::data::{
-    Data, Fact, Format, Operator, Row, TAGS, Table, compare, kind_pattern, object_row, read_for,
-    state_word,
+    Data, Fact, Format, INCOMING, Operator, Row, TAGS, Table, compare, kind_pattern, object_row,
+    read_for, state_word,
 };
 use crate::language::{self, Command, Line, Source, Span, quote};
 use crate::texts::Texts;
@@ -1160,15 +1160,14 @@ impl Run<'_> {
             let Ok(object) = world.object(other).await else {
                 continue;
             };
-            let direction = match outgoing {
-                true => self.t.direction_to(),
-                false => self.t.direction_from(),
+            let kind = match outgoing {
+                true => relation.kind,
+                false => alloc::format!("{INCOMING}{}", relation.kind),
             };
             rows.push(Row {
                 cells: Vec::from([
                     Value::Text(object.name.clone()),
-                    Value::Text(relation.kind),
-                    Value::Text(direction.into()),
+                    Value::Text(kind),
                     Value::Text(object.kind.clone()),
                     Value::Int(relation.confidence.into()),
                 ]),

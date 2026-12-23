@@ -9,9 +9,9 @@ use alloc::vec::Vec;
 use synordel_appkit::contracts::common::{Origin, Value};
 use synordel_appkit::contracts::storage::{ObjectInfo, Relation};
 use synordel_appkit::ui::*;
-use synordel_appkit::{glyph, kind_name, object_menu, values};
+use synordel_appkit::{MAIN, branch_name, glyph, kind_name, object_menu, values};
 use synordel_objects_ui::markup;
-use synordel_objects_ui::versions::{self, branch_name};
+use synordel_objects_ui::versions;
 
 use super::center::is_membership;
 use super::words::{is_guess, relation_name, relation_origin};
@@ -303,7 +303,7 @@ fn facts(space: &ObjectSpace, info: &ObjectInfo, cx: &Cx) -> Element<Message> {
     ));
     if !is_container(&info.kind) {
         let mut versions = t.fact_versions(info.versions.into());
-        if info.branch != versions::MAIN && !info.branch.is_empty() {
+        if info.branch != MAIN && !info.branch.is_empty() {
             versions = format!("{versions} · {}", branch_name(&info.branch, cx.locale));
         }
         lines.push(fact(t.fact_history(), line(versions)));
@@ -311,11 +311,15 @@ fn facts(space: &ObjectSpace, info: &ObjectInfo, cx: &Cx) -> Element<Message> {
     let parents = library.parents(&info.id);
     if !parents.is_empty() {
         let mut spans: Vec<TextSpan<Message>> = Vec::new();
-        for parent in parents {
+        for parent in &parents {
             if !spans.is_empty() {
                 spans.push(span(", "));
             }
             spans.push(span(parent.name.as_str()).on_press(Message::Go(Place::In(parent.id))));
+            // A context and a collection can have the same name.
+            if parents.iter().filter(|p| p.name == parent.name).count() > 1 {
+                spans.push(span(format!(" ({})", kind_name(&parent.kind, cx.locale))));
+            }
         }
         lines.push(fact(t.fact_inside(), rich_text(spans)));
     }

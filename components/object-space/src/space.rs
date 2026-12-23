@@ -110,6 +110,8 @@ pub enum Message {
     /// To the field, with what is in it marked.
     Find,
     Search(String),
+    /// From the field on into what was found.
+    Results,
     Scope(bool),
     SearchNow,
     Found(Rc<Found>),
@@ -224,6 +226,8 @@ pub struct ObjectSpace {
     /// Objects of the place in their order.
     pub(crate) rows: Rc<Vec<Rc<ObjectInfo>>>,
     pub(crate) selection: Selection,
+    /// The keyboard goes to the results as soon as they are there.
+    to_results: bool,
     /// Something new that is selected as soon as it is here.
     expected: Option<ObjectId>,
     /// Middle of the graph.
@@ -274,6 +278,7 @@ impl ObjectSpace {
             sort: (Column::Name, true),
             rows: Rc::default(),
             selection: Selection::none(),
+            to_results: false,
             expected: None,
             center: None,
             placing: None,
@@ -648,6 +653,17 @@ impl ObjectSpace {
     }
 
     // ---- searching ----------------------------------------------------------
+
+    /// The keyboard goes on to what is shown, with the first one selected.
+    fn enter_results(&mut self) -> Task<Message> {
+        if self.shown().is_empty() {
+            return Task::none();
+        }
+        if self.selection.is_empty() {
+            self.selection = Selection::single(0);
+        }
+        Task::focus("center").and(self.after_selection())
+    }
 
     fn search(&self) -> Task<Message> {
         if !self.is_searching() {
@@ -1203,8 +1219,17 @@ impl ObjectSpace {
             }
 
             Message::Find => return Task::focus("search"),
+            Message::Results => {
+                let query = self.query.trim();
+                if self.is_searching() && self.found.as_ref().is_none_or(|f| f.query != query) {
+                    self.to_results = true;
+                    return self.search();
+                }
+                return self.enter_results();
+            }
             Message::Search(query) => {
                 let began = !self.is_searching();
+                self.to_results = false;
                 self.query = query;
                 if !self.is_searching() {
                     return self.react(Message::LeaveSearch, cx);
@@ -1229,6 +1254,9 @@ impl ObjectSpace {
                     }
                     self.found = Some(Rc::new(found));
                     self.select_ids(&selected);
+                    if core::mem::take(&mut self.to_results) {
+                        return self.enter_results();
+                    }
                     return self.after_selection();
                 }
             }

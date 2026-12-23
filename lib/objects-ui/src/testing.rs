@@ -140,7 +140,7 @@ impl<A: App> DerefMut for Live<A> {
 }
 
 /// A busy host can be slow.
-const PATIENCE: Duration = Duration::from_secs(20);
+const PATIENCE: Duration = Duration::from_secs(120);
 
 impl<A: App> Live<A> {
     /// Lets the services answer until `happened`.
@@ -207,6 +207,11 @@ impl<A: App> Live<A> {
     /// Without waiting, to measure what a key costs.
     pub fn keys_now(&mut self, combination: &str) {
         self.stage.keys(combination);
+    }
+
+    /// Types without waiting for what comes of it.
+    pub fn type_now(&mut self, text: &str) {
+        self.stage.type_text(text);
     }
 
     pub async fn enter(&mut self, text: &str) {

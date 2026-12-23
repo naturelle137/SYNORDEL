@@ -127,6 +127,8 @@ fn tables_are_filtered_and_sorted_by_type() {
     assert_eq!(names("log from:xhci").len(), 1);
     assert_eq!(names("log from:x").len(), 0);
     assert_eq!(names("relations Einkauf"), ["Reise", "Tram 28"]);
+    let inside = names("relations Einkauf | where relation = \"liegt in\"");
+    assert_eq!(inside, ["Reise"]);
 }
 
 #[test]

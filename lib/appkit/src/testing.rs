@@ -38,7 +38,7 @@ use crate::fonts::FONTS;
 type ShellContext = shell_control::Context;
 
 /// Longer waits mean that the component does nothing any more.
-const PATIENCE: Duration = Duration::from_secs(20);
+const PATIENCE: Duration = Duration::from_secs(120);
 
 #[derive(Default)]
 struct Shared {

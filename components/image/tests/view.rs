@@ -98,7 +98,7 @@ fn zoom_and_information() {
                 app.drag((400, 300), (300, 200));
                 app.save("image", "original");
                 app.press("Informationen").await;
-                app.expect("1.600 × 1.000 Bildpunkte (1,6 MP)").await;
+                app.expect("1600 × 1000 Bildpunkte (1,6 MP)").await;
                 assert!(app.outline().contains("72 Punkte pro Zoll"));
                 app.press("Einpassen").await;
                 app.save("image", "information");

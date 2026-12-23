@@ -2,7 +2,7 @@
 
 use alloc::format;
 use alloc::rc::Rc;
-use alloc::string::String;
+use alloc::string::{String, ToString};
 use core::cell::Cell;
 use core::time::Duration;
 
@@ -11,7 +11,7 @@ use synordel_appkit::contracts::image::ImageDecoder;
 use synordel_appkit::contracts::image::image_decoder::Colors;
 use synordel_appkit::contracts::storage::{DataObject, ObjectInfo, StoreError, data_object};
 use synordel_appkit::ui::*;
-use synordel_appkit::{Connections, Explain, Kit, Link, WindowHandle, glyph};
+use synordel_appkit::{Connections, Explain, Kit, Link, WindowHandle, glyph, kind_name};
 use synordel_idl::CallError;
 use synordel_objects_ui::content::{self, Decoded, Problem};
 use synordel_rt::info;
@@ -241,15 +241,15 @@ impl Viewer {
         if let Phase::Shown(decoded) = &self.phase {
             let picture = &decoded.info;
             let size = picture.size;
-            let number = |value: u32| cx.locale.number(value.into());
             let millions = f64::from(size.width) * f64::from(size.height) / 1e6;
             let digits = if millions < 10.0 { 1 } else { 0 };
             lines = lines
                 .push(line(
                     t.info_size(),
+                    // Without marks for thousands, as in the title.
                     t.info_pixels(
-                        number(size.width),
-                        number(size.height),
+                        size.width.to_string(),
+                        size.height.to_string(),
                         cx.locale.decimal(millions, digits),
                     ),
                 ))
@@ -280,8 +280,16 @@ impl Viewer {
             }
             _ => None,
         });
+        let kind = match info.kind.strip_prefix("image/") {
+            Some(format) => format!(
+                "{} ({})",
+                kind_name(&info.kind, cx.locale),
+                format.to_uppercase()
+            ),
+            None => kind_name(&info.kind, cx.locale).into(),
+        };
         let content = lines
-            .push(line(t.info_kind(), info.kind.clone()))
+            .push(line(t.info_kind(), kind))
             .push(line(t.info_bytes(), cx.locale.size(info.size)))
             .push(line(t.info_created(), cx.locale.date_time(info.created)))
             .push(line(t.info_modified(), cx.locale.date_time(info.modified)))

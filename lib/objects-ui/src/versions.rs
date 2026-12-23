@@ -11,21 +11,11 @@ use synordel_appkit::contracts::storage::{
     ObjectInfo, StoreError, VersionId, VersionInfo, data_object,
 };
 use synordel_appkit::ui::{Cx, Timeline, TimelineEntry, Tone, timeline};
+use synordel_appkit::{MAIN, branch_name};
 use synordel_i18n::Locale;
 use synordel_idl::CallError;
 
 use crate::texts::Texts;
-
-/// Name of the branch every object begins with.
-pub const MAIN: &str = "main";
-
-/// Name of a branch for the user.
-pub fn branch_name(name: &str, locale: Locale) -> String {
-    match name {
-        MAIN => Texts::new(locale).version_main().into(),
-        name => name.into(),
-    }
-}
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Version {

@@ -75,7 +75,7 @@ fn view(&self, cx: &Cx) -> Element<Message> {
 
 | Purpose | Functions |
 |---|---|
-| Objects | `glyph`, `kind_name`, `object_name`, `object_row` |
+| Objects | `glyph`, `kind_name`, `relation_name`, `branch_name`, `object_name`, `object_row` |
 | Actions | `follow_actions`, `object_menu`, `ActionPrompt` (asks for missing parameters), `invoke`, `preview`, `undo`, `outcome_toast` (with "Undo"), `effect_badge` |
 | Errors | `error.explain(cx.locale)`: a sentence for the user |
 | Values | `values::{show, parse, parse_time, object_id, kind_matches}` |

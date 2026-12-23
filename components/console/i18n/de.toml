@@ -72,7 +72,6 @@ time = "Zeit"
 author = "Von"
 message = "Anlass"
 relation = "Beziehung"
-direction = "Richtung"
 confidence = "Sicherheit"
 state = "Zustand"
 memory = "Speicher"
@@ -118,10 +117,6 @@ contains = "enthält"
 observe = "Nur ansehen"
 reversible = "Nur umkehrbare Änderungen"
 all = "Ohne Grenze"
-
-[direction]
-to = "zu"
-from = "von"
 
 [word]
 yes = "ja"

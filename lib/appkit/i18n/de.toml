@@ -41,6 +41,19 @@ history = "Verlauf"
 system = "Systemobjekt"
 other = "Objekt"
 
+[relation]
+contains = "enthält"
+inside = "liegt in"
+derived = "entstanden aus"
+origin = "daraus entstanden"
+about = "bezieht sich auf"
+subject = "darauf bezieht sich"
+related = "verbunden mit"
+back = "{kind} (umgekehrt)"
+
+[branch]
+main = "Hauptzweig"
+
 [value]
 true = "ja"
 false = "nein"
