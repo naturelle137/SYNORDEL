@@ -1,0 +1,16 @@
+[package]
+name = "synordel-abi-test"
+description = "Exercises every system call from ring 3, in the place of init"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "synordel-abi-test"
+path = "src/main.rs"
+test = false
+bench = false
+doctest = false
+
+[dependencies]
+synordel-abi.workspace = true

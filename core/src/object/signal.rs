@@ -1,0 +1,167 @@
+//! Signal bits of an object and those who wait for them.
+
+use alloc::sync::{Arc, Weak};
+use alloc::vec::Vec;
+use core::sync::atomic::{AtomicU32, Ordering};
+
+use synordel_abi::{Error, Result, signals};
+
+use super::Object;
+use super::lease::Registration;
+use super::port::Port;
+use crate::sched::Thread;
+use crate::sched::wait::{WaitToken, Wake};
+use crate::sync::{Once, SpinLock};
+
+/// Somebody interested in signals of one object.
+pub struct Observer {
+    /// Any of these fires.
+    pub mask: u32,
+    /// Bits seen when it fired, 0 before that.
+    pub seen: AtomicU32,
+    pub target: Target,
+    /// Ends the observation when the capability used for it is revoked.
+    pub lease: Once<Registration>,
+}
+
+pub enum Target {
+    /// `object_wait`: the thread sleeps.
+    Thread(Arc<Thread>, WaitToken),
+    /// `object_watch`: one packet with this key. The reference to the object
+    /// is circular until the observer fires or the last capability of the
+    /// port or the object goes.
+    Port { port: Weak<Port>, object: Object, key: u64 },
+}
+
+impl Observer {
+    /// Object and key of a watch.
+    pub fn watch_id(&self) -> Option<(u64, u64)> {
+        match &self.target {
+            Target::Port { object, key, .. } => Some((object.header().koid, *key)),
+            Target::Thread(..) => None,
+        }
+    }
+
+    /// Stops a watch at its object.
+    pub fn detach(self: &Arc<Self>) {
+        if let Target::Port { object, .. } = &self.target {
+            object.header().signals.forget(self);
+        }
+    }
+
+    /// Delivers `bits`, at most once. Called without locks of the object.
+    pub fn fire(self: &Arc<Self>, bits: u32) {
+        if self.seen.compare_exchange(0, bits, Ordering::AcqRel, Ordering::Relaxed).is_err() {
+            return;
+        }
+        match &self.target {
+            Target::Thread(thread, token) => {
+                let reason =
+                    if bits == signals::REVOKED { Wake::Revoked } else { Wake::Signaled };
+                thread.wake(*token, reason);
+            }
+            Target::Port { port, .. } => {
+                if let Some(port) = port.upgrade() {
+                    port.deliver(self, bits);
+                }
+            }
+        }
+    }
+}
+
+pub struct Signals {
+    bits: AtomicU32,
+    observers: SpinLock<Vec<Arc<Observer>>>,
+}
+
+impl Signals {
+    pub fn new() -> Self {
+        Signals { bits: AtomicU32::new(0), observers: SpinLock::new(Vec::new()) }
+    }
+
+    pub fn bits(&self) -> u32 {
+        self.bits.load(Ordering::Acquire)
+    }
+
+    /// Changes bits without telling anyone yet. Objects call this under their
+    /// own lock, so the bits always match their state, and [`Self::notify`]
+    /// after releasing it.
+    pub fn assign(&self, clear: u32, set: u32) {
+        let mut old = self.bits.load(Ordering::Relaxed);
+        while let Err(now) = self.bits.compare_exchange_weak(
+            old,
+            old & !clear | set,
+            Ordering::AcqRel,
+            Ordering::Relaxed,
+        ) {
+            old = now;
+        }
+    }
+
+    /// Fires observers of the current bits. Signals are levels: a bit that
+    /// was cleared again in between is not reported.
+    pub fn notify(&self) {
+        loop {
+            let (observer, bits) = {
+                let mut observers = self.observers.lock();
+                let bits = self.bits();
+                let Some(at) = observers.iter().position(|o| o.mask & bits != 0) else { return };
+                (observers.remove(at), bits)
+            };
+            observer.fire(bits);
+        }
+    }
+
+    /// Both steps for objects whose only state are the bits.
+    pub fn update(&self, clear: u32, set: u32) {
+        self.assign(clear, set);
+        if set != 0 {
+            self.notify();
+        }
+    }
+
+    /// Registers an observer; fires at once if a bit is set already.
+    pub fn observe(&self, observer: &Arc<Observer>) -> Result<()> {
+        let bits = {
+            let mut observers = self.observers.lock();
+            // The setter changes the bits first and takes this lock second,
+            // so either it finds the observer or we find the bits.
+            let bits = self.bits();
+            if observer.mask & bits == 0 {
+                observers.try_reserve(1).map_err(|_| Error::NoMemory)?;
+                observers.push(observer.clone());
+                return Ok(());
+            }
+            bits
+        };
+        observer.fire(bits);
+        Ok(())
+    }
+
+    /// Removes an observer that has not fired.
+    pub fn forget(&self, observer: &Arc<Observer>) {
+        let mut observers = self.observers.lock();
+        let found = observers.iter().position(|o| Arc::ptr_eq(o, observer));
+        // Drop outside of the lock.
+        let removed = found.map(|at| observers.swap_remove(at));
+        drop(observers);
+        drop(removed);
+    }
+
+    /// The last capability is gone: threads stop waiting, watches vanish.
+    pub fn cancel(&self) {
+        let observers = core::mem::take(&mut *self.observers.lock());
+        for observer in &observers {
+            match &observer.target {
+                Target::Thread(thread, token) => {
+                    thread.wake(*token, Wake::Cancelled);
+                }
+                Target::Port { port, .. } => {
+                    if let Some(port) = port.upgrade() {
+                        port.forget(observer);
+                    }
+                }
+            }
+        }
+    }
+}

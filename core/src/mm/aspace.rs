@@ -1,0 +1,451 @@
+//! Address spaces: which memory a domain sees where.
+
+use alloc::collections::BTreeMap;
+use alloc::sync::{Arc, Weak};
+use alloc::vec::Vec;
+use core::sync::atomic::{AtomicU64, Ordering};
+
+use synordel_abi::{Error, Result, USER_BASE, USER_END};
+
+use super::memory::{Account, Memory};
+use super::{LARGE_PAGE, PAGE, frames, paging, round_down, round_up, tlb};
+use crate::arch::cpu;
+use crate::arch::percpu::PerCpu;
+use crate::object::lease::LeaseNode;
+use crate::random;
+use crate::sync::Mutex;
+
+/// A fault also maps the neighbours in this window that have frames already.
+const AROUND: u64 = 16 * PAGE;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Access {
+    Read,
+    Write,
+    Execute,
+}
+
+/// Rights of a mapping.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct Protection {
+    pub read: bool,
+    pub write: bool,
+    pub execute: bool,
+}
+
+impl Protection {
+    fn allows(self, access: Access) -> bool {
+        match access {
+            Access::Read => self.read,
+            Access::Write => self.write,
+            Access::Execute => self.execute,
+        }
+    }
+
+    pub fn within(self, limit: Protection) -> bool {
+        (!self.read || limit.read) && (!self.write || limit.write) && (!self.execute || limit.execute)
+    }
+
+    fn is_none(self) -> bool {
+        self == Protection::default()
+    }
+}
+
+#[derive(Clone)]
+struct Region {
+    end: u64,
+    memory: Arc<Memory>,
+    /// Page of `memory` at the start of the region.
+    page: u64,
+    protection: Protection,
+    /// What the handle used for mapping would allow.
+    limit: Protection,
+    lease: Option<Arc<LeaseNode>>,
+}
+
+struct Regions {
+    map: BTreeMap<u64, Region>,
+    /// Where the search for free addresses continues.
+    cursor: u64,
+    /// The domain has ended; nothing can be mapped any more.
+    closed: bool,
+}
+
+pub struct AddressSpace {
+    root: u64,
+    /// Processors with `root` in CR3.
+    pub processors: AtomicU64,
+    regions: Mutex<Regions>,
+    account: Arc<Account>,
+    /// For leases, which unmap from outside.
+    this: Weak<AddressSpace>,
+}
+
+/// Request for [`AddressSpace::map`].
+pub struct Placement {
+    /// Desired address, 0 = anywhere.
+    pub address: u64,
+    /// Fail instead of choosing another address.
+    pub fixed: bool,
+}
+
+impl AddressSpace {
+    pub fn new(account: Arc<Account>) -> Result<Arc<Self>> {
+        account.charge(PAGE)?;
+        let root = paging::new_user_root().inspect_err(|_| account.release(PAGE))?;
+        // Random start in the lower quarter leaves room above.
+        let slide = random::u64() % (USER_END / 4 / LARGE_PAGE) * LARGE_PAGE;
+        Ok(Arc::new_cyclic(|this| AddressSpace {
+            root,
+            processors: AtomicU64::new(0),
+            regions: Mutex::new(Regions {
+                map: BTreeMap::new(),
+                cursor: (1 << 32) + slide,
+                closed: false,
+            }),
+            account,
+            this: this.clone(),
+        }))
+    }
+
+    /// Makes this the current address space; interrupts are off.
+    #[inline]
+    pub fn activate(&self, this: &PerCpu) {
+        let old = this.space.load(Ordering::Relaxed);
+        if core::ptr::eq(old, self) {
+            return;
+        }
+        // Order matters, see `tlb::request`.
+        self.processors.fetch_or(this.bit(), Ordering::SeqCst);
+        // SAFETY: the root shares the kernel half with all others.
+        unsafe { cpu::write_cr3(self.root) };
+        this.space.store(core::ptr::from_ref(self).cast_mut(), Ordering::Relaxed);
+        // SAFETY: an address space waits for all bits to clear before it goes.
+        if let Some(old) = unsafe { old.as_ref() } {
+            old.processors.fetch_and(!this.bit(), Ordering::SeqCst);
+        }
+    }
+
+    fn new_table(&self) -> Result<u64> {
+        self.account.charge(PAGE)?;
+        frames::allocate_zeroed().ok_or(Error::NoMemory).inspect_err(|_| self.account.release(PAGE))
+    }
+
+    /// Maps `len` bytes of `memory` from `offset`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn map(
+        &self,
+        memory: Arc<Memory>,
+        offset: u64,
+        len: u64,
+        placement: Placement,
+        protection: Protection,
+        limit: Protection,
+        lease: Option<Arc<LeaseNode>>,
+    ) -> Result<u64> {
+        if !offset.is_multiple_of(PAGE) || !placement.address.is_multiple_of(PAGE) || len == 0 {
+            return Err(Error::Invalid);
+        }
+        let len = round_up(len, PAGE);
+        if offset.checked_add(len).is_none_or(|end| end > memory.size()) {
+            return Err(Error::Invalid);
+        }
+        if protection.write && protection.execute {
+            return Err(Error::Invalid);
+        }
+        if !protection.within(limit) {
+            return Err(Error::Denied);
+        }
+        let mut regions = self.regions.lock();
+        if regions.closed {
+            return Err(Error::BadState);
+        }
+        let wanted = placement.address;
+        let possible = wanted >= USER_BASE && wanted.checked_add(len).is_some_and(|e| e <= USER_END);
+        let address = if possible && regions.is_free(wanted, wanted + len) {
+            wanted
+        } else if placement.fixed {
+            return Err(if possible { Error::Exists } else { Error::Invalid });
+        } else {
+            // Contiguous memory is placed so that large pages fit.
+            let phase = memory.contiguous().map(|base| (base + offset) % LARGE_PAGE);
+            regions.find(len, phase.filter(|_| len >= LARGE_PAGE)).ok_or(Error::NoMemory)?
+        };
+        let region = Region {
+            end: address + len,
+            memory,
+            page: offset / PAGE,
+            protection,
+            limit,
+            lease: lease.clone(),
+        };
+        if let Err(error) = self.populate(address, &region, address, region.end) {
+            self.clear(address, region.end);
+            return Err(error);
+        }
+        regions.map.insert(address, region);
+        regions.cursor = address + len + PAGE;
+        // From now on a revocation finds this address space. If it has
+        // happened already, the mapping must not survive.
+        if let Some(lease) = lease
+            && lease.register_space(&self.this).is_err()
+        {
+            self.remove(&mut regions, address, address + len);
+            return Err(Error::Revoked);
+        }
+        Ok(address)
+    }
+
+    /// Installs translations for all pages in `start..end` that have frames.
+    fn populate(&self, base: u64, region: &Region, start: u64, end: u64) -> Result<()> {
+        if region.protection.is_none() {
+            return Ok(());
+        }
+        let contiguous = region.memory.contiguous().is_some();
+        let mut address = start;
+        while address < end {
+            let page = region.page + (address - base) / PAGE;
+            let mut step = PAGE;
+            if let Some(frame) = region.memory.frame(page) {
+                let large = contiguous
+                    && (address | frame.physical).is_multiple_of(LARGE_PAGE)
+                    && end - address >= LARGE_PAGE;
+                let flags = paging::user_flags(
+                    region.protection.write,
+                    region.protection.execute,
+                    frame.mode,
+                );
+                // SAFETY: the regions are locked; the region keeps the frame.
+                unsafe {
+                    paging::map_user(self.root, address, frame.physical, flags, large, &mut || {
+                        self.new_table()
+                    })?;
+                }
+                if large {
+                    step = LARGE_PAGE;
+                }
+            }
+            address += step;
+        }
+        Ok(())
+    }
+
+    /// Drops all translations of a range everywhere. The regions are locked.
+    fn clear(&self, start: u64, end: u64) {
+        let mut empty = Vec::new();
+        // SAFETY: the regions are locked, borders were split before.
+        unsafe { paging::unmap_user(self.root, start, end, &mut empty) };
+        tlb::shootdown(self, start, end);
+        for table in empty {
+            // SAFETY: unlinked, and no processor remembers it.
+            unsafe { frames::free(table, 0) };
+            self.account.release(PAGE);
+        }
+    }
+
+    /// Makes `start` and `end` borders of regions and of large pages.
+    fn cut(&self, regions: &mut Regions, start: u64, end: u64) -> Result<()> {
+        for at in [start, end] {
+            // SAFETY: the regions are locked.
+            unsafe { paging::split_user(self.root, at, &mut || self.new_table())? };
+        }
+        for at in [start, end] {
+            let Some((&base, region)) = regions.map.range_mut(..at).next_back() else { continue };
+            if region.end > at {
+                let mut upper = region.clone();
+                upper.page += (at - base) / PAGE;
+                region.end = at;
+                regions.map.insert(at, upper);
+            }
+        }
+        Ok(())
+    }
+
+    /// Removes whole regions between two borders; returns whether any existed.
+    fn remove(&self, regions: &mut Regions, start: u64, end: u64) -> bool {
+        let removed: Vec<Region> =
+            regions.map.extract_if(start..end, |_, _| true).map(|(_, r)| r).collect();
+        if removed.is_empty() {
+            return false;
+        }
+        self.clear(start, end);
+        // Only now the memory may go.
+        drop(removed);
+        true
+    }
+
+    fn check_range(address: u64, len: u64) -> Result<u64> {
+        if !address.is_multiple_of(PAGE) || len == 0 {
+            return Err(Error::Invalid);
+        }
+        match address.checked_add(round_up(len, PAGE)) {
+            Some(end) if end <= USER_END && address >= USER_BASE => Ok(end),
+            _ => Err(Error::Invalid),
+        }
+    }
+
+    pub fn unmap(&self, address: u64, len: u64) -> Result<()> {
+        let end = Self::check_range(address, len)?;
+        let mut regions = self.regions.lock();
+        self.cut(&mut regions, address, end)?;
+        if self.remove(&mut regions, address, end) { Ok(()) } else { Err(Error::NotFound) }
+    }
+
+    pub fn protect(&self, address: u64, len: u64, protection: Protection) -> Result<()> {
+        if protection.write && protection.execute {
+            return Err(Error::Invalid);
+        }
+        let end = Self::check_range(address, len)?;
+        let mut regions = self.regions.lock();
+        // The whole range must be mapped and allow it, before any change.
+        let mut covered = address;
+        let first = regions.map.range(..=address).next_back().map_or(address, |(&b, _)| b);
+        for (&base, region) in regions.map.range(first..end) {
+            if region.end <= address {
+                continue;
+            }
+            if base > covered {
+                return Err(Error::NotFound);
+            }
+            if !protection.within(region.limit) {
+                return Err(Error::Denied);
+            }
+            covered = region.end;
+        }
+        if covered < end {
+            return Err(Error::NotFound);
+        }
+        self.cut(&mut regions, address, end)?;
+        if protection.is_none() {
+            self.clear(address, end);
+        }
+        for (&base, region) in regions.map.range_mut(address..end) {
+            let hidden = region.protection.is_none();
+            region.protection = protection;
+            if hidden {
+                self.populate(base, region, base, region.end)?;
+            } else if !protection.is_none() {
+                let mode = region.memory.frame(region.page).map_or(Default::default(), |f| {
+                    paging::cache_bits(f.mode)
+                });
+                let flags = paging::user_flags(
+                    protection.write,
+                    protection.execute,
+                    synordel_abi::CacheMode::WriteBack,
+                ) | mode;
+                // SAFETY: the regions are locked, borders were cut.
+                unsafe { paging::protect_user(self.root, base, region.end, flags) };
+            }
+        }
+        if !protection.is_none() {
+            tlb::shootdown(self, address, end);
+        }
+        Ok(())
+    }
+
+    /// Handles a page fault: fills memory on first touch.
+    pub fn fault(&self, address: u64, access: Access) -> Result<()> {
+        let page_address = round_down(address, PAGE);
+        let regions = self.regions.lock();
+        let (&base, region) = regions.map.range(..=address).next_back().ok_or(Error::Fault)?;
+        if address >= region.end || !region.protection.allows(access) {
+            return Err(Error::Fault);
+        }
+        region.memory.commit(region.page + (page_address - base) / PAGE)?;
+        let window = round_down(address, AROUND);
+        let start = window.max(base);
+        let end = (window + AROUND).min(region.end);
+        self.populate(base, region, start, end)?;
+        // The entry may have been present with fewer rights in our TLB.
+        cpu::invlpg(address);
+        Ok(())
+    }
+
+    /// Physical address of a readable word; the identity of a futex.
+    pub fn resolve(&self, address: u64) -> Result<u64> {
+        let regions = self.regions.lock();
+        let (&base, region) = regions.map.range(..=address).next_back().ok_or(Error::Fault)?;
+        if address >= region.end || !region.protection.read || !region.memory.is_ram() {
+            return Err(Error::Fault);
+        }
+        let frame = region.memory.commit(region.page + (address - base) / PAGE)?;
+        Ok(frame.physical + address % PAGE)
+    }
+
+    /// Unmaps everything whose lease was revoked.
+    pub fn drop_revoked(&self) {
+        let mut regions = self.regions.lock();
+        loop {
+            let found = regions
+                .map
+                .iter()
+                .find(|(_, r)| r.lease.as_ref().is_some_and(|l| l.is_revoked()))
+                .map(|(&base, r)| (base, r.end));
+            let Some((start, end)) = found else { return };
+            self.remove(&mut regions, start, end);
+        }
+    }
+
+    /// Ends the address space. None of its threads runs in it any more.
+    pub fn close(&self) {
+        let mut regions = self.regions.lock();
+        if core::mem::replace(&mut regions.closed, true) {
+            return;
+        }
+        tlb::retire(self);
+        let old = core::mem::take(&mut regions.map);
+        // SAFETY: `retire` made every processor leave.
+        let tables = unsafe { paging::free_user_root(self.root) };
+        self.account.release(tables * PAGE);
+        drop(regions);
+        drop(old);
+    }
+}
+
+impl Drop for AddressSpace {
+    fn drop(&mut self) {
+        // Domains that never ran are not closed explicitly.
+        let regions = self.regions.lock();
+        if !regions.closed {
+            debug_assert_eq!(self.processors.load(Ordering::SeqCst), 0);
+            // SAFETY: no thread ever ran here, so no processor loaded it.
+            let tables = unsafe { paging::free_user_root(self.root) };
+            self.account.release(tables * PAGE);
+        }
+    }
+}
+
+impl Regions {
+    fn is_free(&self, start: u64, end: u64) -> bool {
+        self.map.range(..end).next_back().is_none_or(|(_, r)| r.end <= start)
+    }
+
+    /// Finds a gap with an unmapped page on both sides. `phase`: desired
+    /// address modulo the large page size.
+    fn find(&self, len: u64, phase: Option<u64>) -> Option<u64> {
+        let place = |from: u64| match phase {
+            None => from,
+            Some(phase) => {
+                let candidate = round_down(from, LARGE_PAGE) + phase;
+                if candidate < from { candidate + LARGE_PAGE } else { candidate }
+            }
+        };
+        let search = |from: u64, until: u64| {
+            let mut candidate = place(from);
+            // The region that contains or precedes the start.
+            if let Some((_, r)) = self.map.range(..=candidate).next_back()
+                && r.end + PAGE > candidate
+            {
+                candidate = place(r.end + PAGE);
+            }
+            for (&base, region) in self.map.range(candidate..) {
+                if candidate.checked_add(len + PAGE)? <= base {
+                    break;
+                }
+                candidate = place(region.end + PAGE);
+            }
+            (candidate.checked_add(len)? <= until).then_some(candidate)
+        };
+        search(self.cursor, USER_END).or_else(|| search(USER_BASE, USER_END))
+    }
+}
