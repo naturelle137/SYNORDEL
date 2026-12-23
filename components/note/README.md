@@ -21,7 +21,11 @@ If somebody else has changed the object, changes of different lines are joined.
 For the same lines the user decides; the other text stays as a version.
 
 A note called "Neue Notiz" or "New note" is named after its first line with the
-first version.
+first version, and goes on being called like it until somebody renames it. As
+long as that is so, the name is not shown above the text.
+
+The number in the title bar is that of the current version as in the list of
+versions, not how many there are: other branches count, too.
 
 ## Tests
 

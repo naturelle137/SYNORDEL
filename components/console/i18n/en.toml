@@ -29,6 +29,13 @@ help = "Explain commands"
 clear = "Clear the output"
 preview = "Only say what actions would do"
 
+[example]
+objects = "objects kind:text/note | sort modified | take 5"
+components = "components | sort memory"
+log = "log level:warnings"
+preview = "preview object.create_note name:Shopping"
+help = "help"
+
 [parameter]
 object = "Object"
 text = "Search words"

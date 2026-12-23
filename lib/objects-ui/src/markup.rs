@@ -1,12 +1,13 @@
 //! Light structure in plain text: headings, lists, tasks, quotes, bold and
-//! code, written like Markdown and styled where they stand.
+//! code, written like Markdown and styled where they stand. Items, tasks and
+//! quotes show a sign instead of their characters.
 
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::ops::Range;
 
-use synordel_appkit::ui::{Mark, TextRole, Tone};
+use synordel_appkit::ui::{Mark, Sign, TextRole, Tone};
 
 /// What a line is, by its beginning.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -67,7 +68,21 @@ pub fn line(line: &str) -> Line {
 }
 
 fn mark(range: Range<usize>, role: Option<TextRole>, tone: Option<Tone>) -> Mark {
-    Mark { range, role, tone }
+    Mark {
+        range,
+        role,
+        tone,
+        sign: None,
+    }
+}
+
+fn sign(range: Range<usize>, sign: Sign) -> Mark {
+    Mark {
+        // Not much more room than the sign needs.
+        role: Some(TextRole::Small),
+        sign: Some(sign),
+        ..mark(range, None, None)
+    }
 }
 
 /// Styles for `EditorView::styled`.
@@ -93,19 +108,19 @@ pub fn styles(text: &str) -> Vec<Mark> {
             whole(&mut marks, TextRole::Strong, Some(Tone::TextSecondary));
             return marks;
         }
-        Kind::Item | Kind::Numbered(_) => {
-            marks.push(mark(start..body, None, Some(Tone::AccentText)));
-        }
+        Kind::Item => marks.push(Mark {
+            role: None,
+            ..sign(start..body, Sign::Bullet)
+        }),
+        Kind::Numbered(_) => marks.push(mark(start..body, None, Some(Tone::AccentText))),
         Kind::Task(done) => {
-            let brackets = start + 2..start + 5;
-            marks.push(mark(start..brackets.start, None, Some(Tone::TextDisabled)));
-            marks.push(mark(brackets, Some(TextRole::Mono), Some(Tone::AccentText)));
+            marks.push(sign(start..body, Sign::Box { ticked: done }));
             if done {
                 tone = Some(Tone::TextDisabled);
             }
         }
         Kind::Quote => {
-            marks.push(mark(start..body, None, Some(Tone::AccentText)));
+            marks.push(sign(start..body, Sign::Bar));
             tone = Some(Tone::TextSecondary);
         }
         Kind::Plain => {}

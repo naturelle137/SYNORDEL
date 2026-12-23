@@ -14,7 +14,7 @@ use synordel_appkit::values::{kind_accepted, object_id, parse, parse_object_id};
 use synordel_appkit::{LogLevel, LogLine, effect_name};
 use synordel_i18n::Locale;
 
-use crate::commands::{BUILTINS, Builtin};
+use crate::commands::{BUILTINS, Builtin, is_called};
 use crate::data::{
     Data, Fact, Format, Operator, Row, TAGS, Table, compare, kind_pattern, object_row, read_for,
     state_word,
@@ -352,7 +352,7 @@ impl Run<'_> {
                     argument
                         .name
                         .as_ref()
-                        .is_some_and(|(name, _)| *name == parameter.name)
+                        .is_some_and(|(name, _)| is_called(parameter, name))
                 };
                 piped != Some(parameter.name.as_str()) && !command.arguments.iter().any(named)
             })
@@ -360,8 +360,7 @@ impl Run<'_> {
         for (index, argument) in command.arguments.iter().enumerate() {
             let parameter = match &argument.name {
                 Some((name, span)) => {
-                    let lower = name.to_lowercase();
-                    let found = parameters.iter().find(|p| p.name == lower);
+                    let found = parameters.iter().find(|p| is_called(p, name));
                     let Some(parameter) = found else {
                         let known: Vec<&str> = parameters.iter().map(|p| p.name.as_str()).collect();
                         let text = self.t.problem_unknown_parameter(name, known.join(", "));
@@ -547,7 +546,15 @@ impl Run<'_> {
                 };
                 own || same(&choice.label) || choice.words.iter().any(|word| same(word))
             });
-            if let Some(choice) = found {
+            // `warnungen` for `Warnungen und Fehler`.
+            let begins = |label: &str| {
+                let label = label.to_lowercase();
+                let rest = label.strip_prefix(&wanted);
+                rest.is_some_and(|rest| rest.starts_with(' '))
+            };
+            let mut similar = parameter.choices.iter().filter(|c| begins(&c.label));
+            let only = similar.next().filter(|_| similar.next().is_none());
+            if let Some(choice) = found.or(only) {
                 return Ok(choice.value.clone());
             }
             let known: Vec<String> = parameter.choices.iter().map(|c| c.label.clone()).collect();
@@ -1417,7 +1424,7 @@ impl Run<'_> {
         let Some(name) = name else {
             let rows = BUILTINS.iter().map(|(english, german, builtin)| {
                 let name = match locale.language {
-                    synordel_i18n::Language::German => alloc::format!("{english} · {german}"),
+                    synordel_i18n::Language::German => alloc::format!("{german} · {english}"),
                     synordel_i18n::Language::English => (*english).into(),
                 };
                 Vec::from([
@@ -1468,7 +1475,7 @@ pub fn piped_parameter<'a>(
         arguments.any(|a| {
             a.name
                 .as_ref()
-                .is_some_and(|(name, _)| *name == parameter.name)
+                .is_some_and(|(name, _)| is_called(parameter, name))
         })
     };
     let found = parameters.iter().find(|parameter| {

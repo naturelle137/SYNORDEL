@@ -12,10 +12,17 @@ use crate::texts::Texts;
 
 /// Width of the list of components.
 const LIST: i32 = 208;
-/// Widest tile; a narrow window makes them smaller to keep room for the lines.
-const TILE: i32 = 224;
+/// Widest tiles of components and of permissions, which are sentences; a
+/// narrow window makes them smaller to keep room for the lines.
+const TILE: i32 = 192;
+const SENTENCE: i32 = 400;
 const LINES: i32 = 56;
 const TILE_HEIGHT: i32 = 48;
+/// With a sentence of two lines.
+const TALL: i32 = 64;
+/// Width of a letter on average, and of what is beside a sentence.
+const LETTER: i32 = 7;
+const BESIDE: i32 = 48;
 const TILE_GAP: i32 = 8;
 const TOP: i32 = 16;
 /// Room left and right of the columns.
@@ -69,22 +76,34 @@ impl Monitor {
         let around = self.around(id);
         // Three columns with equal room for the lines between them.
         let room = cx.width - LIST - 1;
-        let width = ((room - 2 * LINES - 2 * EDGE) / 3).clamp(120, TILE);
-        let gap = ((room - 3 * width - 2 * EDGE) / 2).clamp(LINES, 112);
-        let left = ((room - 3 * width - 2 * gap) / 2).max(EDGE);
+        let tiles_room = room - 2 * LINES - 2 * EDGE;
+        let width = (tiles_room / 4).clamp(120, TILE);
+        let wide = (tiles_room - 2 * width).clamp(120, SENTENCE);
+        let gap = ((room - 2 * width - wide - 2 * EDGE) / 2).clamp(LINES, 112);
+        let left = ((room - 2 * width - wide - 2 * gap) / 2).max(EDGE);
         let x = |column: i32| left + column * (width + gap);
-        let tile = |id, place, name: &str, label: &str, detail: &str| {
-            tile(id, place, width, name, label, detail)
+        let tile = |id, place, name: &str, label: &str| {
+            tile(id, place, (width, TILE_HEIGHT), name, label, "")
         };
-        let height = |count: usize| {
-            let count = count.max(1) as i32;
+        let heights: Vec<i32> = around
+            .accesses
+            .iter()
+            .map(|access| {
+                let length = access.sentence.chars().count() as i32 * LETTER;
+                if length > wide - BESIDE {
+                    TALL
+                } else {
+                    TILE_HEIGHT
+                }
+            })
+            .collect();
+        let users_height = {
+            let count = around.users.len().max(1) as i32;
             count * TILE_HEIGHT + (count - 1) * TILE_GAP
         };
-        let tallest = height(around.users.len()).max(height(around.accesses.len()));
-        let y = |count: usize, index: usize| {
-            let start = TOP + (tallest - height(count)) / 2;
-            start + index as i32 * (TILE_HEIGHT + TILE_GAP)
-        };
+        let uses_height = heights.iter().sum::<i32>() + (heights.len() as i32 - 1) * TILE_GAP;
+        let tallest = users_height.max(uses_height).max(TILE_HEIGHT);
+        let y = |height: i32| TOP + (tallest - height) / 2;
         let mut tiles = Vec::new();
         let mut edges = Vec::new();
         let own_label = self.model.label(id);
@@ -92,24 +111,30 @@ impl Monitor {
             .model
             .component(id)
             .map_or("component", |c| c.info.icon.as_str());
-        tiles.push(tile(OWN, (x(1), y(1, 0)), own_icon, own_label, ""));
+        tiles.push(tile(OWN, (x(1), y(TILE_HEIGHT)), own_icon, own_label));
         for (index, user) in around.users.iter().enumerate() {
             let name = self
                 .model
                 .component(user)
                 .map_or("component", |c| c.info.icon.as_str());
-            let place = (x(0), y(around.users.len(), index));
+            let place = (
+                x(0),
+                y(users_height) + index as i32 * (TILE_HEIGHT + TILE_GAP),
+            );
             let number = USERS + index as u64;
-            tiles.push(tile(number, place, name, self.model.label(user), ""));
+            tiles.push(tile(number, place, name, self.model.label(user)));
             edges.push(Edge::new(number, OWN));
         }
-        for (index, access) in around.accesses.iter().enumerate() {
-            let place = (x(2), y(around.accesses.len(), index));
+        let mut below = y(uses_height);
+        for (index, (access, height)) in around.accesses.iter().zip(&heights).enumerate() {
+            let place = (x(2), below);
+            below += height + TILE_GAP;
             let number = ACCESSES + index as u64;
             let detail = self.describe(access, &t);
-            tiles.push(tile(
+            tiles.push(self::tile(
                 number,
                 place,
+                (wide, *height),
                 means_icon(access.means),
                 &access.sentence,
                 &detail,
@@ -137,7 +162,7 @@ impl Monitor {
                 });
                 Message::Choose(Some(next.unwrap_or_else(|| own.clone())))
             });
-        let column = |title: &str| {
+        let column = |title: &str, width: i32| {
             text(title)
                 .role(TextRole::SmallLabel)
                 .tone(Tone::TextSecondary)
@@ -148,9 +173,13 @@ impl Monitor {
             true => t.access_no_users(),
             false => t.access_users(),
         };
-        let headings = row![column(users), column(""), column(t.access_uses()),]
-            .gap(gap)
-            .padding_each(left, 12, 0, 0);
+        let headings = row![
+            column(users, width),
+            column("", width),
+            column(t.access_uses(), wide),
+        ]
+        .gap(gap)
+        .padding_each(left, 12, 0, 0);
         col![
             headings,
             // A new component starts at the top again.
@@ -180,16 +209,16 @@ impl Monitor {
 fn tile(
     id: u64,
     place: (i32, i32),
-    width: i32,
+    size: (i32, i32),
     name: &str,
     label: &str,
     detail: &str,
 ) -> Tile<Message> {
     let detail = (!detail.is_empty()).then(|| text(detail).role(TextRole::Small).secondary());
-    let lines = col![text(label).role(TextRole::Label)].push_some(detail);
+    let lines = col![text(label).role(TextRole::Label).max_lines(2)].push_some(detail);
     let content = row![icon(name).two_tone(), lines.element().grow(1)]
         .gap(8)
         .padding_xy(10, 0);
     let explained = content.tooltip(label);
-    Tile::custom(id, place, (width, TILE_HEIGHT), label, explained)
+    Tile::custom(id, place, size, label, explained)
 }

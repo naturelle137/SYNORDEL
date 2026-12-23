@@ -9,7 +9,7 @@ use synordel_appkit::contracts::actions::{ActionDescriptor, Parameter};
 use synordel_appkit::contracts::common::ValueType;
 use synordel_i18n::Locale;
 
-use crate::commands::{BUILTINS, Builtin, suggestions};
+use crate::commands::{BUILTINS, Builtin, is_called, spoken, suggestions};
 use crate::data::{Column, Data, OPERATORS};
 use crate::language::{Span, Token, TokenKind, quote, tokens};
 use crate::run::{Session, takes_unnamed};
@@ -226,13 +226,14 @@ impl Completer<'_> {
                 return None;
             }
             let descriptor = builtin.describe(self.locale);
+            let name = spoken(english, german, partial, self.locale);
             let suggestion = Suggestion {
-                insert: alloc::format!("{english} "),
-                label: (*english).into(),
+                insert: alloc::format!("{name} "),
+                label: name.into(),
                 detail: descriptor.description,
                 icon: descriptor.icon,
             };
-            Some((suggestion, String::from(*german)))
+            Some((suggestion, alloc::format!("{english} {german}")))
         });
         let takes_object = |action: &&ActionDescriptor| {
             let mut parameters = action.parameters.iter();
@@ -249,13 +250,15 @@ impl Completer<'_> {
         });
         let preview = first.then(|| {
             let t = Texts::new(self.locale);
+            let [english, german] = crate::language::PREVIEW;
+            let name = spoken(english, german, partial, self.locale);
             let suggestion = Suggestion {
-                insert: "preview ".into(),
-                label: "preview".into(),
+                insert: alloc::format!("{name} "),
+                label: name.into(),
                 detail: t.command_preview().into(),
                 icon: "view".into(),
             };
-            (suggestion, String::from("vorschau"))
+            (suggestion, alloc::format!("{english} {german}"))
         });
         best(partial, own.chain(actions).chain(preview))
     }
@@ -280,6 +283,7 @@ impl Completer<'_> {
         parameter: &Parameter,
         builtin: Option<Builtin>,
         before: &[&[Token]],
+        partial: &str,
     ) -> Vec<(Suggestion, String)> {
         let plain = |value: &str, detail: String, icon: &str| {
             let suggestion = Suggestion {
@@ -298,7 +302,12 @@ impl Completer<'_> {
                 .iter()
                 .filter(|column| !numbers_only || column.is_number());
             return columns
-                .map(|c| plain(c.name, c.label.clone(), "list-view"))
+                .map(|c| {
+                    let own = c.label.to_lowercase();
+                    let name = spoken(c.name, &own, partial, self.locale);
+                    let (suggestion, words) = plain(name, c.label.clone(), "list-view");
+                    (suggestion, alloc::format!("{} {words}", c.name))
+                })
                 .collect();
         }
         match (builtin, parameter.name.as_str()) {
@@ -325,9 +334,11 @@ impl Completer<'_> {
                 operators.collect()
             }
             (Some(Builtin::Help), _) => {
-                let own = BUILTINS
-                    .iter()
-                    .map(|(name, german, _)| plain(name, (*german).into(), "info"));
+                let own = BUILTINS.iter().map(|(name, german, _)| {
+                    let shown = spoken(name, german, partial, self.locale);
+                    let other = if shown == *name { german } else { name };
+                    plain(shown, (*other).into(), "info")
+                });
                 let actions = self
                     .actions
                     .iter()
@@ -356,13 +367,13 @@ impl Completer<'_> {
         if let Some(label) = place.label {
             return parameters
                 .iter()
-                .position(|parameter| parameter.name == label);
+                .position(|parameter| is_called(parameter, label));
         }
         let is_named = |parameter: &Parameter| {
             let mut labels = arguments
                 .iter()
                 .filter(|token| token.kind == TokenKind::Label);
-            labels.any(|label| label.text == parameter.name)
+            labels.any(|label| is_called(parameter, &label.text))
         };
         // The object that comes through the chain is not asked for.
         let mut skip = piped;
@@ -440,7 +451,7 @@ impl Completer<'_> {
         let mut candidates = Vec::new();
         let mut wanted = None;
         if let Some(parameter) = index.map(|index| &descriptor.parameters[index]) {
-            candidates = self.values(parameter, builtin, before);
+            candidates = self.values(parameter, builtin, before, place.partial);
             if parameter.r#type == ValueType::Object {
                 wanted = Some(Wanted {
                     kinds: parameter.kinds.clone(),
@@ -463,7 +474,7 @@ impl Completer<'_> {
                 let mut labels = arguments
                     .iter()
                     .filter(|token| token.kind == TokenKind::Label);
-                labels.any(|label| label.text == parameter.name)
+                labels.any(|label| is_called(parameter, &label.text))
             };
             let open = descriptor
                 .parameters
@@ -473,13 +484,16 @@ impl Completer<'_> {
                     !given(parameter) && (Some(*at) == index || !parameter.required)
                 });
             candidates.extend(open.map(|(_, parameter)| {
+                let own = parameter.label.to_lowercase();
+                let name = spoken(&parameter.name, &own, place.partial, self.locale);
                 let suggestion = Suggestion {
-                    insert: alloc::format!("{}:", parameter.name),
-                    label: alloc::format!("{}:", parameter.name),
+                    insert: alloc::format!("{name}:"),
+                    label: alloc::format!("{name}:"),
                     detail: parameter.label.clone(),
                     icon: "chevron-right".into(),
                 };
-                (suggestion, parameter.label.clone())
+                let words = alloc::format!("{} {}", parameter.name, parameter.label);
+                (suggestion, words)
             }));
         }
         Completion {

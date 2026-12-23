@@ -59,7 +59,8 @@ fn typing_becomes_a_version_after_a_pause() {
         let note = system.store.add("text/note", "Pflanzplan", PLAN).await;
         let inner = system.clone();
         play(&system, note, setup(), async move |mut app| {
-            app.expect("Pflanzplan").await;
+            // The first line is the name: it is not there twice.
+            app.expect("Struktur").await;
             app.save("note", "open");
             app.keys("Ctrl+End").await;
             app.enter("Giesskanne nicht vergessen").await;

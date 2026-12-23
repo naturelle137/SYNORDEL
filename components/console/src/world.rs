@@ -343,7 +343,7 @@ impl World for Services {
         let action = String::from(action);
         self.with(move |links, locale| async move {
             let actions = links.agent(locale).await?;
-            match actions.invoke(&action, &arguments).await {
+            match actions.invoke_when_agreed(&action, &arguments).await {
                 Ok(outcome) => Ok(outcome),
                 Err(error) => Err(reason(&actions, error, locale).await),
             }

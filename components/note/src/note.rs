@@ -57,6 +57,8 @@ pub enum Message {
     Named(String, Result<(), Problem>),
 
     Tick,
+    /// The box of the task at this place was pressed.
+    TickAt(usize),
     Make(Kind),
 
     Find(bool),
@@ -179,7 +181,6 @@ pub struct Note {
     pub(crate) look: Option<Look>,
     pub(crate) question: Option<Question>,
     closing: bool,
-    locale: Locale,
 }
 
 impl Note {
@@ -198,6 +199,7 @@ impl Note {
             saved: Saved {
                 info: ObjectInfo::default(),
                 text: empty.clone(),
+                number: 0,
             },
             safe: empty,
             name: String::new(),
@@ -217,7 +219,6 @@ impl Note {
             look: None,
             question: None,
             closing: false,
-            locale: Locale::default(),
         }
     }
 
@@ -291,7 +292,7 @@ impl Note {
         } else {
             ""
         };
-        info!("opened version {}{draft}", self.saved.info.versions);
+        info!("opened version {}{draft}", self.saved.number);
         let text = opened.draft.as_ref().unwrap_or(&self.saved.text).clone();
         self.buffer = TextBuffer::new(&text);
         self.length = text.len();
@@ -436,6 +437,7 @@ impl Note {
     }
 
     fn committed(&mut self, result: Result<Kept, Problem>, cx: &Cx) -> Task<Message> {
+        let follows;
         match result {
             Err(problem) => {
                 self.changed_since.get_or_insert(cx.now);
@@ -451,7 +453,8 @@ impl Note {
                 return self.elsewhere(theirs, cx);
             }
             Ok(Kept::Version(saved)) => {
-                info!("version {} saved", saved.info.versions);
+                info!("version {} saved", saved.number);
+                follows = self.is_named_by_text();
                 self.problem = None;
                 self.safe = saved.text.clone();
                 self.take_info(&saved.info);
@@ -463,7 +466,10 @@ impl Note {
                 }
             }
         }
-        let name = self.name_by_text();
+        let name = match follows {
+            true => self.name_by_text(),
+            false => Task::none(),
+        };
         let versions = self.load_versions();
         name.and(versions).and(self.go_on(cx))
     }
@@ -550,11 +556,16 @@ impl Note {
 
     // ---- name ---------------------------------------------------------------
 
-    /// A note without a name is called like its first line.
+    /// Whether the note is called like its first line, or will be: then the
+    /// name is not shown a second time above the text.
+    pub(crate) fn is_named_by_text(&self) -> bool {
+        let is_name = |text: &str| markup::title(text).as_ref() == Some(&self.name);
+        let own = keep::is_unnamed(&self.name) || is_name(&self.saved.text);
+        !self.name_open && (own || is_name(&self.buffer.text()))
+    }
+
+    /// Such a note goes on being called like its first line.
     fn name_by_text(&mut self) -> Task<Message> {
-        if self.name_open || !keep::is_unnamed(&self.name) {
-            return Task::none();
-        }
         let Some(name) = markup::title(&self.saved.text) else {
             return Task::none();
         };
@@ -682,7 +693,7 @@ impl Note {
         self.unsafe_since = None;
         let t = Texts::new(cx.locale);
         let undo = t.undo();
-        info!("version {} is current now", self.saved.info.versions);
+        info!("version {} is current now", self.saved.number);
         let toast = match turn {
             Turn::Restored(number) => {
                 Some(Toast::new(t.restored(number.into())).action(undo, Message::Restore(before)))
@@ -749,12 +760,12 @@ impl Note {
     }
 
     /// Second line of the title bar.
-    fn subtitle(&self) -> String {
-        let t = Texts::new(self.locale);
+    fn subtitle(&self, locale: Locale) -> String {
+        let t = Texts::new(locale);
         if !self.is_open() {
             return String::new();
         }
-        let version = self.saved.info.versions.into();
+        let version = self.saved.number.into();
         if self.gone {
             t.state_gone().into()
         } else if self.problem.is_some() {
@@ -835,6 +846,10 @@ impl Note {
 
             Message::Tick => {
                 self.buffer.edit(edit::tick);
+                return self.changed(cx).and(Task::focus("text"));
+            }
+            Message::TickAt(at) => {
+                self.buffer.edit(|d| edit::tick_at(d, at));
                 return self.changed(cx).and(Task::focus("text"));
             }
             Message::Make(kind) => {
@@ -1035,8 +1050,7 @@ impl Note {
 impl App for Note {
     type Message = Message;
 
-    fn start(&mut self, cx: &Cx) -> Task<Message> {
-        self.locale = cx.locale;
+    fn start(&mut self, _: &Cx) -> Task<Message> {
         self.connections
             .watch(Message::Connections)
             .and(self.follow())
@@ -1047,17 +1061,17 @@ impl App for Note {
     }
 
     fn update(&mut self, message: Message, cx: &Cx) -> Task<Message> {
-        self.locale = cx.locale;
         let mut task = self.react(message, cx);
         if self.closing && self.busy == Busy::No {
             self.closing = false;
             task = task.and(self.close(cx));
         }
-        self.window.set_subtitle(&self.subtitle());
         task
     }
 
     fn title(&self, cx: &Cx) -> Option<String> {
+        // Asked for whenever something is different, also the language.
+        self.window.set_subtitle(&self.subtitle(cx.locale));
         let name = self.name.trim();
         Some(if name.is_empty() {
             Texts::new(cx.locale).title().into()

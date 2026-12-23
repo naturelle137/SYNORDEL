@@ -261,7 +261,8 @@ impl LogView {
                 mark,
                 mono(&line.source)
                     .tone(Tone::AccentText)
-                    .width(104)
+                    // `object-space#14`
+                    .width(128)
                     .shrink(false),
                 mono(&line.text).tone(tone).element().grow(1),
             ]

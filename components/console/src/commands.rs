@@ -6,7 +6,7 @@ use alloc::vec::Vec;
 
 use synordel_appkit::contracts::actions::{ActionDescriptor, Effect, Parameter, ParameterChoice};
 use synordel_appkit::contracts::common::{Value, ValueType};
-use synordel_i18n::Locale;
+use synordel_i18n::{Language, Locale};
 
 use crate::data::{Column, Format, kinds};
 use crate::texts::Texts;
@@ -73,6 +73,27 @@ pub const BUILTINS: [(&str, &str, Builtin); 26] = [
     ("help", "hilfe", Help),
     ("clear", "leeren", Clear),
 ];
+
+/// Whether an argument name means this parameter: its name, or its label in the
+/// language of the user (`art:` for `kind:`).
+pub fn is_called(parameter: &Parameter, name: &str) -> bool {
+    let name = name.to_lowercase();
+    name == parameter.name || name == parameter.label.to_lowercase()
+}
+
+/// The word to offer for something with an English name and one in the language
+/// of the user: the one that is being written, that of the user if both fit.
+pub fn spoken<'a>(name: &'a str, own: &'a str, partial: &str, locale: Locale) -> &'a str {
+    let partial = partial.to_lowercase();
+    let fits = |word: &str| word.to_lowercase().starts_with(&partial);
+    // A name of several words cannot be written without quotation marks.
+    let usable = crate::language::is_name(own) && locale.language != Language::English;
+    if usable && (fits(own) || !fits(name)) {
+        own
+    } else {
+        name
+    }
+}
 
 impl Builtin {
     pub fn parse(name: &str) -> Option<Builtin> {
@@ -389,7 +410,7 @@ impl Builtin {
                 column("undone", t.column_undone(), V::Bool, plain, 110),
             ]),
             Actions | Help => Vec::from([
-                column("name", t.column_command(), V::Text, plain, 190),
+                column("name", t.column_command(), V::Text, plain, 224),
                 column("description", t.column_description(), V::Text, plain, 0),
                 column("effect", t.column_effect(), V::Text, plain, 110),
             ]),
@@ -432,7 +453,6 @@ pub fn suggestions(parameter: &Parameter, locale: Locale) -> Vec<(String, String
 #[cfg(test)]
 mod tests {
     use super::*;
-    use synordel_i18n::Language;
 
     #[test]
     fn every_command_is_described() {

@@ -263,16 +263,19 @@ fn warning(note: &Note, cx: &Cx) -> Option<Element<Message>> {
 
 fn current(note: &Note, cx: &Cx) -> Element<Message> {
     let t = Texts::new(cx.locale);
-    let title = text_field(note.name.as_str())
-        .role(TextRole::Title)
-        .bare()
-        .label(t.name())
-        .placeholder(t.name())
-        .on_input(Message::Name)
-        .on_submit(Message::NameDone)
-        .grow(1);
+    let title = (!note.is_named_by_text()).then(|| {
+        text_field(note.name.as_str())
+            .role(TextRole::Title)
+            .bare()
+            .label(t.name())
+            .placeholder(t.name())
+            .on_input(Message::Name)
+            .on_submit(Message::NameDone)
+            .grow(1)
+    });
+    let above = if title.is_some() { 8 } else { 24 };
     let content = editor(&note.buffer)
-        .margins(SIDE, 8)
+        .margins(SIDE, above)
         .line_width(LINE)
         .label(t.text())
         .placeholder(t.text_empty())
@@ -283,8 +286,12 @@ fn current(note: &Note, cx: &Cx) -> Element<Message> {
             ""
         })
         .on_change(Message::Edited)
+        .on_sign(Message::TickAt)
         .id("text");
-    col![in_line(title), content.grow(1)].key("current")
+    col![]
+        .push_some(title.map(in_line))
+        .push(content.grow(1))
+        .key("current")
 }
 
 /// Puts something where the lines of the text are.
@@ -360,6 +367,7 @@ fn old_version(note: &Note, look: &Look, cx: &Cx) -> Element<Message> {
                                 range: 0..line.len(),
                                 role: None,
                                 tone: Some(Tone::AccentText),
+                                sign: None,
                             });
                         }
                     }

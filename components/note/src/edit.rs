@@ -79,6 +79,15 @@ pub fn tick(document: &mut Document) {
     change_lines(document, |_, line| markup::ticked(line));
 }
 
+/// Ticks the task at `at`, wherever the caret is. Both signs are equally long,
+/// so the caret and a selection stay where they are.
+pub fn tick_at(document: &mut Document, at: usize) {
+    let before = document.selection();
+    document.select(TextSelection::at(at));
+    tick(document);
+    document.select(before);
+}
+
 /// Goes on with a list after the user has pressed Enter: call it after a
 /// change that made the text `grown` bytes longer. Returns whether it changed
 /// anything.
@@ -191,6 +200,12 @@ mod tests {
         assert_eq!(d.text(), "- [x] eins\n- [x] zwei");
         assert!(d.undo() && d.undo());
         assert_eq!(d.text(), "eins\nzwei");
+        let mut list = document("oben\n- [ ] Milch", 2);
+        tick_at(&mut list, 5);
+        assert_eq!(
+            (list.text().as_str(), list.selection().caret),
+            ("oben\n- [x] Milch", 2)
+        );
         d.select_all();
         toggle(&mut d, Kind::Numbered(1));
         assert_eq!(d.text(), "1. eins\n2. zwei");

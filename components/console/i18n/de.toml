@@ -29,6 +29,13 @@ help = "Befehle erklären"
 clear = "Ausgabe leeren"
 preview = "Nur sagen, was Aktionen tun würden"
 
+[example]
+objects = "objekte art:notiz | sortiere geändert | nimm 5"
+components = "komponenten | sortiere speicher"
+log = "protokoll stufe:warnungen"
+preview = "vorschau object.create_note name:Einkauf"
+help = "hilfe"
+
 [parameter]
 object = "Objekt"
 text = "Suchwörter"
@@ -145,7 +152,7 @@ open_quote = "Das schließende Anführungszeichen fehlt."
 no_command = "Hier fehlt ein Befehl."
 no_value = "Hier fehlt ein Wert."
 no_variable = "Hinter dem $ fehlt ein Name."
-not_a_name = "Hier wird ein Befehl erwartet. „help“ zeigt alle."
+not_a_name = "Hier wird ein Befehl erwartet. „hilfe“ zeigt alle."
 
 [problem]
 partly = { one = "{count} Schritt ist ausgeführt, dann ging es nicht weiter: {text}", other = "{count} Schritte sind ausgeführt, dann ging es nicht weiter: {text}" }
@@ -153,7 +160,7 @@ partly_undone = { one = "{count} Änderung ist zurückgenommen, die anderen nich
 unknown_variable = "Es gibt keine Variable ${name}. „variables“ zeigt alle."
 needs_input = "„{name}“ braucht ein Ergebnis davor, zum Beispiel: objects | {name} …"
 similar_command = "Den Befehl „{name}“ gibt es nicht. Meinst du „{other}“?"
-unknown_command = "Den Befehl „{name}“ gibt es nicht. „help“ und „actions“ zeigen alle."
+unknown_command = "Den Befehl „{name}“ gibt es nicht. „hilfe“ und „aktionen“ zeigen alle."
 unknown_parameter = "Eine Angabe „{name}“ gibt es hier nicht. Möglich sind: {known}"
 too_many = "Mit „{value}“ kann der Befehl nichts anfangen."
 twice = "„{name}“ ist zweimal angegeben."
@@ -183,7 +190,7 @@ shortened = "Der Text ist länger. Hier steht der Anfang."
 copied = { one = "{count} Eintrag kopiert", other = "{count} Einträge kopiert" }
 rows = { zero = "Leer", one = "{count} Eintrag", other = "{count} Einträge" }
 assigned = { zero = "${name} ist leer", one = "${name}: {count} Eintrag", other = "${name}: {count} Einträge" }
-help = "„help object.tag“ erklärt einen Befehl, „actions“ zeigt alle Aktionen. Mit | geht ein Ergebnis an den nächsten Befehl."
+help = "„hilfe object.tag“ erklärt einen Befehl, „aktionen“ zeigt alle Aktionen. Mit | geht ein Ergebnis an den nächsten Befehl."
 preview = "Vorschau, es wurde nichts geändert"
 undone = "Rückgängig gemacht"
 nothing = "Nichts gefunden"

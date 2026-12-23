@@ -18,6 +18,7 @@ use synordel_appkit::contracts::storage::{
 use synordel_idl::CallError;
 use synordel_objects_ui::content::{self, Problem};
 use synordel_objects_ui::difference::{self, Change};
+use synordel_objects_ui::versions;
 use synordel_rt::Memory;
 
 /// Property that holds what is not a version yet.
@@ -44,6 +45,9 @@ const ATTEMPTS: usize = 5;
 pub struct Saved {
     pub info: ObjectInfo,
     pub text: Rc<str>,
+    /// Number of the version, counted over all branches as in the list of
+    /// versions. The last one that was written may be on another branch.
+    pub number: u32,
 }
 
 /// What a note is made of when it is opened.
@@ -115,7 +119,17 @@ async fn version(object: &data_object::Client, id: VersionId) -> Result<Rc<str>,
 pub async fn current(object: &data_object::Client) -> Result<Saved, Problem> {
     let info = object.info().await?;
     let text = version(object, info.head).await?;
-    Ok(Saved { info, text })
+    numbered(object, info, text).await
+}
+
+async fn numbered(
+    object: &data_object::Client,
+    info: ObjectInfo,
+    text: Rc<str>,
+) -> Result<Saved, Problem> {
+    let all = object.versions().await?;
+    let number = versions::number(&info, &all, info.head);
+    Ok(Saved { info, text, number })
 }
 
 pub async fn open(object: &data_object::Client) -> Result<Opened, Problem> {
@@ -158,7 +172,7 @@ pub async fn open(object: &data_object::Client) -> Result<Opened, Problem> {
         ..now.info.clone()
     };
     Ok(Opened {
-        saved: Saved { info, text: base },
+        saved: numbered(object, info, base).await?,
         draft: Some(text.into()),
         elsewhere: Some(now),
     })
@@ -256,7 +270,9 @@ pub async fn commit(
         };
         let _ = object.set_property(&empty).await;
         let info = object.info().await?;
-        return Ok(Kept::Version(Saved { info, text }));
+        // Nothing is newer than what was written just now.
+        let number = info.versions;
+        return Ok(Kept::Version(Saved { info, text, number }));
     }
 }
 
@@ -269,8 +285,10 @@ pub async fn restore(
     let object = client(link).await?;
     let text = version(&object, old).await?;
     // Not `DataObject.restore`, which gives the new version no message.
+    let info = object.info().await?;
     let base = Saved {
-        info: object.info().await?,
+        number: info.versions,
+        info,
         text: text.clone(),
     };
     match commit(link, &base, text, message).await? {

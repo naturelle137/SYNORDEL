@@ -290,7 +290,7 @@ fn mistakes_say_what_to_do() {
         ),
         (
             "wasauchimmer",
-            "Den Befehl „wasauchimmer“ gibt es nicht. „help“ und „actions“ zeigen alle.",
+            "Den Befehl „wasauchimmer“ gibt es nicht. „hilfe“ und „aktionen“ zeigen alle.",
             "wasauchimmer",
         ),
         (
@@ -466,34 +466,38 @@ fn suggestions_fit_the_place() {
     let bench = Bench::new();
     bench.run("alt = objects");
     assert!(suggested(&bench, "").is_empty());
-    assert_eq!(suggested(&bench, "obj")[0], "objects");
+    assert_eq!(suggested(&bench, "obj")[0], "objekte");
+    // Whoever writes the English name gets it.
+    assert_eq!(suggested(&bench, "objects")[0], "objects");
     // The words of the user's language lead there, too.
     assert_eq!(suggested(&bench, "umben"), ["object.rename"]);
     assert_eq!(suggested(&bench, "sortiere"), Vec::<String>::new());
-    assert_eq!(suggested(&bench, "objects | sor"), ["sort"]);
+    assert_eq!(suggested(&bench, "objects | sor"), ["sortiere"]);
+    assert_eq!(suggested(&bench, "objects | tak"), ["take"]);
     assert!(
         !suggested(&bench, "objects | s")
             .iter()
-            .any(|name| name == "status")
+            .any(|name| name == "status" || name == "zustand")
     );
     assert_eq!(
         suggested(&bench, "objects kind:samm"),
         ["system/collection"]
     );
     assert_eq!(suggested(&bench, "objects | sort mod"), ["modified"]);
+    assert_eq!(suggested(&bench, "objects | sort ge"), ["geändert"]);
     assert_eq!(suggested(&bench, "components | where mem"), ["memory"]);
     assert_eq!(suggested(&bench, "objects | where size ")[..2], ["=", "!="]);
     assert_eq!(
         suggested(&bench, "objects | sum ")[..2],
-        ["size", "versions"]
+        ["größe", "versionen"]
     );
-    assert_eq!(suggested(&bench, "$alt | sort ver")[0], "versions");
+    assert_eq!(suggested(&bench, "$alt | sort ver")[0], "versionen");
     assert_eq!(
         suggested(&bench, "system.theme "),
-        ["light", "dark", "theme:"]
+        ["light", "dark", "erscheinungsbild:"]
     );
     assert_eq!(suggested(&bench, "object.discard zw"), ["Zwei Wörter"]);
-    assert_eq!(suggested(&bench, "objects | object.tag "), ["tag:"]);
+    assert_eq!(suggested(&bench, "objects | object.tag "), ["schlagwort:"]);
     assert_eq!(suggested(&bench, "$a"), ["alt"]);
     assert_eq!(suggested(&bench, "help object.er"), ["object.erase"]);
 }
@@ -502,8 +506,8 @@ fn suggestions_fit_the_place() {
 fn suggestions_are_taken_into_the_line() {
     let bench = Bench::new();
     for (line, after) in [
-        ("obj", "objects "),
-        ("neu = obj", "neu = objects "),
+        ("obj", "objekte "),
+        ("neu = obj", "neu = objekte "),
         ("preview object.er", "preview object.erase "),
         ("objects | tak", "objects | take "),
         ("objects ki", "objects kind:"),

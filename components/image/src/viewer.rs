@@ -121,16 +121,12 @@ impl Viewer {
     }
 
     /// Second line of the title bar: `1280 × 800 · 80 %`.
-    fn subtitle(&self, cx: &Cx) -> String {
+    fn subtitle(&self) -> String {
         let Phase::Shown(decoded) = &self.phase else {
             return String::new();
         };
         let size = decoded.info.size;
-        let (width, height) = (
-            cx.locale.number(size.width.into()),
-            cx.locale.number(size.height.into()),
-        );
-        format!("{width} × {height}")
+        format!("{} × {}", size.width, size.height)
     }
 
     fn percent(&self, cx: &Cx) -> String {
@@ -353,7 +349,7 @@ impl App for Viewer {
             .shortcut(INFORMATION, Message::Information(!self.information))
     }
 
-    fn update(&mut self, message: Message, cx: &Cx) -> Task<Message> {
+    fn update(&mut self, message: Message, _: &Cx) -> Task<Message> {
         let frame = self.frame.get();
         match message {
             Message::Connections => {}
@@ -368,7 +364,7 @@ impl App for Viewer {
                     }
                     Err(problem) => Phase::Failed(problem.clone()),
                 };
-                self.window.set_subtitle(&self.subtitle(cx));
+                self.window.set_subtitle(&self.subtitle());
                 // For the label of the percentage, see `toolbar`.
                 return Task::after(Duration::from_millis(1), Message::Connections);
             }

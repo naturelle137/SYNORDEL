@@ -1,11 +1,11 @@
 //! The line for the next command with its suggestions and help.
 
-use alloc::string::String;
 use alloc::vec::Vec;
 
 use synordel_appkit::ui::*;
 
 use super::{Console, INPUT, Message};
+use crate::commands::spoken;
 use crate::language::{PREVIEW, Span, TokenKind, tokens};
 use crate::texts::Texts;
 
@@ -135,12 +135,15 @@ impl Console {
                 } else {
                     Tone::TextSecondary
                 };
+                let own = parameter.label.to_lowercase();
+                let name = spoken(&parameter.name, &own, "", cx.locale);
+                let is_label = name == own;
                 let name = match parameter.required {
-                    true => alloc::format!("  {}", parameter.name),
-                    false => alloc::format!("  [{}]", parameter.name),
+                    true => alloc::format!("  {name}"),
+                    false => alloc::format!("  [{name}]"),
                 };
                 spans.push(span(name).mono().tone(tone));
-                if current {
+                if current && !is_label {
                     let label = alloc::format!(" {}", parameter.label);
                     spans.push(span(label).role(TextRole::Small).tone(Tone::Text));
                 }
@@ -172,24 +175,19 @@ impl Console {
 
     /// What an empty console offers.
     pub(super) fn view_welcome(&self, cx: &Cx) -> Element<Message> {
-        const EXAMPLES: [&str; 5] = [
-            "objects kind:text/note | sort modified | take 5",
-            "components | sort memory",
-            "log level:warnings",
-            "preview object.create_note title:Einkauf",
-            "help",
-        ];
         let t = Texts::new(cx.locale);
-        let english = |line: &str| line.replace("Einkauf", "Shopping");
-        let examples = EXAMPLES.iter().map(|line| {
-            let line: String = match cx.locale.language {
-                synordel_i18n::Language::English => english(line),
-                synordel_i18n::Language::German => (*line).into(),
-            };
-            let content = row![rich_text(highlighted(&line, None)).element().grow(1)]
+        let examples = [
+            t.example_objects(),
+            t.example_components(),
+            t.example_log(),
+            t.example_preview(),
+            t.example_help(),
+        ];
+        let examples = examples.into_iter().map(|line| {
+            let content = row![rich_text(highlighted(line, None)).element().grow(1)]
                 .padding_xy(12, 6)
                 .card();
-            pressable(content, line.as_str(), Message::Edit(line.clone()))
+            pressable(content, line, Message::Edit(line.into()))
         });
         col![
             text(t.view_welcome()).role(TextRole::Title).wrap(),

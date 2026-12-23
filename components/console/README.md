@@ -30,8 +30,8 @@ completion and argument checks are shared.
 - `mandate` delegates a narrower mandate to the console itself. It never falls
   back to the wide one: when the action service restarts, actions fail until
   `mandate all`.
-- Irreversible actions need the consent of the user through the shell; the
-  line is entered again afterwards.
+- Irreversible actions wait for the consent of the user in the dialog of the
+  desktop.
 - History: object of kind `console/history`, one command per line, written two
   seconds after the last command and on closing.
 

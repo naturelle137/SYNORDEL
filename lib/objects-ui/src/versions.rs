@@ -50,6 +50,18 @@ pub fn key(version: &VersionId) -> u64 {
     u64::from_le_bytes(*first)
 }
 
+/// Number of the version at `index` of `all`, which has the newest first and
+/// may lack the oldest ones.
+fn number_at(object: &ObjectInfo, all: usize, index: usize) -> u32 {
+    object.versions.max(all as u32) - index as u32
+}
+
+/// Number of a version, `all` as from `DataObject.versions`.
+pub fn number(object: &ObjectInfo, all: &[VersionInfo], version: VersionId) -> u32 {
+    let index = all.iter().position(|info| info.id == version);
+    index.map_or(object.versions, |index| number_at(object, all.len(), index))
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Versions {
     /// Newest first.
@@ -70,14 +82,14 @@ impl Versions {
                 lanes.push(version.branch.clone());
             }
         }
-        let count = object.versions.max(all.len() as u32);
+        let count = all.len();
         let list = all.into_iter().enumerate().map(|(index, info)| {
             let in_history = history.contains(&info.id);
             if in_history {
                 history.extend(info.parents.iter().copied());
             }
             Version {
-                number: count - index as u32,
+                number: number_at(object, count, index),
                 lane: lanes
                     .iter()
                     .position(|lane| *lane == info.branch)
@@ -211,6 +223,8 @@ mod tests {
         let numbers = |list: Vec<&Version>| -> Vec<u32> { list.iter().map(|v| v.number).collect() };
         assert_eq!(numbers(versions.history()), [1, 2, 3]);
         assert_eq!(versions.list[0].lane, 1);
+        assert_eq!(number(&object, &all, id(3)), 3);
+        assert_eq!(number(&object, &all, id(4)), 4);
         assert_eq!(versions.current().unwrap().number, 3);
         object.head = id(4);
         let versions = Versions::new(&object, all.clone(), names.clone());
