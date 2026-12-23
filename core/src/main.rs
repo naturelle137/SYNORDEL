@@ -139,6 +139,9 @@ fn require_features() {
         if !cpu::has_invariant_tsc() {
             log!("cpu: the hypervisor does not promise a constant clock rate");
         }
+        if cpu::leaks_kernel_memory() {
+            log!("cpu: affected by Meltdown, programs could read kernel memory");
+        }
         return;
     }
     let list = missing.join(", ");

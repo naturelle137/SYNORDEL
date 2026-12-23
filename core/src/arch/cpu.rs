@@ -311,6 +311,19 @@ pub fn is_virtual() -> bool {
     cpuid(1, 0).ecx & (1 << 31) != 0
 }
 
+/// Whether ring 3 can read kernel memory speculatively (Meltdown) on this
+/// processor. Other makers than Intel are not affected.
+pub fn leaks_kernel_memory() -> bool {
+    let vendor = cpuid(0, 0);
+    if (vendor.ebx, vendor.edx, vendor.ecx) != (0x756e_6547, 0x4965_6e69, 0x6c65_746e) {
+        return false;
+    }
+    // SAFETY: the register exists if the bit says so.
+    let immune =
+        cpuid(7, 0).edx & (1 << 29) != 0 && unsafe { rdmsr(msr::ARCH_CAPABILITIES) } & 1 != 0;
+    !immune
+}
+
 pub fn has_invariant_tsc() -> bool {
     cpuid(0x8000_0007, 0).edx & (1 << 8) != 0
 }

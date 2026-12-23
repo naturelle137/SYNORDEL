@@ -158,7 +158,7 @@ Order, outermost first:
 
 1. `Mutex`: channel topology (only when channel ends are sent) → regions of an
    address space
-2. handle table
+2. life of a domain → handle table
 3. lease node
 4. channel pair → answer of a call
 5. lending of a call → inheritance of a thread
@@ -169,3 +169,13 @@ Order, outermost first:
 
 Signals are changed under the lock of their object and announced after it is
 released, so firing a watch never nests object locks.
+
+## Known limits
+
+- The kernel stays mapped while ring 3 runs. Processors that need separate
+  page tables against Meltdown get a line in the log, not a protection.
+- No IOMMU: a driver with the authority for DMA can reach all memory.
+- No address space identifiers (PCID); a switch between domains flushes the
+  TLB. 2 MiB pages only for contiguous and physical memory.
+- A `Mutex` (page tables of one domain) does not pass priority on.
+- At most 64 processors, no NUMA placement, no hot plug, no suspend.
