@@ -308,9 +308,17 @@ struct Player<'a> {
 
 impl Player<'_> {
     fn play(&mut self, step: &Step) -> Result<()> {
-        if !matches!(step, Step::WaitExit(_) | Step::Again(_) | Step::Wait(_))
-            && let Some(status) = self.session.exited()?
-        {
+        // What it has said can still be asked for.
+        let needs_machine = !matches!(
+            step,
+            Step::Wait(_)
+                | Step::WaitLine(..)
+                | Step::WaitSeen(..)
+                | Step::Count(..)
+                | Step::WaitExit(_)
+                | Step::Again(_)
+        );
+        if needs_machine && let Some(status) = self.session.exited()? {
             bail!("the machine has ended ({status})");
         }
         match step {

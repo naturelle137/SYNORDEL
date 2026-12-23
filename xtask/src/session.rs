@@ -147,6 +147,7 @@ impl Session {
             disks.push((path, properties.clone()));
         }
         let machine = Machine {
+            flushes: false,
             directory,
             system,
             data: (!options.without_data).then_some(data),

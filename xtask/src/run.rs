@@ -83,6 +83,7 @@ pub fn run(options: &Options) -> Result<()> {
     }
 
     let machine = Machine {
+        flushes: true,
         directory,
         system,
         data: Some(data.clone()),

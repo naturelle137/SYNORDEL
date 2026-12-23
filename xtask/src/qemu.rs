@@ -38,6 +38,9 @@ pub enum Display {
 
 #[derive(Clone, Debug)]
 pub struct Machine {
+    /// A flush of the guest reaches the disk of the host. Without it only a
+    /// crash of the host loses something, and a busy host answers at once.
+    pub flushes: bool,
     /// Directory for firmware variables, socket and logs of this machine.
     pub directory: PathBuf,
     pub system: PathBuf,
@@ -115,10 +118,11 @@ impl Machine {
             "-drive",
             &drive("variables", &own_variables, "pflash,unit=1")?,
         ]);
-        command.args([
-            "-drive",
-            &drive("system", &self.system, "none,discard=unmap")?,
-        ]);
+        let disk = match self.flushes {
+            true => "none,discard=unmap",
+            false => "none,discard=unmap,cache=unsafe",
+        };
+        command.args(["-drive", &drive("system", &self.system, disk)?]);
         // Not NVMe: on a busy host the firmware often ends in an endless loop
         // while it asks such a disk for its namespaces. It connects only the
         // disk it starts from, so the data disk is left alone.
@@ -128,12 +132,13 @@ impl Machine {
         ]);
         if let Some(data) = &self.data {
             match &self.data_log {
-                None => command.args(["-drive", &drive("data", data, "none,discard=unmap")?]),
+                None => command.args(["-drive", &drive("data", data, disk)?]),
                 Some(log) => command.args([
                     "-blockdev",
                     &format!(
-                        "driver=blklogwrites,node-name=data,file.driver=file,file.filename={},\
-                         log.driver=file,log.filename={}",
+                        "driver=blklogwrites,node-name=data,\
+                         file.driver=file,file.filename={},file.cache.no-flush=on,\
+                         log.driver=file,log.filename={},log.cache.no-flush=on",
                         option_path(data)?,
                         option_path(log)?
                     ),
@@ -143,7 +148,7 @@ impl Machine {
         }
         for (index, (file, properties)) in self.disks.iter().enumerate() {
             let id = format!("disk{index}");
-            command.args(["-drive", &drive(&id, file, "none,discard=unmap")?]);
+            command.args(["-drive", &drive(&id, file, disk)?]);
             command.args(["-device", &format!("nvme,drive={id},{properties}")]);
         }
 

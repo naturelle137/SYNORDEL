@@ -77,17 +77,18 @@ key esc
 wait 500ms
 
 # ---- the bars
+# "System" below draws every second, so the picture never settles.
 click 1210 18
-settle
+wait 700ms
 screenshot 13-calendar
 key esc
 click 28 772
-settle
+wait 700ms
 screenshot 14-power
 key down
 key down
 key enter
-settle
+wait 1s
 screenshot 15-end
 click 786 382
 
