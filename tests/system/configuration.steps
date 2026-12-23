@@ -44,8 +44,7 @@ key ctrl+4
 settle
 screenshot 07-intelligence
 key alt+f4
-settle
-click 28 64
+# The object space is in front again.
 settle
 click 200 323
 settle
