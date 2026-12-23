@@ -1,6 +1,30 @@
 //! Registers and data structures of xHCI 1.2.
 
+use alloc::boxed::Box;
+
 use synordel_rt::Mapping;
+
+/// The registers of a controller: a device, or its imitation in tests.
+/// Offsets are multiples of 4 below `size`.
+pub trait RegisterFile {
+    fn size(&self) -> usize;
+    fn read(&self, offset: usize) -> u32;
+    fn write(&self, offset: usize, value: u32);
+}
+
+impl RegisterFile for Mapping {
+    fn size(&self) -> usize {
+        self.len()
+    }
+
+    fn read(&self, offset: usize) -> u32 {
+        self.register::<u32>(offset).read()
+    }
+
+    fn write(&self, offset: usize, value: u32) {
+        self.register::<u32>(offset).write(value);
+    }
+}
 
 /// Operational registers, relative to their base.
 pub mod operational {
@@ -143,7 +167,7 @@ impl Block {
 
 /// All registers of the controller; the offsets were checked.
 pub struct Registers {
-    mapping: Mapping,
+    file: Box<dyn RegisterFile>,
     operational: usize,
     runtime: usize,
     doorbells: usize,
@@ -158,11 +182,11 @@ pub struct Registers {
 
 impl Registers {
     /// `None` if the capability registers make no sense.
-    pub fn new(mapping: Mapping) -> Option<Registers> {
-        if mapping.len() < 0x1000 {
+    pub fn new(file: Box<dyn RegisterFile>) -> Option<Registers> {
+        if file.size() < 0x1000 {
             return None;
         }
-        let read = |offset: usize| mapping.register::<u32>(offset).read();
+        let read = |offset: usize| file.read(offset);
         let length = (read(0) & 0xFF) as usize;
         let parameters = read(0x04);
         let more = read(0x08);
@@ -179,7 +203,7 @@ impl Registers {
             end(doorbells, (usize::from(slots) + 1) * 4),
         ]
         .into_iter()
-        .all(|end| end.is_some_and(|end| end <= mapping.len()));
+        .all(|end| end.is_some_and(|end| end <= file.size()));
         if length < 0x20 || !length.is_multiple_of(4) || slots == 0 || ports == 0 || !fits {
             return None;
         }
@@ -192,20 +216,16 @@ impl Registers {
             context: if capabilities & 1 << 2 != 0 { 64 } else { 32 },
             scratchpads: ((more >> 21 & 0x1F) << 5 | more >> 27) as usize,
             extended: (capabilities >> 16) as usize * 4,
-            mapping,
+            file,
         })
     }
 
     pub fn read(&self, register: usize) -> u32 {
-        self.mapping
-            .register::<u32>(self.operational + register)
-            .read()
+        self.file.read(self.operational + register)
     }
 
     pub fn write(&self, register: usize, value: u32) {
-        self.mapping
-            .register::<u32>(self.operational + register)
-            .write(value);
+        self.file.write(self.operational + register, value);
     }
 
     /// 64-bit registers are written as two halves, which every controller
@@ -216,9 +236,7 @@ impl Registers {
     }
 
     pub fn write_runtime(&self, register: usize, value: u32) {
-        self.mapping
-            .register::<u32>(self.runtime + register)
-            .write(value);
+        self.file.write(self.runtime + register, value);
     }
 
     pub fn write_runtime_wide(&self, register: usize, value: u64) {
@@ -229,9 +247,8 @@ impl Registers {
     /// Tells the controller that there is work for an endpoint of a slot;
     /// slot 0 is the command ring.
     pub fn ring(&self, slot: u8, endpoint: u8) {
-        self.mapping
-            .register::<u32>(self.doorbells + usize::from(slot) * 4)
-            .write(endpoint.into());
+        let register = self.doorbells + usize::from(slot) * 4;
+        self.file.write(register, endpoint.into());
     }
 
     /// Ports count from 1.
@@ -257,7 +274,7 @@ impl Registers {
         let mut left = 64;
         core::iter::from_fn(move || {
             let offset = next?;
-            if left == 0 || offset + 16 > self.mapping.len() {
+            if left == 0 || offset + 16 > self.file.size() {
                 return None;
             }
             left -= 1;
@@ -269,10 +286,10 @@ impl Registers {
     }
 
     pub fn capability(&self, offset: usize) -> u32 {
-        self.mapping.register::<u32>(offset).read()
+        self.file.read(offset)
     }
 
     pub fn write_capability(&self, offset: usize, value: u32) {
-        self.mapping.register::<u32>(offset).write(value);
+        self.file.write(offset, value);
     }
 }

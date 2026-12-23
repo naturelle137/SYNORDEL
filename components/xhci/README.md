@@ -12,5 +12,6 @@ ports. Client of `synordel.input.Sink`. No hubs, no other device classes.
   up. Memory of an unplugged device is used for the next one.
 - The driver knows no layout: it sends usages. Lights come back as the event
   `lights`.
-- Tested in the machine by `tests/system/devices.steps`: plug, unplug, crash of
+- `tests/controller.rs` plays a controller and devices with every fault and checks
+  what a real one would trip over; `tests/system/devices.steps`: plug, unplug, crash of
   the driver, crash of the compositor.

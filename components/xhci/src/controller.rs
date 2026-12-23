@@ -1,5 +1,6 @@
 //! The host controller: start, commands, events, transfers.
 
+use alloc::boxed::Box;
 use alloc::collections::BTreeMap;
 use alloc::rc::Rc;
 use alloc::vec::Vec;
@@ -9,12 +10,12 @@ use synordel_contracts::pci::pci_function;
 use synordel_rt::exec::{self, CancelOnDrop};
 use synordel_rt::sync::{Mutex, Notify, OneshotSender, oneshot};
 use synordel_rt::time::{Duration, Instant, sleep, timeout};
-use synordel_rt::{Access, Interrupt, error, warn};
+use synordel_rt::{Access, Interrupt, Mapping, error, warn};
 
 use crate::Failure;
 use crate::memory::{EventRing, PAGE, Pool, Ring, Shared};
 use crate::registers::{
-    Block, Registers, code, command, interrupter, kind, operational, port, status,
+    Block, RegisterFile, Registers, code, command, interrupter, kind, operational, port, status,
 };
 
 /// Devices at the same time; every one takes memory.
@@ -144,7 +145,10 @@ fn port_kinds(registers: &Registers) -> Vec<PortKind> {
 
 impl Controller {
     /// Takes the controller over in whatever state it is.
-    pub async fn start(function: pci_function::Client) -> Result<Rc<Controller>, Failure> {
+    pub async fn start(
+        function: pci_function::Client,
+        open: impl FnOnce(Mapping) -> Box<dyn RegisterFile>,
+    ) -> Result<Rc<Controller>, Failure> {
         let bar = function
             .map_bar(0)
             .await
@@ -153,7 +157,7 @@ impl Controller {
             .memory
             .map(Access::ReadWrite)
             .ok()
-            .and_then(Registers::new)
+            .and_then(|mapping| Registers::new(open(mapping)))
             .ok_or(Failure("the registers make no sense"))?;
         take_from_firmware(&registers).await;
         // It may still use addresses of the firmware or an earlier driver.

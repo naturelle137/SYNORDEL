@@ -24,17 +24,20 @@ mod registers;
 mod sink;
 pub mod usb;
 
+use alloc::boxed::Box;
 use alloc::rc::Rc;
 
 use synordel_contracts::pci::PciFunction;
 use synordel_rt::exec::{self, Either, TaskSet};
 use synordel_rt::sync::Notify;
 use synordel_rt::time::{Duration, Instant, sleep};
-use synordel_rt::{Startup, error, info, warn};
+use synordel_rt::{Mapping, Startup, error, info, warn};
 
 use controller::Controller;
 use device::{Device, End};
 use sink::Output;
+
+pub use registers::RegisterFile;
 
 /// Why something cannot be used.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -50,10 +53,18 @@ const WORKED: Duration = Duration::from_secs(5);
 /// Drives one controller. Returns when it is to finish or the controller has
 /// failed; the component manager starts it again then.
 pub async fn run(startup: Startup) -> Result<(), Failure> {
+    run_with(startup, |mapping| Box::new(mapping)).await
+}
+
+/// Like [`run`], with other registers in the place of those of the device.
+pub async fn run_with(
+    startup: Startup,
+    open: impl FnOnce(Mapping) -> Box<dyn RegisterFile>,
+) -> Result<(), Failure> {
     let function = startup
         .take_client::<PciFunction>("device")
         .map_err(|_| Failure("the grant `device` is missing"))?;
-    let controller = Controller::start(function)
+    let controller = Controller::start(function, open)
         .await
         .inspect_err(|failure| error!("{}", failure.0))?;
     info!("{} ports", controller.registers.ports);
@@ -115,7 +126,7 @@ async fn serve_port(
             }
         }
     };
-    loop {
+    'plugs: loop {
         connected(true).await;
         let mut attempt = 0;
         // Until it is unplugged. A device that was replaced quickly has lost
@@ -155,7 +166,8 @@ async fn serve_port(
                 }
                 Either::Second(()) => {
                     info!("port {number}: unplugged");
-                    break;
+                    // The next one may be there already.
+                    continue 'plugs;
                 }
             }
         }
