@@ -9,8 +9,8 @@ distribution; never propose replacing a part with Linux.
 ## Read first
 `docs/architecture.md` → `docs/roadmap.md` milestone → the issue. Interfaces:
 `abi/`, `docs/contracts.md`, `contracts/`. Look and behaviour:
-`docs/design.md`. Founding documents (German, long): `docs/concept/`; read
-only the section your work needs.
+`docs/design.md`. Vision in depth: `docs/concept/` (architecture,
+intelligence, brand, iconography); read only the section your work needs.
 
 ## Toolchain
 - Everything runs in the distrobox `synordel-dev`; scripts enter it on their

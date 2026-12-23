@@ -1,7 +1,7 @@
 # Architecture
 
-Binding technical decisions. Source of the vision: `docs/concept/` (German
-founding documents). Interfaces: `abi/` (kernel) and `contracts/` (services).
+Binding technical decisions. Source of the vision: `docs/concept/`
+(target state, this file wins). Interfaces: `abi/` (kernel) and `contracts/` (services).
 
 > Everything is an explicitly authorized, typed, owned and isolated resource.
 

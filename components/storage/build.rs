@@ -1,5 +1,5 @@
 //! Draws the pictures of a new store: brand artwork and a sketch, polygons in
-//! the colours of the brand (`docs/concept/brand-system.md`), 45° and 90° only.
+//! the colours of the brand (`docs/concept/brand.md`), 45° and 90° only.
 
 use std::fs::File;
 use std::io::BufWriter;

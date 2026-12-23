@@ -1,7 +1,7 @@
 # Desktop design
 
 Precise, sovereign, timeless technological minimalism. Sources:
-`docs/concept/brand-system.md`, `docs/concept/iconography.md`. This file
+`docs/concept/brand.md`, `docs/concept/iconography.md`. This file
 fixes what the interface looks like and how it behaves.
 
 ## Signature
