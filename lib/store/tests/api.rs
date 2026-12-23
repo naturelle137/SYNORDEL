@@ -386,6 +386,49 @@ fn undo_reverts_and_redoes_a_whole_transaction() {
     });
 }
 
+/// What a user does with Ctrl+Z: one step after the other, back to nothing.
+#[test]
+fn changes_of_one_object_are_undone_one_after_the_other() {
+    run(async {
+        let store = fresh(4096).await;
+        let me = || cause("");
+        let made = store.create("text/note", "a", "1", vec![], me()).await;
+        let (made, id) = made.map(|made| (made.undo, made.value.id)).unwrap();
+        let mut steps = vec![made];
+        let head = async || store.info(id).await.unwrap().head;
+        for text in ["2", "3", "2"] {
+            let done = store.commit(id, head().await, text, me()).await.unwrap();
+            steps.push(done.undo);
+        }
+        steps.push(store.rename(id, "b", me()).await.unwrap().undo);
+        steps.push(store.rename(id, "c", me()).await.unwrap().undo);
+        let tag = property("tags", text("x"));
+        steps.push(store.set_property(id, tag, me()).await.unwrap().undo);
+        let states = [
+            ("c", "2"),
+            ("b", "2"),
+            ("a", "2"),
+            ("a", "3"),
+            ("a", "2"),
+            ("a", "1"),
+        ];
+        for (name, content) in states {
+            store.undo(steps.pop().unwrap(), me()).await.unwrap();
+            let info = store.info(id).await.unwrap();
+            assert_eq!((info.name.as_str(), info.recovery), (name, false));
+            assert_eq!(store.read(id, None).await.unwrap(), content.as_bytes());
+        }
+        // Other content than the first is a reason to keep the object.
+        let edit = store.commit(id, head().await, "9", me()).await.unwrap();
+        let refused = store.undo(steps[0], me()).await;
+        assert_eq!(refused.unwrap_err(), Error::Conflict);
+        store.undo(edit.undo, me()).await.unwrap();
+        store.undo(steps.pop().unwrap(), me()).await.unwrap();
+        assert!(store.info(id).await.unwrap().recovery);
+        assert_consistent(&store, "end").await;
+    });
+}
+
 #[test]
 fn undo_of_creation_respects_later_edits_and_erasure() {
     run(async {

@@ -47,8 +47,8 @@ struct Model {
     versions: BTreeMap<ObjectId, BTreeMap<VersionId, ModelVersion>>,
     /// Token → what changed: fact, before, after.
     undo: Vec<(u64, Vec<Change>)>,
-    /// Objects created by a transaction and untouched since.
-    fresh: BTreeMap<ObjectId, u64>,
+    /// Transaction that created an object, and the versions it made.
+    first: BTreeMap<ObjectId, (u64, BTreeSet<VersionId>)>,
 }
 
 type Change = (Fact, Option<Is>, Option<Is>);
@@ -76,6 +76,32 @@ impl Model {
         match self.facts.get(&Fact::Head(id, branch)) {
             Some(Is::Version(v)) => *v,
             other => panic!("{other:?}"),
+        }
+    }
+
+    /// Whether an object has the content that the transaction `token` has
+    /// created it with.
+    fn has_first_content(&self, id: ObjectId, token: u64) -> bool {
+        let Some((made, first)) = self.first.get(&id) else {
+            return false;
+        };
+        let versions = &self.versions[&id];
+        let mut version = self.head(id);
+        while !first.contains(&version) {
+            version = versions[&version].parents[0];
+        }
+        *made == token && versions[&version].content == self.content(id)
+    }
+
+    /// Whether something is as it was. A version with the same content is as
+    /// good.
+    fn same(&self, fact: &Fact, was: &Option<Is>) -> bool {
+        match (fact, self.facts.get(fact), was) {
+            (Fact::Head(id, _), Some(Is::Version(now)), Some(Is::Version(was))) => {
+                let versions = &self.versions[id];
+                versions[now].content == versions[was].content
+            }
+            (_, now, was) => now == was.as_ref(),
         }
     }
 
@@ -482,13 +508,9 @@ async fn transaction(store: &Store<Disk>, model: &mut Model, rng: &mut Rng) {
     for id in touched.iter().chain(&created) {
         compare_object(store, model, *id).await;
     }
-    for change in &log {
-        if let Some(id) = object_of(&change.0) {
-            model.fresh.remove(&id);
-        }
-    }
     for id in created {
-        model.fresh.insert(id, done.undo);
+        let versions = model.versions[&id].keys().copied().collect();
+        model.first.insert(id, (done.undo, versions));
     }
     if done.undo != 0 {
         model.undo.push((done.undo, log));
@@ -531,10 +553,12 @@ async fn undo(store: &Store<Disk>, model: &mut Model, rng: &mut Rng) -> bool {
             .get(&Fact::Recovery(*id))
             .is_some_and(|f| f.0.is_none())
     };
-    let mut possible = facts.iter().all(|(fact, (_, after))| match fact {
+    let mut possible = facts.iter().all(|(fact, (before, after))| match fact {
         // Covered by the test for later changes below.
-        Fact::Recovery(id) if created(id) => model.fresh.get(id) == Some(&token),
-        _ => model.facts.get(fact) == after.as_ref(),
+        Fact::Recovery(id) if created(id) => model.has_first_content(*id, token),
+        // A branch is removed only as it was made.
+        Fact::Head(..) if before.is_none() => model.facts.get(fact) == after.as_ref(),
+        _ => model.same(fact, after),
     });
     // A branch that was added is removed again, so it must not be in use.
     for (fact, (before, _)) in &facts {
@@ -581,9 +605,6 @@ async fn undo(store: &Store<Disk>, model: &mut Model, rng: &mut Rng) -> bool {
             }
             (_, before) => before,
         };
-        if let Some(id) = object_of(&fact) {
-            model.fresh.remove(&id);
-        }
         model.set(&mut redo, fact, before);
     }
     let ids: BTreeSet<ObjectId> = redo.iter().filter_map(|c| object_of(&c.0)).collect();

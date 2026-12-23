@@ -239,8 +239,10 @@ impl<B: BlockIo> Txn<B> {
         Ok(self.generation)
     }
 
-    /// Reverts the transaction `token`. Everything it changed must still be
-    /// as it left it. The reversal records its own undo entries (redo).
+    /// Reverts the transaction `token`. Everything it changed must still be, or
+    /// be again, as it left it: several transactions can be taken back one
+    /// after the other, newest first. The reversal records its own undo
+    /// entries (redo).
     pub async fn revert(&mut self, token: u64, cause: &Cause) -> Result<()> {
         let raw = self.tree().get_long(&undo_key(token)).await?;
         let entries = decode_entries(&raw.ok_or(Error::NotFound)?)?;
@@ -261,10 +263,9 @@ impl<B: BlockIo> Txn<B> {
     ) -> Result<()> {
         self.delete_long(&undo_key(token)).await?;
         self.counters.undo = self.counters.undo.saturating_sub(1);
-        // First, because the other entries touch the objects again.
         for entry in &entries {
             if let UndoEntry::Created { id } = entry
-                && self.tree().object(id).await?.touched != token
+                && !self.has_first_content(id, token).await?
             {
                 return Err(Error::Conflict);
             }
@@ -273,6 +274,26 @@ impl<B: BlockIo> Txn<B> {
             self.revert_entry(entry, cause).await?;
         }
         Ok(())
+    }
+
+    /// Whether an object made in the generation `created` still has, or has
+    /// again, the content it was made with. Its name, properties and relations
+    /// come back with it from Recovery, so they do not matter.
+    async fn has_first_content(&self, id: &ObjectId, created: u64) -> Result<bool> {
+        let object = self.tree().object(id).await?;
+        if object.touched == created {
+            return Ok(true);
+        }
+        let head = self.tree().version(id, &object.head).await?;
+        let mut version = head.clone();
+        // The first parent is the state a version was made from.
+        while version.generation > created {
+            let Some(parent) = version.parents.first() else {
+                break;
+            };
+            version = self.tree().version(id, parent).await?;
+        }
+        Ok(version.generation == created && version.body == head.body)
     }
 
     async fn revert_entry(&mut self, entry: UndoEntry, cause: &Cause) -> Result<()> {
@@ -298,9 +319,13 @@ impl<B: BlockIo> Txn<B> {
                 new,
             } => {
                 let head = self.tree().branch_head(&id, &branch).await?;
-                unchanged(head == Some(new))?;
+                let head = head.ok_or(Error::Conflict)?;
+                // Another version with the same content if later changes have
+                // been taken back.
+                let left = self.tree().version(&id, &new).await?.body;
+                unchanged(head == new || self.tree().version(&id, &head).await?.body == left)?;
                 let body = self.tree().version(&id, &old).await?.body;
-                self.add_version(id, &branch, &[new], &body, None, cause)
+                self.add_version(id, &branch, &[head], &body, None, cause)
                     .await
                     .map(drop)
             }
