@@ -1,0 +1,17 @@
+[package]
+name = "synordel-settings"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Settings service: the user's configuration as one versioned object"
+
+[package.metadata.synordel]
+name = "settings"
+
+[dependencies]
+synordel-contracts.workspace = true
+synordel-i18n.workspace = true
+synordel-rt.workspace = true
+
+[dev-dependencies]
+synordel-teststore.workspace = true

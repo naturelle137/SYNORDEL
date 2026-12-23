@@ -1,0 +1,11 @@
+[package]
+name = "synordel-teststore"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The contracts of the object store on lib/store in memory, for host tests of its clients"
+
+[dependencies]
+synordel-contracts.workspace = true
+synordel-rt.workspace = true
+synordel-store.workspace = true

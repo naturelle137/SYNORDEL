@@ -22,6 +22,7 @@ struct Parameter {
     name: string,
     /// Label in the user's language.
     label: string,
+    /// `None` = any.
     type: ValueType,
     /// For `Object`: accepted kinds, empty = any.
     kinds: list<string>,
@@ -45,7 +46,8 @@ struct ActionDescriptor {
     parameters: list<Parameter>,
     returns: ValueType,
     effect: Effect,
-    /// Object kinds this action is offered on in the desktop.
+    /// Object kinds this action is offered on in the desktop; `image/*` stands
+    /// for a group, `*` for all.
     applies_to: list<string>,
     /// What it does with its arguments, in the user's language, for plans and
     /// previews: `Rename {object} to {name}`. A part in `[…]` is left out when

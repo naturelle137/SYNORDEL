@@ -1,0 +1,18 @@
+[problem]
+unknown = "There is no action “{action}”."
+unknown_argument = "The action has no argument “{name}”."
+twice = "The argument “{name}” is given twice."
+missing = "Missing: {label}."
+wrong_type = "This does not fit: {label}."
+not_allowed = "This value is not possible here: {label}."
+nothing_chosen = "Nothing is selected: {label}."
+too_many = "This works with one object only: {label}."
+[list]
+two = "{first} and {second}"
+more = "{first} and {count} more"
+objects = { zero = "no objects", one = "{count} object", other = "{count} objects" }
+on = "on"
+off = "off"
+today = "today"
+yesterday = "yesterday"
+quoted = "“{text}”"
