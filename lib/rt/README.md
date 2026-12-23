@@ -37,7 +37,12 @@ async fn main(startup: synordel_rt::Startup) {
 - **Grants:** `startup.take::<Memory>("name")` for capabilities,
   `startup.service::<ObjectStore>("storage")` for services (connects again
   after a restart), `startup.take_client::<DataObject>("document")` for a
-  ready connection. `log` and `host` are taken by the runtime.
+  ready connection. `log` and `host` are taken by the runtime. Numbers that
+  belong to a grant are arguments: `startup.number("framebuffer.width")`, all
+  of them in `contracts/startup.sidl`.
+- **Drivers as providers** have one instance for each device:
+  `startup.instances("disk")`, then `startup.connect_instance(…)`; `connect`
+  takes the first one that is ready.
 - **Providing:** `startup.serve_clients(|client| …)` declares the component
   ready and serves until it has to finish. Clients call `startup.ready()`.
 - **Waiting:** only through `exec`, `sync`, `time` and the futures of handles
