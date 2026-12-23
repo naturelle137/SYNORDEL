@@ -45,6 +45,7 @@ pub enum Message {
     Name(String),
     Named,
     Month(i32),
+    Minute,
     Log(Option<Rc<Vec<AuditEntry>>>),
     Undo(u64),
     Rename(ObjectId),
@@ -58,6 +59,11 @@ pub enum Message {
     Keymap(&'static str),
 }
 
+fn next_minute() -> Task<Outer> {
+    let wait = super::bar::next_minute(synordel_rt::time::unix_time());
+    Task::after(wait, send(Message::Minute)).keyed("popover-clock")
+}
+
 fn send(message: Message) -> Outer {
     Outer::Popover(message)
 }
@@ -68,6 +74,7 @@ impl Popover {
         match self.kind {
             Kind::Activity(_) => read_log(shell),
             Kind::Name(..) => Task::focus(NAME),
+            Kind::Calendar(_) => next_minute(),
             _ => Task::none(),
         }
     }
@@ -101,6 +108,9 @@ impl Popover {
                 *shown = shift;
                 return Task::none();
             }
+            // The time in it goes on.
+            (Message::Minute, Kind::Calendar(_)) => return next_minute(),
+            (Message::Minute, _) => return Task::none(),
             (Message::Log(log), Kind::Activity(shown)) => {
                 *shown = log;
                 return Task::none();
