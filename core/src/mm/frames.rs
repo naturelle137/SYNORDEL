@@ -72,7 +72,10 @@ impl Buddy {
         let head = self.heads[order];
         // SAFETY: the block is free, its first bytes belong to the allocator.
         unsafe {
-            self.links(frame).write(Links { next: head, previous: NONE });
+            self.links(frame).write(Links {
+                next: head,
+                previous: NONE,
+            });
             if head != NONE {
                 (*self.links(head)).previous = frame;
             }
@@ -127,7 +130,11 @@ impl Buddy {
     /// Frees any run of frames as naturally aligned blocks.
     fn release_run(&mut self, mut frame: u64, end: u64) {
         while frame < end {
-            let aligned = if frame == 0 { ORDERS - 1 } else { frame.trailing_zeros() as usize };
+            let aligned = if frame == 0 {
+                ORDERS - 1
+            } else {
+                frame.trailing_zeros() as usize
+            };
             let fits = (end - frame).ilog2() as usize;
             let order = aligned.min(fits).min(ORDERS - 1);
             self.release(frame, order);
@@ -140,7 +147,12 @@ impl Buddy {
 pub fn init(regions: &[MemoryRegion]) {
     let ram_end = regions
         .iter()
-        .filter(|r| matches!(r.kind, memory_kind::USABLE | memory_kind::LOADER_RECLAIMABLE))
+        .filter(|r| {
+            matches!(
+                r.kind,
+                memory_kind::USABLE | memory_kind::LOADER_RECLAIMABLE
+            )
+        })
         .map(|r| r.base + r.size)
         .max()
         .expect("no usable memory");
@@ -235,7 +247,9 @@ pub unsafe fn free(physical: u64, order: usize) {
 /// # Safety
 /// As [`free`], for the result of [`allocate_contiguous`].
 pub unsafe fn free_contiguous(physical: u64, count: u64) {
-    FRAMES.lock().release_run(physical / PAGE, physical / PAGE + count);
+    FRAMES
+        .lock()
+        .release_run(physical / PAGE, physical / PAGE + count);
 }
 
 pub struct Usage {
@@ -246,7 +260,10 @@ pub struct Usage {
 /// Bytes managed and free.
 pub fn usage() -> Usage {
     let frames = FRAMES.lock();
-    Usage { total: frames.total * PAGE, free: frames.free * PAGE }
+    Usage {
+        total: frames.total * PAGE,
+        free: frames.free * PAGE,
+    }
 }
 
 /// Walks all free lists and checks them against the state table; returns the
@@ -258,7 +275,7 @@ pub fn verify() -> core::result::Result<u64, &'static str> {
         let mut previous = NONE;
         let mut frame = frames.heads[order];
         while frame != NONE {
-            if frame % (1 << order) != 0 {
+            if !frame.is_multiple_of(1 << order) {
                 return Err("free block not aligned");
             }
             if frames.state_of(frame) != FREE | order as u8 {
@@ -274,7 +291,11 @@ pub fn verify() -> core::result::Result<u64, &'static str> {
             frame = links.next;
         }
     }
-    if sum != frames.free { Err("free count wrong") } else { Ok(sum) }
+    if sum != frames.free {
+        Err("free count wrong")
+    } else {
+        Ok(sum)
+    }
 }
 
 const _: () = assert!(PAGE_SIZE == 4096);

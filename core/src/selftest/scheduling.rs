@@ -141,8 +141,14 @@ pub fn wakeup() -> Outcome {
         }
         shared.done.mark();
     }
-    let side = || Side { thread: SpinLock::new(None), turns: AtomicU64::new(0) };
-    let shared = Shared { sides: [side(), side()], done: Done::default() };
+    let side = || Side {
+        thread: SpinLock::new(None),
+        turns: AtomicU64::new(0),
+    };
+    let shared = Shared {
+        sides: [side(), side()],
+        done: Done::default(),
+    };
     spawn(|s: &Shared| play(s, 0), &shared, NORMAL, 1)?;
     spawn(|s: &Shared| play(s, 1), &shared, NORMAL, quiet_cpu())?;
     shared.done.wait(2)
@@ -192,7 +198,10 @@ fn compete(profiles: &[Effective], ms: u64) -> Result<Contest, &'static str> {
     sched::sleep(5 * MS);
     let read = || -> Vec<u64> {
         sched::account_all();
-        threads.iter().map(|t| t.cpu_ns.load(Ordering::Relaxed)).collect()
+        threads
+            .iter()
+            .map(|t| t.cpu_ns.load(Ordering::Relaxed))
+            .collect()
     };
     let (before, start, stolen) = (read(), time::now(), cpu.steal.read());
     let left = || (time::now() - start).saturating_sub(cpu.steal.read() - stolen);
@@ -215,7 +224,10 @@ pub fn priority() -> Outcome {
     check!(contest.used[0] == 0);
     let contest = compete(&[level(Class::Background, 15), level(Class::Normal, 0)], 50)?;
     check!(contest.used[0] == 0);
-    let contest = compete(&[level(Class::Interactive, 0), level(Class::Normal, 15)], 50)?;
+    let contest = compete(
+        &[level(Class::Interactive, 0), level(Class::Normal, 15)],
+        50,
+    )?;
     check!(contest.used[1] == 0);
     Ok(())
 }
@@ -280,7 +292,10 @@ fn expect_budgets(budgets: &[(u64, u64)], rival: Effective) -> Outcome {
 
 pub fn deadline() -> Outcome {
     expect_budgets(&[(10, 3)], Effective::level(Class::Normal, 15))?;
-    expect_budgets(&[(10, 2), (20, 8)], Effective::level(Class::Interactive, 15))?;
+    expect_budgets(
+        &[(10, 2), (20, 8)],
+        Effective::level(Class::Interactive, 15),
+    )?;
     // Admission.
     let mut held = Vec::new();
     while let Ok(profile) = budgeted(10, 5) {
@@ -326,9 +341,11 @@ pub fn inheritance() -> Outcome {
             let end: channel::End = shared.server.typed().expect("a channel");
             let port = Port::new().expect("memory");
             let _owner = Handle::new(port.clone(), Rights::ALL, None);
-            port.watch(shared.server.object(), None, 0, signals::READABLE).expect("watch");
+            port.watch(shared.server.object(), None, 0, signals::READABLE)
+                .expect("watch");
             shared.ready.mark();
-            port.wait(&mut [synordel_abi::Packet::default()], FOREVER, None).expect("packet");
+            port.wait(&mut [synordel_abi::Packet::default()], FOREVER, None)
+                .expect("packet");
             let request = end.read(64, 0).unwrap_or_else(|_| panic!("request"));
             // Some work with the caller's profile.
             time::spin(2 * MS);
@@ -372,7 +389,9 @@ pub fn stealing() -> Outcome {
     sched::sleep(20 * MS);
     let idle = || -> u64 {
         sched::account_all();
-        percpu::all().map(|c| c.idle_ns.load(Ordering::Relaxed)).sum()
+        percpu::all()
+            .map(|c| c.idle_ns.load(Ordering::Relaxed))
+            .sum()
     };
     let (before, start) = (idle(), time::now());
     sched::sleep(100 * MS);
@@ -389,7 +408,10 @@ pub fn affinity() -> Outcome {
         wrong: AtomicU32,
         done: Done,
     }
-    let shared = Shared { wrong: AtomicU32::new(0), done: Done::default() };
+    let shared = Shared {
+        wrong: AtomicU32::new(0),
+        done: Done::default(),
+    };
     let count = percpu::count();
     for index in 0..count {
         spawn(

@@ -79,7 +79,10 @@ pub fn init() {
     // prepared for the masked flags.
     unsafe {
         let user_base = u64::from(gdt::USER_DATA & !3) - 8;
-        cpu::wrmsr(msr::STAR, user_base << 48 | u64::from(gdt::KERNEL_CODE) << 32);
+        cpu::wrmsr(
+            msr::STAR,
+            user_base << 48 | u64::from(gdt::KERNEL_CODE) << 32,
+        );
         cpu::wrmsr(msr::LSTAR, syscall_entry as *const () as u64);
         cpu::wrmsr(msr::CSTAR, 0);
         cpu::wrmsr(msr::SFMASK, ENTRY_MASK);

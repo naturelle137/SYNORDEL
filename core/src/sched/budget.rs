@@ -68,7 +68,11 @@ impl Budget {
             // for the next period, but never costs more than one.
             let budget = self.budget as i64;
             let debt = self.left.load(Ordering::Relaxed).clamp(-budget, 0);
-            let left = if next - now < self.period { budget + debt } else { budget };
+            let left = if next - now < self.period {
+                budget + debt
+            } else {
+                budget
+            };
             self.left.store(left, Ordering::Relaxed);
         }
         self.left.load(Ordering::Relaxed) > 0
@@ -109,7 +113,10 @@ impl Effective {
             Class::Normal | Class::Deadline => 17,
             Class::Interactive => 33,
         };
-        Effective { level: (base + priority) as u8, budget: None }
+        Effective {
+            level: (base + priority) as u8,
+            budget: None,
+        }
     }
 
     /// Checks a profile from ring 3.
@@ -148,7 +155,10 @@ impl Effective {
     pub fn combine(&mut self, other: &Effective) {
         self.level = self.level.max(other.level);
         if let Some(budget) = &other.budget
-            && self.budget.as_ref().is_none_or(|b| budget.deadline() < b.deadline())
+            && self
+                .budget
+                .as_ref()
+                .is_none_or(|b| budget.deadline() < b.deadline())
         {
             self.budget = Some(budget.clone());
         }

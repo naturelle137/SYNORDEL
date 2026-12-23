@@ -34,7 +34,11 @@ pub fn handles() -> Outcome {
     check!(table.with(weak, |h| h.duplicate(Rights(1 << 20))).err() == Some(Error::Invalid));
     ok!(table.remove(first));
     check!(table.remove(first).err() == Some(Error::BadHandle));
-    check!(table.get::<Object>(RawHandle::INVALID, Rights::NONE).is_err());
+    check!(
+        table
+            .get::<Object>(RawHandle::INVALID, Rights::NONE)
+            .is_err()
+    );
 
     // A reused place has another value; the limit holds.
     let mut seen = Vec::new();
@@ -77,17 +81,28 @@ pub fn lease() -> Outcome {
     let child = ok!(LeaseNode::new(Some(root.clone())));
     let sibling = ok!(LeaseNode::new(Some(root.clone())));
     let leaf = ok!(LeaseNode::new(Some(child.clone())));
-    let handle = |node: &Arc<LeaseNode>| {
-        Handle::new(memory.clone(), Rights::ALL, Some(node.clone()))
-    };
+    let handle =
+        |node: &Arc<LeaseNode>| Handle::new(memory.clone(), Rights::ALL, Some(node.clone()));
     let deep = handle(&leaf);
     let other = handle(&sibling);
 
-    let read = Protection { read: true, write: false, execute: false };
+    let read = Protection {
+        read: true,
+        write: false,
+        execute: false,
+    };
     let map = |handle: &Handle| {
         space.map(
-            memory.clone(), 0, 4 * PAGE, Placement { address: 0, fixed: false },
-            read, read, handle.lease().clone(),
+            memory.clone(),
+            0,
+            4 * PAGE,
+            Placement {
+                address: 0,
+                fixed: false,
+            },
+            read,
+            read,
+            handle.lease().clone(),
         )
     };
     let through_leaf = ok!(map(&deep));
@@ -98,7 +113,12 @@ pub fn lease() -> Outcome {
     let port = ok!(Port::new());
     let watched = Handle::new(ok!(Event::new()), Rights::ALL, Some(leaf.clone()));
     let _port_handle = Handle::new(port.clone(), Rights::ALL, None);
-    ok!(port.watch(watched.object(), watched.lease().as_ref(), 7, signals::SIGNALED));
+    ok!(port.watch(
+        watched.object(),
+        watched.lease().as_ref(),
+        7,
+        signals::SIGNALED
+    ));
 
     let control = ok!(Lease::new(child.clone()));
     control.revoke();
@@ -135,14 +155,19 @@ fn end(handle: &Handle) -> End {
 }
 
 fn send(from: &Handle, bytes: &[u8], handles: Vec<Option<Handle>>) -> Result<(), Error> {
-    end(from).write(Message::from_kernel(bytes, handles)?).map_err(|(error, _)| error)
+    end(from)
+        .write(Message::from_kernel(bytes, handles)?)
+        .map_err(|(error, _)| error)
 }
 
 pub fn channel() -> Outcome {
     let [a, b] = pair()?;
     let bits = |h: &Handle| h.object().header().signals.bits();
     check!(bits(&a) == signals::WRITABLE);
-    check!(matches!(end(&a).read(100, 16), Err(ReadError::Other(Error::Empty))));
+    check!(matches!(
+        end(&a).read(100, 16),
+        Err(ReadError::Other(Error::Empty))
+    ));
     ok!(send(&a, b"first", Vec::new()));
     let large = alloc::vec![7u8; 60_000];
     ok!(send(&a, &large, Vec::from([Some(event())])));
@@ -152,7 +177,10 @@ pub fn channel() -> Outcome {
         return Err("message fits into nothing");
     };
     check!(info.bytes == 60_000 && info.handles == 1);
-    check!(matches!(end(&b).read(60_000, 0), Err(ReadError::TooSmall(_))));
+    check!(matches!(
+        end(&b).read(60_000, 0),
+        Err(ReadError::TooSmall(_))
+    ));
     let message = ok!(end(&b).read(60_000, 1).map_err(|_| ()));
     check!(message.bytes() == &large[..] && message.handles.len() == 1);
     check!(bits(&b) & signals::READABLE == 0);
@@ -177,7 +205,10 @@ pub fn channel() -> Outcome {
     check!(bits(&a) == signals::READABLE | signals::PEER_CLOSED);
     check!(send(&a, b"x", Vec::new()) == Err(Error::PeerClosed));
     check!(ok!(end(&a).read(8, 0).map_err(|_| ())).bytes() == b"last");
-    check!(matches!(end(&a).read(8, 0), Err(ReadError::Other(Error::PeerClosed))));
+    check!(matches!(
+        end(&a).read(8, 0),
+        Err(ReadError::Other(Error::PeerClosed))
+    ));
     Ok(())
 }
 
@@ -219,9 +250,18 @@ pub fn port() -> Outcome {
     let mut out = [Packet::default(); 8];
     check!(port.wait(&mut out, 0, None) == Err(Error::TimedOut));
     let [a, b] = pair()?;
-    ok!(port.watch(a.object(), None, 1, signals::READABLE | signals::PEER_CLOSED));
+    ok!(port.watch(
+        a.object(),
+        None,
+        1,
+        signals::READABLE | signals::PEER_CLOSED
+    ));
     check!(port.watch(a.object(), None, 1, signals::READABLE) == Err(Error::Exists));
-    ok!(port.queue(Packet { key: 9, data: [1, 2], ..Packet::default() }));
+    ok!(port.queue(Packet {
+        key: 9,
+        data: [1, 2],
+        ..Packet::default()
+    }));
     ok!(send(&b, b"x", Vec::new()));
     check!(ok!(port.wait(&mut out, 0, None)) == 2);
     check!(out[0].key == 9 && out[0].kind == PacketKind::User as u32 && out[0].data == [1, 2]);
@@ -258,7 +298,10 @@ pub fn call() -> Outcome {
         done: Done,
     }
     let [client, server] = pair()?;
-    let shared = Shared { server, done: Done::default() };
+    let shared = Shared {
+        server,
+        done: Done::default(),
+    };
     spawn(
         |shared: &Shared| {
             let port = Port::new().expect("memory");
@@ -266,7 +309,8 @@ pub fn call() -> Outcome {
             let mut out = [Packet::default()];
             loop {
                 let mask = signals::READABLE | signals::PEER_CLOSED;
-                port.watch(shared.server.object(), None, 0, mask).expect("watch");
+                port.watch(shared.server.object(), None, 0, mask)
+                    .expect("watch");
                 port.wait(&mut out, FOREVER, None).expect("packet");
                 match end(&shared.server).read(64, 0) {
                     Ok(message) => {
@@ -294,7 +338,10 @@ pub fn call() -> Outcome {
         check!(answer.bytes()[4..] == [8, 7, 6, 5]);
     }
     let short = ok!(Message::from_kernel(b"abc", Vec::new()));
-    check!(matches!(end(&client).call(short, 0, None), Err((Error::Invalid, _))));
+    check!(matches!(
+        end(&client).call(short, 0, None),
+        Err((Error::Invalid, _))
+    ));
     drop(client);
     shared.done.wait(1)?;
 
@@ -305,7 +352,10 @@ pub fn call() -> Outcome {
     let result = ok!(end(&client).call(message, deadline, None));
     check!(result.err() == Some(Error::TimedOut));
     check!(crate::arch::time::now() >= deadline);
-    let closing = Shared { server, done: Done::default() };
+    let closing = Shared {
+        server,
+        done: Done::default(),
+    };
     let slot = crate::sync::SpinLock::new(Some(closing.server));
     spawn(
         |slot: &crate::sync::SpinLock<Option<Handle>>| {

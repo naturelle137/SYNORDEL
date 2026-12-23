@@ -33,7 +33,11 @@ pub struct Links {
 
 impl Links {
     pub const fn new() -> Self {
-        Links { next: core::ptr::null(), previous: core::ptr::null(), list: NOWHERE }
+        Links {
+            next: core::ptr::null(),
+            previous: core::ptr::null(),
+            list: NOWHERE,
+        }
     }
 }
 
@@ -72,7 +76,10 @@ unsafe impl Send for RunQueue {}
 
 impl RunQueue {
     pub const fn new() -> Self {
-        const EMPTY: List = List { head: core::ptr::null(), tail: core::ptr::null() };
+        const EMPTY: List = List {
+            head: core::ptr::null(),
+            tail: core::ptr::null(),
+        };
         RunQueue {
             current: None,
             idle: None,
@@ -113,12 +120,20 @@ impl RunQueue {
         debug_assert_eq!(state.links.list, NOWHERE);
         state.state = State::Ready;
         let rank = state.effective.rank(now);
-        let index = if rank == DEADLINE_RANK { DEADLINE } else { rank as usize - 1 };
+        let index = if rank == DEADLINE_RANK {
+            DEADLINE
+        } else {
+            rank as usize - 1
+        };
         if index != DEADLINE && state.effective.budget.is_some() {
             self.exhausted += 1;
         }
         // The thread that follows the new one.
-        let mut next = if front { self.lists[index].head } else { core::ptr::null() };
+        let mut next = if front {
+            self.lists[index].head
+        } else {
+            core::ptr::null()
+        };
         if index == DEADLINE {
             let deadline = |t: *const Thread| {
                 // SAFETY: threads in the list are alive and protected.
@@ -140,7 +155,11 @@ impl RunQueue {
             // SAFETY: as above.
             unsafe { (*(*next).state.get()).links.previous }
         };
-        state.links = Links { next, previous, list: index as u8 };
+        state.links = Links {
+            next,
+            previous,
+            list: index as u8,
+        };
         // SAFETY: neighbours in the list are alive and protected.
         unsafe {
             if previous.is_null() {
@@ -169,8 +188,11 @@ impl RunQueue {
         // SAFETY: the thread is linked here; the list owns a reference.
         unsafe {
             let state = &mut *(*pointer).state.get();
-            let Links { next, previous, list } =
-                core::mem::replace(&mut state.links, Links::new());
+            let Links {
+                next,
+                previous,
+                list,
+            } = core::mem::replace(&mut state.links, Links::new());
             let index = usize::from(list);
             let list = &mut self.lists[index];
             if previous.is_null() {
@@ -196,7 +218,11 @@ impl RunQueue {
     }
 
     fn best_rank(&self) -> u32 {
-        if self.occupied == 0 { 0 } else { self.occupied.ilog2() + 1 }
+        if self.occupied == 0 {
+            0
+        } else {
+            self.occupied.ilog2() + 1
+        }
     }
 
     /// Finds the first queued thread, best rank first, that satisfies `f`.
@@ -226,7 +252,11 @@ impl RunQueue {
             let refilled = self.find(|t| unsafe {
                 let state = &*t.state.get();
                 usize::from(state.links.list) != DEADLINE
-                    && state.effective.budget.as_ref().is_some_and(|b| b.available(now))
+                    && state
+                        .effective
+                        .budget
+                        .as_ref()
+                        .is_some_and(|b| b.available(now))
             });
             if refilled.is_null() {
                 return;
@@ -283,10 +313,16 @@ impl RunQueue {
     /// Timer interrupt: does the running thread have to give way?
     pub fn tick(&mut self, this: &PerCpu, now: u64) -> bool {
         self.refill(this, now);
-        let Some(current) = &self.current else { return false };
+        let Some(current) = &self.current else {
+            return false;
+        };
         // SAFETY: protected by the lock we hold.
         let state = unsafe { &*current.state.get() };
-        let rank = if current.is_idle() { 0 } else { state.effective.rank(now) };
+        let rank = if current.is_idle() {
+            0
+        } else {
+            state.effective.rank(now)
+        };
         // The rank changes when a budget runs out or is refilled.
         this.running_rank.store(rank, Ordering::Relaxed);
         let best = self.best_rank();
@@ -389,7 +425,9 @@ fn steal(this: &PerCpu, rank: u32) -> Option<Arc<Thread>> {
     let bit = this.bit();
     let start = this.number() + 1;
     for offset in 0..percpu::MAX_CPUS - 1 {
-        let Some(victim) = percpu::get((start + offset) % percpu::MAX_CPUS) else { continue };
+        let Some(victim) = percpu::get((start + offset) % percpu::MAX_CPUS) else {
+            continue;
+        };
         if !victim.online.load(Ordering::Acquire) || core::ptr::eq(victim, this) {
             continue;
         }
@@ -414,7 +452,9 @@ fn steal(this: &PerCpu, rank: u32) -> Option<Arc<Thread>> {
         if !found.is_null() {
             // SAFETY: found in the victim's queue.
             let thread = unsafe { queue.unlink(victim, found) };
-            thread.cpu.store(this.id.load(Ordering::Relaxed), Ordering::Release);
+            thread
+                .cpu
+                .store(this.id.load(Ordering::Relaxed), Ordering::Release);
             return Some(thread);
         }
     }

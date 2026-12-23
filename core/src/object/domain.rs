@@ -5,7 +5,7 @@ use alloc::vec::Vec;
 use core::fmt;
 use core::sync::atomic::{AtomicU64, Ordering};
 
-use synordel_abi::{DomainStats, Error, Rights, Result, domain_state, signals};
+use synordel_abi::{DomainStats, Error, Result, Rights, domain_state, signals};
 
 use super::table::HandleTable;
 use super::{Handle, Header};

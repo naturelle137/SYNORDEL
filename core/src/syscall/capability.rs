@@ -49,7 +49,11 @@ pub fn lease(a: &Arguments) -> Outcome {
     let node = LeaseNode::new(parent)?;
     let lease = Lease::new(node.clone())?;
     let derived = Handle::new(object, rights, Some(node));
-    insert_pair(&me.domain, [derived, Handle::new(lease, Rights::ALL, None)], a[2])
+    insert_pair(
+        &me.domain,
+        [derived, Handle::new(lease, Rights::ALL, None)],
+        a[2],
+    )
 }
 
 pub fn revoke(a: &Arguments) -> Outcome {

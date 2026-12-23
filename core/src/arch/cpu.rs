@@ -62,7 +62,12 @@ pub fn cpuid(leaf: u32, sub: u32) -> Cpuid {
             return Cpuid::default();
         }
         let r = __cpuid_count(leaf, sub);
-        Cpuid { eax: r.eax, ebx: r.ebx, ecx: r.ecx, edx: r.edx }
+        Cpuid {
+            eax: r.eax,
+            ebx: r.ebx,
+            ecx: r.ecx,
+            edx: r.edx,
+        }
     }
 }
 
@@ -259,7 +264,12 @@ struct Feature {
 }
 
 const fn feature(name: &'static str, leaf: u32, reg: Reg, bit: u32) -> Feature {
-    Feature { name, leaf, reg, bit }
+    Feature {
+        name,
+        leaf,
+        reg,
+        bit,
+    }
 }
 
 /// x86-64-v3 plus what the kernel itself needs.

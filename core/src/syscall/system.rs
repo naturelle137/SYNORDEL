@@ -78,7 +78,10 @@ pub fn read_log(a: &Arguments) -> Outcome {
                 done += count as u64;
             }
             Err(oldest) if done == 0 => {
-                return Err(Failure { error: Error::NotFound, value: oldest });
+                return Err(Failure {
+                    error: Error::NotFound,
+                    value: oldest,
+                });
             }
             Err(_) => break,
         }
@@ -93,7 +96,14 @@ pub fn power(a: &Arguments) -> Outcome {
         1 => PowerAction::Reboot,
         _ => return Err(Error::Invalid.into()),
     };
-    crate::log!("power: {}", if action == PowerAction::Reboot { "reboot" } else { "shutdown" });
+    crate::log!(
+        "power: {}",
+        if action == PowerAction::Reboot {
+            "reboot"
+        } else {
+            "shutdown"
+        }
+    );
     log::serial::flush();
     power::perform(action);
     // The other processors are stopped; there is no way back.

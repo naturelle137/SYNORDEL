@@ -17,7 +17,10 @@ struct Ring {
     written: u64,
 }
 
-static RING: SpinLock<Ring> = SpinLock::new(Ring { bytes: [0; SIZE], written: 0 });
+static RING: SpinLock<Ring> = SpinLock::new(Ring {
+    bytes: [0; SIZE],
+    written: 0,
+});
 
 /// Writes one line, prefixed with the time and `core`.
 #[macro_export]
@@ -35,7 +38,10 @@ pub struct Buffer<const N: usize> {
 
 impl<const N: usize> Buffer<N> {
     pub const fn new() -> Self {
-        Buffer { bytes: [0; N], len: 0 }
+        Buffer {
+            bytes: [0; N],
+            len: 0,
+        }
     }
 
     pub fn as_bytes(&self) -> &[u8] {
@@ -94,7 +100,11 @@ pub fn raw_line(source: &str, text: &[u8]) {
         let mut ring = RING.lock();
         ring.push(prefix.as_bytes());
         for byte in &text[..text.len().min(LINE_LIMIT)] {
-            let byte = if *byte < 0x20 || *byte == 0x7f { b' ' } else { *byte };
+            let byte = if *byte < 0x20 || *byte == 0x7f {
+                b' '
+            } else {
+                *byte
+            };
             ring.push(&[byte]);
         }
         ring.push(b"\n");
@@ -106,7 +116,11 @@ pub fn raw_line(source: &str, text: &[u8]) {
 /// position still available when `from` was overwritten.
 pub fn read(from: u64, out: &mut [u8]) -> Result<usize, u64> {
     let ring = RING.lock();
-    if from < ring.oldest() { Err(ring.oldest()) } else { Ok(ring.copy(from, out)) }
+    if from < ring.oldest() {
+        Err(ring.oldest())
+    } else {
+        Ok(ring.copy(from, out))
+    }
 }
 
 /// First serial port, 115200 8N1.

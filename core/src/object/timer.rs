@@ -32,7 +32,12 @@ impl Timer {
         Ok(Arc::new_cyclic(|this| Timer {
             header: Header::new(),
             this: this.clone(),
-            state: SpinLock::new(State { key: None, setting: 0, deadline: 0, period: 0 }),
+            state: SpinLock::new(State {
+                key: None,
+                setting: 0,
+                deadline: 0,
+                period: 0,
+            }),
         }))
     }
 
@@ -80,12 +85,13 @@ impl Timer {
                 return;
             }
             state.key = None;
-            if state.period != 0 {
-                // Stay in phase and skip what was missed.
-                let now = time::now();
-                let behind = now.saturating_sub(state.deadline) / state.period;
-                state.deadline =
-                    state.deadline.saturating_add((behind + 1).saturating_mul(state.period));
+            if let Some(missed) = time::now()
+                .saturating_sub(state.deadline)
+                .checked_div(state.period)
+            {
+                // Periodic: stay in phase and skip what was missed.
+                let next = (missed + 1).saturating_mul(state.period);
+                state.deadline = state.deadline.saturating_add(next);
                 let expiry = Expiry::Timer(self.this.clone(), setting);
                 state.key = Some(timerq::add(state.deadline, expiry));
             }

@@ -22,8 +22,7 @@ struct Waiter {
     token: WaitToken,
 }
 
-static WAITERS: [SpinLock<Vec<Waiter>>; BUCKETS] =
-    [const { SpinLock::new(Vec::new()) }; BUCKETS];
+static WAITERS: [SpinLock<Vec<Waiter>>; BUCKETS] = [const { SpinLock::new(Vec::new()) }; BUCKETS];
 
 fn bucket(word: u64) -> &'static SpinLock<Vec<Waiter>> {
     &WAITERS[(word >> 2).wrapping_mul(0x9e37_79b9_7f4a_7c15) as usize >> 56]
@@ -57,15 +56,20 @@ pub fn wait(address: u64, expected: u32, deadline: Deadline) -> Result<()> {
             me.disarm(token);
             return Err(Error::NoMemory);
         }
-        waiters.push(Waiter { word, thread: me.clone(), token });
+        waiters.push(Waiter {
+            word,
+            thread: me.clone(),
+            token,
+        });
     }
     match me.wait(token, deadline) {
         Wake::Signaled => Ok(()),
         reason => {
             let removed = {
                 let mut waiters = bucket(word).lock();
-                let found =
-                    waiters.iter().position(|w| w.token == token && Arc::ptr_eq(&w.thread, &me));
+                let found = waiters
+                    .iter()
+                    .position(|w| w.token == token && Arc::ptr_eq(&w.thread, &me));
                 found.map(|at| waiters.remove(at))
             };
             drop(removed);
@@ -81,7 +85,9 @@ pub fn wake(address: u64, count: u32) -> Result<u64> {
     while woken < u64::from(count) {
         let waiter = {
             let mut waiters = bucket(word).lock();
-            let Some(at) = waiters.iter().position(|w| w.word == word) else { break };
+            let Some(at) = waiters.iter().position(|w| w.word == word) else {
+                break;
+            };
             waiters.remove(at)
         };
         if waiter.thread.wake(waiter.token, Wake::Signaled) {

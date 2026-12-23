@@ -40,9 +40,23 @@ macro_rules! ok {
 }
 use ok;
 
-const TESTS: &[(&str, fn() -> Outcome)] = &[
-    ("acpi-byte-code", || if acpi::self_test() { Ok(()) } else { Err("search") }),
-    ("random-vector", || if random::self_test() { Ok(()) } else { Err("ChaCha20") }),
+type Test = fn() -> Outcome;
+
+const TESTS: &[(&str, Test)] = &[
+    ("acpi-byte-code", || {
+        if acpi::self_test() {
+            Ok(())
+        } else {
+            Err("search")
+        }
+    }),
+    ("random-vector", || {
+        if random::self_test() {
+            Ok(())
+        } else {
+            Err("ChaCha20")
+        }
+    }),
     ("frames", memory::frames),
     ("frames-contiguous", memory::contiguous),
     ("heap", memory::heap),
@@ -89,7 +103,11 @@ pub fn run() -> bool {
             }
         }
     }
-    crate::log!("{} of {} kernel tests passed", TESTS.len() - failed, TESTS.len());
+    crate::log!(
+        "{} of {} kernel tests passed",
+        TESTS.len() - failed,
+        TESTS.len()
+    );
     failed == 0
 }
 

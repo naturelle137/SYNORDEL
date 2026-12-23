@@ -116,7 +116,10 @@ impl Thread {
                 self.finish_wait(token.0, Wake::TimedOut);
                 None
             } else {
-                Some(timerq::add(deadline, timerq::Expiry::Thread(self.clone(), token)))
+                Some(timerq::add(
+                    deadline,
+                    timerq::Expiry::Thread(self.clone(), token),
+                ))
             };
             super::block(self, token);
             if let Some(timer) = timer {

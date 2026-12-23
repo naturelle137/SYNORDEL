@@ -71,7 +71,11 @@ pub fn init(platform: &Platform) {
     let mut controllers = CONTROLLERS.lock();
     for &(address, first) in &platform.io_apics {
         let registers = paging::map_device(address, 0x20, CacheMode::Uncached).cast();
-        let mut controller = Controller { registers, first, lines: Vec::new() };
+        let mut controller = Controller {
+            registers,
+            first,
+            lines: Vec::new(),
+        };
         let count = (controller.read(1) >> 16 & 0xff) + 1;
         controller.lines.resize(count as usize, false);
         for line in 0..count {

@@ -42,16 +42,16 @@ fn block(key: &[u32; 8], counter: u64, nonce: u64) -> [u8; 64] {
         quarter(3, 4, 9, 14);
     }
     let mut out = [0; 64];
-    for (bytes, (word, start)) in out.chunks_exact_mut(4).zip(x.iter().zip(input)) {
-        bytes.copy_from_slice(&word.wrapping_add(start).to_le_bytes());
+    for (bytes, (word, start)) in out.as_chunks_mut().0.iter_mut().zip(x.iter().zip(input)) {
+        *bytes = word.wrapping_add(start).to_le_bytes();
     }
     out
 }
 
 fn words(bytes: &[u8]) -> [u32; 8] {
     let mut words = [0; 8];
-    for (word, bytes) in words.iter_mut().zip(bytes.chunks_exact(4)) {
-        *word = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
+    for (word, bytes) in words.iter_mut().zip(bytes.as_chunks().0) {
+        *word = u32::from_le_bytes(*bytes);
     }
     words
 }
@@ -64,7 +64,9 @@ fn hardware() -> Option<u64> {
     (0..10).find_map(|_| {
         let (value, ok): (u64, u8);
         // SAFETY: the processor has the instruction.
-        unsafe { asm!("rdrand {}", "setc {}", out(reg) value, out(reg_byte) ok, options(nomem, nostack)) };
+        unsafe {
+            asm!("rdrand {}", "setc {}", out(reg) value, out(reg_byte) ok, options(nomem, nostack))
+        };
         (ok != 0).then_some(value)
     })
 }
@@ -82,10 +84,9 @@ pub fn init(firmware: &[u8; 32], extra: u64) {
     absorb(words(firmware), extra);
     for round in 0..4 {
         let mut data = [0; 8];
-        for pair in data.chunks_exact_mut(2) {
+        for pair in data.as_chunks_mut::<2>().0 {
             if let Some(value) = hardware() {
-                pair[0] = value as u32;
-                pair[1] = (value >> 32) as u32;
+                *pair = [value as u32, (value >> 32) as u32];
                 sources |= 2;
             }
         }
@@ -126,7 +127,7 @@ pub fn self_test() -> bool {
         ]
         && out[48..]
             == [
-                0xb5, 0x12, 0x9c, 0xd1, 0xde, 0x16, 0x4e, 0xb9, 0xcb, 0xd0, 0x83, 0xe8, 0xa2,
-                0x50, 0x3c, 0x4e,
+                0xb5, 0x12, 0x9c, 0xd1, 0xde, 0x16, 0x4e, 0xb9, 0xcb, 0xd0, 0x83, 0xe8, 0xa2, 0x50,
+                0x3c, 0x4e,
             ]
 }

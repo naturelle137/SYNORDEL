@@ -47,8 +47,7 @@ pub fn create_line_interrupt(a: &Arguments) -> Outcome {
 }
 
 pub fn acknowledge(a: &Arguments) -> Outcome {
-    let interrupt: Arc<Interrupt> =
-        caller().domain.handles.get(handle(a[0]), Rights::WRITE)?;
+    let interrupt: Arc<Interrupt> = caller().domain.handles.get(handle(a[0]), Rights::WRITE)?;
     interrupt.acknowledge();
     Ok(0)
 }

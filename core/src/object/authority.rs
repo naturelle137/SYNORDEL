@@ -14,6 +14,10 @@ pub struct Authority {
 
 impl Authority {
     pub fn new(bits: u32) -> Result<Arc<Authority>> {
-        Arc::try_new(Authority { header: Header::new(), bits }).map_err(|_| Error::NoMemory)
+        Arc::try_new(Authority {
+            header: Header::new(),
+            bits,
+        })
+        .map_err(|_| Error::NoMemory)
     }
 }

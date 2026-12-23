@@ -45,15 +45,23 @@ pub enum Location {
 }
 
 fn u16_at(table: &[u8], at: usize) -> u16 {
-    table.get(at..at + 2).map_or(0, |b| u16::from_le_bytes([b[0], b[1]]))
+    table
+        .get(at..at + 2)
+        .map_or(0, |b| u16::from_le_bytes([b[0], b[1]]))
 }
 
 fn u32_at(table: &[u8], at: usize) -> u32 {
-    table.get(at..).and_then(|b| b.first_chunk()).map_or(0, |b| u32::from_le_bytes(*b))
+    table
+        .get(at..)
+        .and_then(|b| b.first_chunk())
+        .map_or(0, |b| u32::from_le_bytes(*b))
 }
 
 fn u64_at(table: &[u8], at: usize) -> u64 {
-    table.get(at..).and_then(|b| b.first_chunk()).map_or(0, |b| u64::from_le_bytes(*b))
+    table
+        .get(at..)
+        .and_then(|b| b.first_chunk())
+        .map_or(0, |b| u64::from_le_bytes(*b))
 }
 
 /// Makes a physical range readable. Tables usually are in the physical map;
@@ -96,7 +104,10 @@ fn table(physical: u64) -> Option<&'static [u8]> {
 
 /// Finds and evaluates the tables.
 pub fn read(rsdp: u64) -> Platform {
-    let mut platform = Platform { local_apic: 0xfee0_0000, ..Default::default() };
+    let mut platform = Platform {
+        local_apic: 0xfee0_0000,
+        ..Default::default()
+    };
     let root = view(rsdp, 36);
     if rsdp == 0 || &root[..8] != b"RSD PTR " || !is_intact(&root[..20]) {
         panic!("no ACPI tables");
@@ -108,8 +119,14 @@ pub fn read(rsdp: u64) -> Platform {
     };
     let list = table(address).expect("ACPI root table damaged");
     for entry in list[36..].chunks_exact(width) {
-        let physical = if width == 8 { u64_at(entry, 0) } else { u32_at(entry, 0).into() };
-        let Some(table) = table(physical) else { continue };
+        let physical = if width == 8 {
+            u64_at(entry, 0)
+        } else {
+            u32_at(entry, 0).into()
+        };
+        let Some(table) = table(physical) else {
+            continue;
+        };
         match &table[..4] {
             b"APIC" => read_interrupts(table, &mut platform),
             b"FACP" => read_fixed(table, &mut platform),
@@ -118,8 +135,10 @@ pub fn read(rsdp: u64) -> Platform {
                 platform.pcie = table[36..]
                     .get(8..)
                     .unwrap_or_default()
-                    .chunks_exact(16)
-                    .find(|e| u16_at(e, 8) == 0)
+                    .as_chunks::<16>()
+                    .0
+                    .iter()
+                    .find(|e| u16_at(&e[..], 8) == 0)
                     .map(|e| (u64_at(e, 0), e[10], e[11]));
             }
             _ => {}
@@ -143,7 +162,9 @@ fn read_interrupts(table: &[u8], platform: &mut Platform) {
                 platform.processors.push(entry[3].into());
             }
             1 if len >= 12 => {
-                platform.io_apics.push((u32_at(entry, 4).into(), u32_at(entry, 8)));
+                platform
+                    .io_apics
+                    .push((u32_at(entry, 4).into(), u32_at(entry, 8)));
             }
             5 if len >= 12 => platform.local_apic = u64_at(entry, 4),
             9 if len >= 16 && u32_at(entry, 8) & 1 != 0 => {
@@ -192,14 +213,20 @@ fn read_fixed(fixed: &[u8], platform: &mut Platform) {
         power.reset = location(fixed, 116).map(|l| (l, value));
     }
     let extended = u64_at(fixed, 140);
-    let code = if extended != 0 { extended } else { u32_at(fixed, 40).into() };
+    let code = if extended != 0 {
+        extended
+    } else {
+        u32_at(fixed, 40).into()
+    };
     power.off = table(code).and_then(find_off);
 }
 
 /// Finds `Name (_S5, Package () { a, b, … })` in the byte code.
 fn find_off(code: &[u8]) -> Option<(u8, u8)> {
     const PACKAGE: u8 = 0x12;
-    let at = code.windows(5).position(|w| w[..4] == *b"_S5_" && w[4] == PACKAGE)?;
+    let at = code
+        .windows(5)
+        .position(|w| w[..4] == *b"_S5_" && w[4] == PACKAGE)?;
     let mut rest = code.get(at + 5..)?;
     // Package length: the upper two bits count the bytes that follow.
     rest = rest.get(1 + usize::from(rest.first()? >> 6)..)?;

@@ -27,7 +27,10 @@ pub struct Account {
 impl Account {
     /// `limit` 0 = unlimited.
     pub fn new(limit: u64) -> Self {
-        Account { used: AtomicU64::new(0), limit: if limit == 0 { u64::MAX } else { limit } }
+        Account {
+            used: AtomicU64::new(0),
+            limit: if limit == 0 { u64::MAX } else { limit },
+        }
     }
 
     pub fn charge(&self, bytes: u64) -> Result<()> {
@@ -49,7 +52,11 @@ impl Account {
 
     /// 0 = unlimited.
     pub fn limit(&self) -> u64 {
-        if self.limit == u64::MAX { 0 } else { self.limit }
+        if self.limit == u64::MAX {
+            0
+        } else {
+            self.limit
+        }
     }
 }
 
@@ -62,7 +69,10 @@ pub struct Charge {
 impl Charge {
     pub fn new(account: &Arc<Account>, bytes: u64) -> Result<Self> {
         account.charge(bytes)?;
-        Ok(Charge { account: account.clone(), bytes })
+        Ok(Charge {
+            account: account.clone(),
+            bytes,
+        })
     }
 }
 
@@ -82,7 +92,11 @@ enum Backing {
     Contiguous { base: u64 },
     /// Physical range the kernel does not own. `ram`: reachable through the
     /// physical map (the system bundle).
-    Physical { base: u64, mode: CacheMode, ram: bool },
+    Physical {
+        base: u64,
+        mode: CacheMode,
+        ram: bool,
+    },
 }
 
 /// The pages themselves; shared by a memory object and its slices.
@@ -142,8 +156,13 @@ impl Memory {
     fn build(store: Store) -> Result<Arc<Self>> {
         let pages = store.pages;
         let store = Arc::try_new(store).map_err(|_| Error::NoMemory)?;
-        Arc::try_new(Memory { header: Header::new(), store, first: 0, pages })
-            .map_err(|_| Error::NoMemory)
+        Arc::try_new(Memory {
+            header: Header::new(),
+            store,
+            first: 0,
+            pages,
+        })
+        .map_err(|_| Error::NoMemory)
     }
 
     fn check_size(size: u64) -> Result<u64> {
@@ -157,10 +176,16 @@ impl Memory {
     /// Zeroed memory, filled on first touch or completely when `commit`.
     pub fn new(size: u64, commit: bool, account: &Arc<Account>) -> Result<Arc<Self>> {
         let pages = Self::check_size(size)?;
+        // Not worth filling the machine to find out.
+        if commit && pages * PAGE > frames::usage().free {
+            return Err(Error::NoMemory);
+        }
         let count = (pages as usize).div_ceil(CHUNK);
         let overhead = Charge::new(account, (count * 8) as u64)?;
         let mut chunks = Chunks::new();
-        chunks.try_reserve_exact(count).map_err(|_| Error::NoMemory)?;
+        chunks
+            .try_reserve_exact(count)
+            .map_err(|_| Error::NoMemory)?;
         chunks.resize_with(count, || None);
         let memory = Self::build(Store {
             backing: Backing::Lazy(SpinLock::new(chunks)),
@@ -180,8 +205,8 @@ impl Memory {
     pub fn new_dma(size: u64, account: &Arc<Account>) -> Result<(Arc<Self>, u64)> {
         let pages = Self::check_size(size)?;
         account.charge(pages * PAGE)?;
-        let base = frames::allocate_contiguous(pages)
-            .inspect_err(|_| account.release(pages * PAGE))?;
+        let base =
+            frames::allocate_contiguous(pages).inspect_err(|_| account.release(pages * PAGE))?;
         // SAFETY: just allocated.
         unsafe { zero_frames(base, pages as usize) };
         let memory = Self::build(Store {
@@ -248,14 +273,19 @@ impl Memory {
             Backing::Lazy(chunks) => {
                 let chunks = chunks.lock();
                 let frame = chunks[page as usize / CHUNK].as_ref()?[page as usize % CHUNK];
-                (frame != 0).then_some(Frame { physical: frame, mode: CacheMode::WriteBack })
+                (frame != 0).then_some(Frame {
+                    physical: frame,
+                    mode: CacheMode::WriteBack,
+                })
             }
-            Backing::Contiguous { base } => {
-                Some(Frame { physical: base + page * PAGE, mode: CacheMode::WriteBack })
-            }
-            Backing::Physical { base, mode, .. } => {
-                Some(Frame { physical: base + page * PAGE, mode: *mode })
-            }
+            Backing::Contiguous { base } => Some(Frame {
+                physical: base + page * PAGE,
+                mode: CacheMode::WriteBack,
+            }),
+            Backing::Physical { base, mode, .. } => Some(Frame {
+                physical: base + page * PAGE,
+                mode: *mode,
+            }),
         }
     }
 
@@ -264,9 +294,15 @@ impl Memory {
         if let Some(frame) = self.frame(page) {
             return Ok(frame);
         }
-        let Backing::Lazy(chunks) = &self.store.backing else { unreachable!("always backed") };
+        let Backing::Lazy(chunks) = &self.store.backing else {
+            unreachable!("always backed")
+        };
         let page = (self.first + page) as usize;
-        let account = self.store.account.as_ref().expect("lazy memory has an account");
+        let account = self
+            .store
+            .account
+            .as_ref()
+            .expect("lazy memory has an account");
         account.charge(PAGE)?;
         let frame = frames::allocate_for_user().inspect_err(|_| account.release(PAGE))?;
         // SAFETY: just allocated. Done outside of the lock: it takes longest.
@@ -295,10 +331,16 @@ impl Memory {
             account.release(PAGE);
             // SAFETY: allocated above and not published.
             unsafe { frames::free(frame, 0) };
-            return Ok(Frame { physical: winner, mode: CacheMode::WriteBack });
+            return Ok(Frame {
+                physical: winner,
+                mode: CacheMode::WriteBack,
+            });
         }
         *entry = frame;
-        Ok(Frame { physical: frame, mode: CacheMode::WriteBack })
+        Ok(Frame {
+            physical: frame,
+            mode: CacheMode::WriteBack,
+        })
     }
 
     /// Whether the kernel can reach the content through the physical map.
@@ -313,7 +355,10 @@ impl Memory {
         offset: u64,
         len: usize,
     ) -> Result<impl Iterator<Item = (u64, usize, usize, usize)> + use<>> {
-        if offset.checked_add(len as u64).is_none_or(|end| end > self.size()) {
+        if offset
+            .checked_add(len as u64)
+            .is_none_or(|end| end > self.size())
+        {
             return Err(Error::Invalid);
         }
         if !self.is_ram() {

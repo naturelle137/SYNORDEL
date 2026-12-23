@@ -50,7 +50,8 @@ pub fn regions() -> &'static [MemoryRegion] {
 }
 
 pub fn has_word(word: &str) -> bool {
-    BOOT.get().is_some_and(|b| b.command_line.split_whitespace().any(|w| w == word))
+    BOOT.get()
+        .is_some_and(|b| b.command_line.split_whitespace().any(|w| w == word))
 }
 
 /// The machine is there for a test and must not wait for a person.
@@ -82,7 +83,10 @@ pub fn check_device_range(base: u64, size: u64) -> Result<()> {
             memory_kind::USABLE | memory_kind::BOOT | memory_kind::LOADER_RECLAIMABLE
         )
     };
-    let denied = BOOT.regions.iter().any(|r| managed(r) && overlaps(r.base, r.base + r.size))
+    let denied = BOOT
+        .regions
+        .iter()
+        .any(|r| managed(r) && overlaps(r.base, r.base + r.size))
         || PRIVATE.iter().any(|(start, stop)| overlaps(*start, *stop));
     if denied { Err(Error::Denied) } else { Ok(()) }
 }
@@ -98,11 +102,17 @@ fn find<'a>(bundle: &'a [u8], name: &str) -> core::result::Result<&'a [u8], &'st
     if header.magic != BUNDLE_MAGIC {
         return Err("system bundle damaged");
     }
-    let entries = bundle[size_of::<BundleHeader>()..].chunks_exact(size_of::<BundleEntry>());
-    for bytes in entries.take(header.count as usize) {
+    let entries = bundle[size_of::<BundleHeader>()..]
+        .as_chunks::<{ size_of::<BundleEntry>() }>()
+        .0;
+    for bytes in entries.iter().take(header.count as usize) {
         // SAFETY: as above.
         let entry = unsafe { bytes.as_ptr().cast::<BundleEntry>().read_unaligned() };
-        let end = entry.name.iter().position(|b| *b == 0).unwrap_or(entry.name.len());
+        let end = entry
+            .name
+            .iter()
+            .position(|b| *b == 0)
+            .unwrap_or(entry.name.len());
         if &entry.name[..end] == name.as_bytes() {
             return usize::try_from(entry.offset)
                 .ok()
@@ -133,8 +143,15 @@ pub fn start(platform: &Platform) -> core::result::Result<(), &'static str> {
     let entry = elf::load(&domain, &domain.account, program)?;
     let stack = Memory::new(STACK, false, &domain.account).map_err(failed)?;
     // Automatic placement keeps an unmapped page on both sides.
-    let read_write = Protection { read: true, write: true, execute: false };
-    let anywhere = Placement { address: 0, fixed: false };
+    let read_write = Protection {
+        read: true,
+        write: true,
+        execute: false,
+    };
+    let anywhere = Placement {
+        address: 0,
+        fixed: false,
+    };
     let bottom = domain
         .space
         .map(stack, 0, STACK, anywhere, read_write, read_write, None)
@@ -154,9 +171,15 @@ pub fn start(platform: &Platform) -> core::result::Result<(), &'static str> {
     drop((end, ours));
 
     let thread = Thread::new_user(Name::new("main"), &domain).map_err(failed)?;
-    let entry = Entry { address: entry, stack: bottom + STACK - 8, arguments: [0; 2] };
+    let entry = Entry {
+        address: entry,
+        stack: bottom + STACK - 8,
+        arguments: [0; 2],
+    };
     crate::log!("starting init, {} KiB", program.len() / 1024);
-    domain.start(&thread, entry, Some(theirs)).map_err(|(error, _)| failed(error))
+    domain
+        .start(&thread, entry, Some(theirs))
+        .map_err(|(error, _)| failed(error))
 }
 
 fn message(boot: &Boot, platform: &Platform) -> InitMessage {
@@ -183,10 +206,17 @@ fn message(boot: &Boot, platform: &Platform) -> InitMessage {
 fn handles(info: &BootInfo) -> Result<Vec<Option<Handle>>> {
     let without = |right: Rights| Rights(Rights::ALL.0 & !right.0);
     let mut handles: Vec<Option<Handle>> = Vec::from([const { None }; init_handle::COUNT]);
-    handles[init_handle::AUTHORITY] =
-        Some(Handle::new(Authority::new(authority::ALL)?, Rights::ALL, None));
-    let bundle =
-        Memory::new_physical(info.bundle_base, info.bundle_size, CacheMode::WriteBack, true)?;
+    handles[init_handle::AUTHORITY] = Some(Handle::new(
+        Authority::new(authority::ALL)?,
+        Rights::ALL,
+        None,
+    ));
+    let bundle = Memory::new_physical(
+        info.bundle_base,
+        info.bundle_size,
+        CacheMode::WriteBack,
+        true,
+    )?;
     handles[init_handle::BUNDLE] = Some(Handle::new(bundle, without(Rights::WRITE), None));
     let frame = &info.framebuffer;
     if frame.base != 0 && frame.size != 0 {

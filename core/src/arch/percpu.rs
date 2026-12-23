@@ -37,6 +37,10 @@ pub struct PerCpu {
     pub idle: SpinLock<Option<Arc<Thread>>>,
     /// Set by whoever queued a better thread here.
     pub need_resched: AtomicBool,
+    /// The idle loop watches `need_resched`: no interrupt necessary.
+    pub polling: AtomicBool,
+    /// How long the idle loop polls before it halts (ns).
+    pub poll_time: Local<u64>,
     /// Rank of the running thread for remote placement decisions.
     pub running_rank: AtomicU32,
     /// Threads waiting in `queue`, readable without the lock.
@@ -50,6 +54,10 @@ pub struct PerCpu {
     pub in_interrupt: Local<bool>,
     /// Address space in CR3; null = kernel only.
     pub space: AtomicPtr<AddressSpace>,
+    /// A kernel thread runs: `space` stays loaded, but nobody uses it.
+    pub lazy: AtomicBool,
+    /// Generation of `space` up to which this TLB is known to be clean.
+    pub space_generation: Local<u64>,
     /// Thread whose extended state is in the registers.
     pub fpu_owner: Local<*const Thread>,
     /// Slots of [`crate::mm::tlb`] waiting for this processor.
@@ -95,6 +103,8 @@ impl PerCpu {
             online: AtomicBool::new(false),
             idle: SpinLock::new(None),
             need_resched: AtomicBool::new(false),
+            polling: AtomicBool::new(false),
+            poll_time: Local(Cell::new(0)),
             running_rank: AtomicU32::new(0),
             ready: AtomicU32::new(0),
             queue: SpinLock::new(RunQueue::new()),
@@ -102,6 +112,8 @@ impl PerCpu {
             timer_deadline: Local(Cell::new(u64::MAX)),
             in_interrupt: Local(Cell::new(false)),
             space: AtomicPtr::new(core::ptr::null_mut()),
+            lazy: AtomicBool::new(false),
+            space_generation: Local(Cell::new(0)),
             fpu_owner: Local(Cell::new(core::ptr::null())),
             tlb_requests: AtomicU64::new(0),
             vectors: SpinLock::new([const { None }; DEVICE_VECTORS]),
@@ -118,7 +130,8 @@ impl PerCpu {
     /// Makes this the state of the calling processor.
     pub fn install(&'static self, id: u32) {
         self.id.store(id, Ordering::Relaxed);
-        self.this.store(core::ptr::from_ref(self).cast_mut(), Ordering::Relaxed);
+        self.this
+            .store(core::ptr::from_ref(self).cast_mut(), Ordering::Relaxed);
         // SAFETY: GS is reserved for this purpose in the kernel; the ring 3
         // value (swapped in on exit) starts as zero.
         unsafe {
@@ -195,7 +208,21 @@ pub fn get(id: usize) -> Option<&'static PerCpu> {
 
 /// All processors that have started.
 pub fn all() -> impl Iterator<Item = &'static PerCpu> {
-    (0..MAX_CPUS).filter_map(get).filter(|c| c.online.load(Ordering::Acquire))
+    (0..MAX_CPUS)
+        .filter_map(get)
+        .filter(|c| c.online.load(Ordering::Acquire))
+}
+
+/// The processors in a bit mask.
+pub fn of(mut mask: u64) -> impl Iterator<Item = &'static PerCpu> {
+    core::iter::from_fn(move || {
+        let id = mask.trailing_zeros();
+        if id == 64 {
+            return None;
+        }
+        mask &= mask - 1;
+        Some(get(id as usize).expect("masks name started processors"))
+    })
 }
 
 pub fn current_apic_id() -> u32 {

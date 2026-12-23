@@ -11,9 +11,20 @@ use crate::mm::memory::{Account, Memory};
 use crate::mm::{LARGE_PAGE, PAGE, frames, heap as kernel_heap, physical_to_virtual};
 use crate::random;
 
-const RW: Protection = Protection { read: true, write: true, execute: false };
-const RO: Protection = Protection { read: true, write: false, execute: false };
-const ANYWHERE: Placement = Placement { address: 0, fixed: false };
+const RW: Protection = Protection {
+    read: true,
+    write: true,
+    execute: false,
+};
+const RO: Protection = Protection {
+    read: true,
+    write: false,
+    execute: false,
+};
+const ANYWHERE: Placement = Placement {
+    address: 0,
+    fixed: false,
+};
 
 /// Small deterministic generator for stress loops.
 pub struct Sequence(pub u64);
@@ -37,12 +48,20 @@ pub fn frames() -> Outcome {
     for round in 0..4000u64 {
         if held.len() < 400 && random.below(3) != 0 {
             let order = random.below(6) as usize;
-            let Some(block) = frames::allocate(order) else { return Err("out of frames") };
+            let Some(block) = frames::allocate(order) else {
+                return Err("out of frames");
+            };
             check!(block.is_multiple_of(PAGE << order));
             // SAFETY: just allocated.
-            unsafe { physical_to_virtual(block).cast::<u64>().write(block ^ round) };
-            check!(held.iter().all(|(b, o)| block + (PAGE << order) <= *b
-                || *b + (PAGE << o) <= block));
+            unsafe {
+                physical_to_virtual(block)
+                    .cast::<u64>()
+                    .write(block ^ round)
+            };
+            check!(
+                held.iter()
+                    .all(|(b, o)| block + (PAGE << order) <= *b || *b + (PAGE << o) <= block)
+            );
             held.push((block, order));
             taken += 1u64 << order;
         } else if !held.is_empty() {
@@ -209,9 +228,17 @@ pub fn mapping() -> Outcome {
         check!(space.fault(at - 1, Access::Read) == Err(Error::Fault));
 
         // Rights: W^X, the limit of the capability.
-        let wx = Protection { read: true, write: true, execute: true };
+        let wx = Protection {
+            read: true,
+            write: true,
+            execute: true,
+        };
         check!(map(0, PAGE, ANYWHERE, wx) == Err(Error::Invalid));
-        let x = Protection { read: true, write: false, execute: true };
+        let x = Protection {
+            read: true,
+            write: false,
+            execute: true,
+        };
         check!(map(0, PAGE, ANYWHERE, x) == Err(Error::Denied));
         check!(space.protect(at, PAGE, x) == Err(Error::Denied));
 
@@ -226,7 +253,10 @@ pub fn mapping() -> Outcome {
         check!(space.unmap(at + 3 * PAGE, PAGE) == Err(Error::NotFound));
 
         // Fixed placement.
-        let fixed = |address| Placement { address, fixed: true };
+        let fixed = |address| Placement {
+            address,
+            fixed: true,
+        };
         check!(map(0, 2 * PAGE, fixed(at + 2 * PAGE), RW) == Err(Error::Exists));
         ok!(map(0, PAGE, fixed(at + 3 * PAGE), RO));
         check!(map(0, PAGE, fixed(0), RW) == Err(Error::Invalid));
@@ -234,7 +264,15 @@ pub fn mapping() -> Outcome {
         check!(map(0, PAGE, fixed(synordel_abi::USER_END), RW) == Err(Error::Invalid));
         check!(map(8 * PAGE, PAGE, ANYWHERE, RW) == Err(Error::Invalid));
         // A hint that is taken leads somewhere else.
-        let other = ok!(map(0, PAGE, Placement { address: at, fixed: false }, RW));
+        let other = ok!(map(
+            0,
+            PAGE,
+            Placement {
+                address: at,
+                fixed: false
+            },
+            RW
+        ));
         check!(other != at);
 
         // No access at all and back.
@@ -256,16 +294,13 @@ pub fn large_pages() -> Outcome {
         let space = ok!(AddressSpace::new(account.clone()));
         let (memory, address) = ok!(Memory::new_dma(3 * LARGE_PAGE, &account));
         let tables = account.used();
-        let at = ok!(space.map(
-            memory.clone(), 0, 3 * LARGE_PAGE, ANYWHERE, RW, RW, None
-        ));
+        let at = ok!(space.map(memory.clone(), 0, 3 * LARGE_PAGE, ANYWHERE, RW, RW, None));
         check!(at % LARGE_PAGE == address % LARGE_PAGE);
         // Two tables on the way to large pages, nothing below.
         check!(account.used() <= tables + 3 * PAGE);
         // Partial changes split them.
         ok!(space.unmap(at + LARGE_PAGE + 5 * PAGE, PAGE));
-        check!(ok!(space.resolve(at + LARGE_PAGE + 4 * PAGE))
-            == address + LARGE_PAGE + 4 * PAGE);
+        check!(ok!(space.resolve(at + LARGE_PAGE + 4 * PAGE)) == address + LARGE_PAGE + 4 * PAGE);
         check!(space.resolve(at + LARGE_PAGE + 5 * PAGE).is_err());
         ok!(space.protect(at + PAGE, PAGE, RO));
         check!(space.fault(at + PAGE, Access::Write).is_err());
@@ -298,9 +333,18 @@ pub fn random_mappings() -> Outcome {
                     let page = random.below(64 - len.min(63));
                     let len = len.min(64 - page);
                     let range = start as usize..(start + len) as usize;
-                    let placement = Placement { address, fixed: true };
+                    let placement = Placement {
+                        address,
+                        fixed: true,
+                    };
                     let result = space.map(
-                        memory.clone(), page * PAGE, len * PAGE, placement, RW, RW, None,
+                        memory.clone(),
+                        page * PAGE,
+                        len * PAGE,
+                        placement,
+                        RW,
+                        RW,
+                        None,
                     );
                     if model[range.clone()].iter().any(Option::is_some) {
                         check!(result == Err(Error::Exists));

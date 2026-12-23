@@ -13,8 +13,8 @@ use core::sync::atomic::{AtomicBool, Ordering};
 
 use synordel_abi::{Error, Result, signals};
 
-use super::signal::Observer;
 use super::Header;
+use super::signal::Observer;
 use crate::mm::aspace::AddressSpace;
 use crate::sched::Thread;
 use crate::sched::wait::{WaitToken, Wake};
@@ -123,7 +123,10 @@ impl LeaseNode {
         let id = inner.next;
         inner.next += 1;
         inner.dependents.insert(id, dependent);
-        Ok(Registration { node: self.clone(), id })
+        Ok(Registration {
+            node: self.clone(),
+            id,
+        })
     }
 
     /// Marks this node and everything below, then ends what depends on it.
@@ -144,7 +147,10 @@ impl LeaseNode {
         for node in &nodes {
             let (spaces, dependents) = {
                 let mut inner = node.inner.lock();
-                (core::mem::take(&mut inner.spaces), core::mem::take(&mut inner.dependents))
+                (
+                    core::mem::take(&mut inner.spaces),
+                    core::mem::take(&mut inner.dependents),
+                )
             };
             for dependent in dependents.values() {
                 match dependent {
@@ -174,7 +180,11 @@ pub struct Lease {
 
 impl Lease {
     pub fn new(node: Arc<LeaseNode>) -> Result<Arc<Lease>> {
-        Arc::try_new(Lease { header: Header::new(), node }).map_err(|_| Error::NoMemory)
+        Arc::try_new(Lease {
+            header: Header::new(),
+            node,
+        })
+        .map_err(|_| Error::NoMemory)
     }
 
     pub fn revoke(&self) {

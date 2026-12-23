@@ -4,9 +4,7 @@ use alloc::boxed::Box;
 use alloc::vec::Vec;
 use core::sync::atomic::Ordering;
 
-use synordel_abi::{
-    CallArgs, Error, MESSAGE_MAX_HANDLES, RawHandle, ReadInfo, Result, Rights,
-};
+use synordel_abi::{CallArgs, Error, MESSAGE_MAX_HANDLES, RawHandle, ReadInfo, Result, Rights};
 
 use super::{Arguments, Failure, Outcome, caller, handle, insert_pair};
 use crate::arch::percpu::Pinned;
@@ -35,7 +33,10 @@ impl Transfer {
         for (index, raw) in raws[..count as usize].iter_mut().enumerate() {
             *raw = usercopy::read(address + 4 * index as u64)?;
         }
-        Ok(Transfer { raws, count: count as usize })
+        Ok(Transfer {
+            raws,
+            count: count as usize,
+        })
     }
 
     fn raws(&self) -> &[RawHandle] {
@@ -91,7 +92,11 @@ fn deliver(
     }
     let count = message.handles.len();
     let mut raws = [RawHandle::INVALID; MESSAGE_MAX_HANDLES];
-    if let Err(error) = me.domain.handles.insert_all(&mut message.handles, &mut raws) {
+    if let Err(error) = me
+        .domain
+        .handles
+        .insert_all(&mut message.handles, &mut raws)
+    {
         return Err((error, message));
     }
     let result = raws[..count]
@@ -110,7 +115,11 @@ fn deliver(
 }
 
 fn write_info(address: u64, info: &ReadInfo) -> Result<()> {
-    if address == 0 { Ok(()) } else { usercopy::write(address, info) }
+    if address == 0 {
+        Ok(())
+    } else {
+        usercopy::write(address, info)
+    }
 }
 
 fn too_small(address: u64, info: &ReadInfo) -> Failure {
@@ -128,7 +137,11 @@ pub fn read(a: &Arguments) -> Outcome {
         Err(ReadError::TooSmall(info)) => return Err(too_small(a[5], &info)),
         Err(ReadError::Other(error)) => return Err(error.into()),
     };
-    let to = Destination { bytes: a[1], handles: a[3], info: a[5] };
+    let to = Destination {
+        bytes: a[1],
+        handles: a[3],
+        info: a[5],
+    };
     deliver(&me, message, &to).map_err(|(error, message)| {
         end.unread(message);
         error

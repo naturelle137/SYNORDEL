@@ -58,7 +58,9 @@ fn segments(file: &[u8]) -> Result<alloc::vec::Vec<Segment>, &'static str> {
     }
     (0..u64::from(half(file, 56)?))
         .map(|index| {
-            let at = start.checked_add(index * size).ok_or("bad program headers")?;
+            let at = start
+                .checked_add(index * size)
+                .ok_or("bad program headers")?;
             Ok(Segment {
                 kind: word(file, at)?,
                 flags: word(file, at + 4)?,
@@ -124,7 +126,10 @@ pub fn load(domain: &Domain, account: &Arc<Account>, file: &[u8]) -> Result<u64,
         write: rights.contains(Rights::WRITE),
         execute: rights.contains(Rights::EXECUTE),
     };
-    for s in segments.iter().filter(|s| s.kind == SEGMENT_LOAD && s.memory_size != 0) {
+    for s in segments
+        .iter()
+        .filter(|s| s.kind == SEGMENT_LOAD && s.memory_size != 0)
+    {
         let start = round_down(s.address, PAGE);
         let protection = if s.flags & EXECUTABLE != 0 {
             limit(Rights::EXECUTE)
@@ -139,7 +144,10 @@ pub fn load(domain: &Domain, account: &Arc<Account>, file: &[u8]) -> Result<u64,
                 image.clone(),
                 start,
                 round_up(s.address + s.memory_size, PAGE) - start,
-                Placement { address: base + start, fixed: true },
+                Placement {
+                    address: base + start,
+                    fixed: true,
+                },
                 protection,
                 protection,
                 None,
@@ -153,7 +161,9 @@ pub fn load(domain: &Domain, account: &Arc<Account>, file: &[u8]) -> Result<u64,
 fn relocate(image: &Memory, dynamic: &Segment, base: u64) -> Result<(), &'static str> {
     let read = |at: u64| {
         let mut bytes = [0; 8];
-        image.read(at, &mut bytes).map_err(|_| "bad relocation table")?;
+        image
+            .read(at, &mut bytes)
+            .map_err(|_| "bad relocation table")?;
         Ok::<u64, &'static str>(u64::from_le_bytes(bytes))
     };
     let (mut table, mut size) = (0, 0);
@@ -167,7 +177,9 @@ fn relocate(image: &Memory, dynamic: &Segment, base: u64) -> Result<(), &'static
         }
     }
     for index in 0..size / 24 {
-        let at = table.checked_add(index * 24).ok_or("bad relocation table")?;
+        let at = table
+            .checked_add(index * 24)
+            .ok_or("bad relocation table")?;
         let (target, info, addend) = (read(at)?, read(at + 8)?, read(at + 16)?);
         if info != RELATIVE {
             return Err("unsupported relocation");

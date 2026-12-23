@@ -10,8 +10,9 @@ use super::{PAGE, frames, physical_to_virtual};
 use crate::sync::SpinLock;
 use synordel_abi::boot::PHYSICAL_MAP_BASE;
 
-const CLASSES: [usize; 14] =
-    [16, 32, 48, 64, 96, 128, 192, 256, 384, 512, 768, 1024, 1536, 2048];
+const CLASSES: [usize; 14] = [
+    16, 32, 48, 64, 96, 128, 192, 256, 384, 512, 768, 1024, 1536, 2048,
+];
 const LARGEST: usize = CLASSES[CLASSES.len() - 1];
 
 /// Block size of the slabs of a class, as frame order.
@@ -54,10 +55,18 @@ pub struct Heap {
 #[global_allocator]
 static HEAP: Heap = Heap {
     classes: {
-        let mut classes = [const { SpinLock::new(Class { size: 0, partial: null_mut() }) }; CLASSES.len()];
+        let mut classes = [const {
+            SpinLock::new(Class {
+                size: 0,
+                partial: null_mut(),
+            })
+        }; CLASSES.len()];
         let mut i = 0;
         while i < CLASSES.len() {
-            classes[i] = SpinLock::new(Class { size: CLASSES[i], partial: null_mut() });
+            classes[i] = SpinLock::new(Class {
+                size: CLASSES[i],
+                partial: null_mut(),
+            });
             i += 1;
         }
         classes
@@ -85,7 +94,9 @@ fn class_for(layout: Layout) -> Option<usize> {
     if layout.size() > LARGEST || layout.align() > LARGEST {
         return None;
     }
-    CLASSES.iter().position(|&s| s >= layout.size() && alignment(s) >= layout.align())
+    CLASSES
+        .iter()
+        .position(|&s| s >= layout.size() && alignment(s) >= layout.align())
 }
 
 impl Class {
@@ -125,7 +136,9 @@ impl Class {
     fn allocate(&mut self, held: &AtomicU64) -> *mut u8 {
         if self.partial.is_null() {
             let order = slab_order(self.size);
-            let Some(block) = frames::allocate(order) else { return null_mut() };
+            let Some(block) = frames::allocate(order) else {
+                return null_mut();
+            };
             held.fetch_add(PAGE << order, Ordering::Relaxed);
             let slab = physical_to_virtual(block).cast::<Slab>();
             // SAFETY: a fresh block, large enough and page aligned.

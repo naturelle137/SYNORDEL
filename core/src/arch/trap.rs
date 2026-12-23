@@ -54,7 +54,7 @@ pub struct TrapFrame {
 }
 
 impl TrapFrame {
-    fn from_user(&self) -> bool {
+    fn is_from_user(&self) -> bool {
         self.cs & 3 == 3
     }
 }
@@ -233,7 +233,10 @@ pub fn load() {
         limit: u16,
         base: u64,
     }
-    let pointer = Pointer { limit: 4095, base: IDT.0.get() as u64 };
+    let pointer = Pointer {
+        limit: 4095,
+        base: IDT.0.get() as u64,
+    };
     // SAFETY: the table was filled by `init`.
     unsafe { asm!("lidt [{}]", in(reg) &pointer, options(nostack, preserves_flags)) };
 }
@@ -274,7 +277,7 @@ extern "C" fn trap_dispatch(frame: &mut TrapFrame) {
             this.in_interrupt.set(false);
         }
     }
-    if frame.from_user() {
+    if frame.is_from_user() {
         sched::before_user();
     } else if frame.rflags & RFLAGS_IF != 0 {
         // Interrupts were on, so no spin lock is held: free to switch.
@@ -329,7 +332,7 @@ fn page_fault(frame: &mut TrapFrame) {
     // Bit 3: reserved bit set in a table entry, never repairable.
     let repairable = frame.error & (1 << 3) == 0 && address < USER_END;
 
-    if frame.from_user() {
+    if frame.is_from_user() {
         let result = if repairable {
             sched::current().domain.space.fault(address, access)
         } else {
@@ -347,9 +350,8 @@ fn page_fault(frame: &mut TrapFrame) {
     } else if let Some(landing) = usercopy::landing(frame.rip).filter(|_| address < USER_END) {
         // Copying from or to ring 3 memory. With interrupts off (in a kernel
         // self-test) the address space cannot be locked.
-        let resolved = enabled
-            && repairable
-            && sched::current().domain.space.fault(address, access).is_ok();
+        let resolved =
+            enabled && repairable && sched::current().domain.space.fault(address, access).is_ok();
         if !resolved {
             frame.rip = landing;
         }
@@ -361,7 +363,7 @@ fn page_fault(frame: &mut TrapFrame) {
 }
 
 fn exception(frame: &mut TrapFrame) {
-    if frame.from_user() {
+    if frame.is_from_user() {
         cpu::interrupts_enable();
         fault_domain(frame, exception_name(frame.vector), None);
         cpu::interrupts_disable();
@@ -380,11 +382,21 @@ fn fault_domain(frame: &TrapFrame, what: &str, address: Option<u64>) {
     match address {
         Some(address) => crate::log!(
             "fault: domain \"{}\" ({}) thread \"{}\": {what} address {address:#x} rip {:#x} rsp {:#x} error {:#x}",
-            domain.name, domain.header.koid, thread.name, frame.rip, frame.rsp, frame.error
+            domain.name,
+            domain.header.koid,
+            thread.name,
+            frame.rip,
+            frame.rsp,
+            frame.error
         ),
         None => crate::log!(
             "fault: domain \"{}\" ({}) thread \"{}\": {what} rip {:#x} rsp {:#x} error {:#x}",
-            domain.name, domain.header.koid, thread.name, frame.rip, frame.rsp, frame.error
+            domain.name,
+            domain.header.koid,
+            thread.name,
+            frame.rip,
+            frame.rsp,
+            frame.error
         ),
     }
     domain.terminate(domain_state::FAULTED, frame.vector as i32);
@@ -422,11 +434,25 @@ fn fatal(frame: &TrapFrame, address: Option<u64>) -> ! {
              rsi {:#x} rdi {:#x} rbp {:#x} r8 {:#x}\n\
              r9 {:#x} r10 {:#x} r11 {:#x} r12 {:#x}\n\
              r13 {:#x} r14 {:#x} r15 {:#x}",
-            frame.rip, frame.rsp, frame.rflags, frame.error,
-            frame.rax, frame.rbx, frame.rcx, frame.rdx,
-            frame.rsi, frame.rdi, frame.rbp, frame.r8,
-            frame.r9, frame.r10, frame.r11, frame.r12,
-            frame.r13, frame.r14, frame.r15,
+            frame.rip,
+            frame.rsp,
+            frame.rflags,
+            frame.error,
+            frame.rax,
+            frame.rbx,
+            frame.rcx,
+            frame.rdx,
+            frame.rsi,
+            frame.rdi,
+            frame.rbp,
+            frame.r8,
+            frame.r9,
+            frame.r10,
+            frame.r11,
+            frame.r12,
+            frame.r13,
+            frame.r14,
+            frame.r15,
         );
     })
 }

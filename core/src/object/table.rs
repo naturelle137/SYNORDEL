@@ -66,7 +66,10 @@ impl Entries {
         let index = match self.free.pop_front() {
             Some(index) => usize::from(index),
             None => {
-                self.entries.push(Entry { generation: 1, slot: Slot::Free });
+                self.entries.push(Entry {
+                    generation: 1,
+                    slot: Slot::Free,
+                });
                 self.entries.len() - 1
             }
         };
@@ -91,7 +94,11 @@ impl Entries {
 impl HandleTable {
     /// `limit` 0 = default.
     pub fn new(limit: u32) -> Self {
-        let limit = if limit == 0 { DEFAULT_LIMIT } else { limit.min(MAX_LIMIT) };
+        let limit = if limit == 0 {
+            DEFAULT_LIMIT
+        } else {
+            limit.min(MAX_LIMIT)
+        };
         HandleTable {
             limit,
             inner: SpinLock::new(Entries {
@@ -116,12 +123,19 @@ impl HandleTable {
         inner.entries.try_reserve(1).map_err(|_| Error::NoMemory)?;
         // Room for every entry in the free list keeps `vacate` from allocating.
         let missing = (inner.entries.len() + 1).saturating_sub(inner.free.len());
-        inner.free.try_reserve(missing).map_err(|_| Error::NoMemory)?;
+        inner
+            .free
+            .try_reserve(missing)
+            .map_err(|_| Error::NoMemory)?;
         Ok(inner.place(handle))
     }
 
     /// Inserts all handles or none; empty places become the invalid value.
-    pub fn insert_all(&self, handles: &mut Vec<Option<Handle>>, out: &mut [RawHandle]) -> Result<()> {
+    pub fn insert_all(
+        &self,
+        handles: &mut Vec<Option<Handle>>,
+        out: &mut [RawHandle],
+    ) -> Result<()> {
         let mut inner = self.inner.lock();
         if inner.closed {
             return Err(Error::BadState);
@@ -130,9 +144,15 @@ impl HandleTable {
         if inner.used as usize + count > self.limit as usize {
             return Err(Error::Full);
         }
-        inner.entries.try_reserve(count).map_err(|_| Error::NoMemory)?;
+        inner
+            .entries
+            .try_reserve(count)
+            .map_err(|_| Error::NoMemory)?;
         let missing = (inner.entries.len() + count).saturating_sub(inner.free.len());
-        inner.free.try_reserve(missing).map_err(|_| Error::NoMemory)?;
+        inner
+            .free
+            .try_reserve(missing)
+            .map_err(|_| Error::NoMemory)?;
         for (handle, out) in handles.drain(..).zip(out) {
             *out = handle.map_or(RawHandle::INVALID, |handle| inner.place(handle));
         }
@@ -156,7 +176,9 @@ impl HandleTable {
     pub fn remove(&self, raw: RawHandle) -> Result<Handle> {
         let mut inner = self.inner.lock();
         let entry = inner.entry(raw)?;
-        let Slot::Used(_) = entry.slot else { return Err(Error::BadHandle) };
+        let Slot::Used(_) = entry.slot else {
+            return Err(Error::BadHandle);
+        };
         let Slot::Used(handle) = core::mem::replace(&mut entry.slot, Slot::Free) else {
             unreachable!("checked above")
         };
@@ -168,7 +190,9 @@ impl HandleTable {
     /// is taken. Must be followed by [`Self::moved`] or [`Self::restore`].
     pub fn take(&self, raws: &[RawHandle]) -> Result<Vec<Option<Handle>>> {
         let mut taken = Vec::new();
-        taken.try_reserve_exact(raws.len()).map_err(|_| Error::NoMemory)?;
+        taken
+            .try_reserve_exact(raws.len())
+            .map_err(|_| Error::NoMemory)?;
         let mut inner = self.inner.lock();
         for (count, &raw) in raws.iter().enumerate() {
             let result = inner.used(raw).and_then(|h| h.check(Rights::TRANSFER));

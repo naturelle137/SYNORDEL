@@ -28,7 +28,10 @@ pub struct TimerKey {
 
 impl TimerQueue {
     pub const fn new() -> Self {
-        TimerQueue { entries: BTreeMap::new(), next: 0 }
+        TimerQueue {
+            entries: BTreeMap::new(),
+            next: 0,
+        }
     }
 }
 
@@ -42,7 +45,10 @@ pub fn add(deadline: u64, expiry: Expiry) -> TimerKey {
     timers.entries.insert(id, expiry);
     drop(timers);
     program(this, deadline);
-    TimerKey { cpu: this.number(), id }
+    TimerKey {
+        cpu: this.number(),
+        id,
+    }
 }
 
 /// Removes an entry that may have expired already. The hardware keeps its
@@ -67,7 +73,9 @@ pub fn expire(this: &PerCpu) {
     loop {
         let due = {
             let mut timers = this.timers.lock();
-            let Some(entry) = timers.entries.first_entry() else { return };
+            let Some(entry) = timers.entries.first_entry() else {
+                return;
+            };
             let deadline = entry.key().0;
             if deadline > time::now() {
                 drop(timers);

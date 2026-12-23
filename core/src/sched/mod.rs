@@ -191,9 +191,13 @@ unsafe fn switch(this: &'static PerCpu) {
     // SAFETY: the lock is held.
     let queue = unsafe { &mut *this.queue.data_ptr() };
     let now = time::now();
+    this.polling.store(false, Ordering::Relaxed);
     this.need_resched.store(false, Ordering::Relaxed);
     queue.account(this, now);
-    let previous = queue.current.take().expect("a processor always runs a thread");
+    let previous = queue
+        .current
+        .take()
+        .expect("a processor always runs a thread");
     let old = Arc::as_ptr(&previous);
     // SAFETY: the lock protects the states of threads at home here.
     let state = unsafe { &mut *previous.state.get() };
@@ -220,7 +224,8 @@ unsafe fn switch(this: &'static PerCpu) {
     // SAFETY: as above; `choose` has made the thread ours.
     let next_state = unsafe { &mut *next.state.get() };
     next_state.state = State::Running;
-    this.running_rank.store(next_state.effective.rank(now), Ordering::Relaxed);
+    this.running_rank
+        .store(next_state.effective.rank(now), Ordering::Relaxed);
     if next.is_idle() {
         IDLE.fetch_or(this.bit(), Ordering::SeqCst);
     } else {
@@ -261,6 +266,9 @@ unsafe fn switch(this: &'static PerCpu) {
         // not leak into another thread.
         // SAFETY: checked to be a ring 3 address when it was set.
         unsafe { cpu::wrmsr(msr::FS_BASE, next.fs_base.load(Ordering::Relaxed)) };
+    } else {
+        // Keep the address space loaded, but do not take part in its changes.
+        this.lazy.store(true, Ordering::SeqCst);
     }
     queue.leaving = leaving;
     queue.relocate = relocate;
@@ -323,7 +331,10 @@ pub fn exit() -> ! {
         me.domain.thread_ended(&me);
     }
     reschedule(|queue| {
-        let current = queue.current.as_ref().expect("a processor always runs a thread");
+        let current = queue
+            .current
+            .as_ref()
+            .expect("a processor always runs a thread");
         // SAFETY: as above.
         unsafe { (*current.state.get()).state = State::Dead };
         true
@@ -404,7 +415,9 @@ fn place(thread: Arc<Thread>, mut rank: u32, mut affinity: u64, spread: bool) {
     let now = time::now();
     let (target, mut queue) = loop {
         let target = select(this, &thread, rank, affinity, spread);
-        thread.cpu.store(target.id.load(Ordering::Relaxed), Ordering::Release);
+        thread
+            .cpu
+            .store(target.id.load(Ordering::Relaxed), Ordering::Release);
         let queue = target.queue.lock();
         // Profile and affinity may have changed until this lock was taken.
         // SAFETY: protected by the lock from here on.
@@ -418,18 +431,22 @@ fn place(thread: Arc<Thread>, mut rank: u32, mut affinity: u64, spread: bool) {
     let ours = core::ptr::eq(target, this);
     queue.insert(target, thread, false, now);
     let running = target.running_rank.load(Ordering::Relaxed);
-    if rank > running {
-        target.need_resched.store(true, Ordering::Release);
-        if !ours {
-            drop(queue);
-            apic::send(target, trap::RESCHEDULE);
-        }
-    } else if ours {
+    if rank <= running && ours {
         queue.schedule_timer_again(this, now);
-    } else if rank == running && !queue.is_sliced() {
-        // The running thread had no competitor; its slice starts now.
-        target.need_resched.store(true, Ordering::Release);
+    } else if rank > running || rank == running && !queue.is_sliced() {
+        // In the second case the running thread had no competitor before; its
+        // slice starts now.
         drop(queue);
+        ask_to_reschedule(this, target);
+    }
+}
+
+/// Makes a processor choose again. `this` is the calling one, pinned.
+fn ask_to_reschedule(this: &PerCpu, target: &PerCpu) {
+    // Pairs with the idle loop, which ends polling first and looks at the
+    // flag second.
+    target.need_resched.store(true, Ordering::SeqCst);
+    if !core::ptr::eq(this, target) && !target.polling.load(Ordering::SeqCst) {
         apic::send(target, trap::RESCHEDULE);
     }
 }
@@ -463,7 +480,11 @@ fn select(
         if idle == 0 {
             break;
         }
-        let id = if idle & 1 << home != 0 { home } else { idle.trailing_zeros() };
+        let id = if idle & 1 << home != 0 {
+            home
+        } else {
+            idle.trailing_zeros()
+        };
         // Claim it, so that the next wake-up picks another one.
         if IDLE.fetch_and(!(1 << id), Ordering::SeqCst) & 1 << id != 0 {
             return percpu::get(id as usize).expect("online");
@@ -471,7 +492,12 @@ fn select(
     }
     let candidates = || percpu::all().filter(|c| allowed & c.bit() != 0);
     let weakest = candidates()
-        .min_by_key(|c| (c.running_rank.load(Ordering::Relaxed), c.ready.load(Ordering::Relaxed)))
+        .min_by_key(|c| {
+            (
+                c.running_rank.load(Ordering::Relaxed),
+                c.ready.load(Ordering::Relaxed),
+            )
+        })
         .expect("at least one processor is allowed");
     if rank > weakest.running_rank.load(Ordering::Relaxed) {
         return weakest;
@@ -501,7 +527,10 @@ pub fn start(thread: Arc<Thread>) {
 /// `before_user`.
 fn kick_running(thread: &Arc<Thread>) {
     let (home, guard) = lock_home(thread);
-    let runs = guard.current.as_ref().is_some_and(|c| Arc::ptr_eq(c, thread));
+    let runs = guard
+        .current
+        .as_ref()
+        .is_some_and(|c| Arc::ptr_eq(c, thread));
     drop(guard);
     let pinned = Pinned::new();
     if runs && !core::ptr::eq(home, pinned.cpu()) {
@@ -530,14 +559,10 @@ fn set_effective(thread: &Arc<Thread>, effective: Effective) {
     }
     // A running thread reconsiders its place and its timers.
     let react = running || queued_beats(&queue, rank, home);
-    if react {
-        home.need_resched.store(true, Ordering::Release);
-    }
     drop(queue);
     drop(old);
-    let pinned = Pinned::new();
-    if react && !core::ptr::eq(home, pinned.cpu()) {
-        apic::send(home, trap::RESCHEDULE);
+    if react {
+        ask_to_reschedule(Pinned::new().cpu(), home);
     }
 }
 
@@ -555,12 +580,8 @@ fn set_affinity(thread: &Arc<Thread>, affinity: u64) {
     }
     match state.state {
         State::Running => {
-            home.need_resched.store(true, Ordering::Release);
             drop(queue);
-            let pinned = Pinned::new();
-            if !core::ptr::eq(home, pinned.cpu()) {
-                apic::send(home, trap::RESCHEDULE);
-            }
+            ask_to_reschedule(Pinned::new().cpu(), home);
         }
         State::Ready => {
             let thread = queue.remove(home, thread);
@@ -579,7 +600,9 @@ pub fn profile_changed(thread: &Arc<Thread>) {
     const DEPTH: usize = 8;
     let mut thread = thread.clone();
     for _ in 0..DEPTH {
-        let Some(server) = thread.blocked_call().and_then(|call| call.renew()) else { return };
+        let Some(server) = thread.blocked_call().and_then(|call| call.renew()) else {
+            return;
+        };
         thread = server;
     }
 }
@@ -609,17 +632,16 @@ pub fn timer_interrupt(this: &'static PerCpu) {
         queue.schedule_timer_again(this, now);
         drop(queue);
         if let Some(helper) = helper {
-            wake_idle(helper);
+            wake_idle(this, helper);
         }
     }
 }
 
 /// Wakes an idle processor to look for work.
-fn wake_idle(id: u32) {
+fn wake_idle(this: &PerCpu, id: u32) {
     if IDLE.fetch_and(!(1 << id), Ordering::SeqCst) & 1 << id != 0 {
         let helper = percpu::get(id as usize).expect("idle processors are online");
-        helper.need_resched.store(true, Ordering::Release);
-        apic::send(helper, trap::RESCHEDULE);
+        ask_to_reschedule(this, helper);
     }
 }
 
@@ -636,14 +658,57 @@ fn idle_loop() -> ! {
         let this = percpu::this();
         if this.need_resched.load(Ordering::Acquire) {
             reschedule(|_| true);
-        } else if mwait {
+            continue;
+        }
+        if mwait {
             cpu::monitor_and_wait(this.need_resched.as_ptr().cast(), || {
                 !this.need_resched.load(Ordering::Acquire)
             });
-        } else {
-            cpu::enable_and_halt();
+            continue;
         }
+        let start = time::now();
+        if !poll(this, start) {
+            cpu::enable_and_halt();
+            cpu::interrupts_disable();
+        }
+        adapt_polling(this, time::now() - start);
     }
+}
+
+/// Waking a halted virtual processor takes tens of microseconds. Threads that
+/// work for each other on two processors often need the next one within a
+/// few, so look for a moment before halting. Returns whether work arrived.
+fn poll(this: &PerCpu, start: u64) -> bool {
+    let end = start + this.poll_time.get();
+    if end == start {
+        return false;
+    }
+    this.polling.store(true, Ordering::SeqCst);
+    cpu::interrupts_enable();
+    // An interrupt may run another thread in between; `switch` ends polling.
+    while !this.need_resched.load(Ordering::Relaxed) && time::now() < end {
+        cpu::pause();
+    }
+    cpu::interrupts_disable();
+    this.polling.store(false, Ordering::SeqCst);
+    this.need_resched.load(Ordering::SeqCst)
+}
+
+/// Polls only while pauses are short: a longer one ends it at once.
+fn adapt_polling(this: &PerCpu, pause: u64) {
+    const SHORT: u64 = 200_000;
+    const FIRST: u64 = 10_000;
+    const MOST: u64 = 50_000;
+    let time = this.poll_time.get();
+    this.poll_time.set(if pause > SHORT {
+        0
+    } else if time == 0 {
+        FIRST
+    } else if pause > time {
+        (time * 2).min(MOST)
+    } else {
+        time
+    });
 }
 
 /// Creates the kernel's own domain; before any thread exists.
@@ -661,8 +726,10 @@ pub fn start_first(this: &'static PerCpu, thread: Arc<Thread>) {
 /// then on. `own_stack`: the caller's stack is given up.
 pub fn run(this: &'static PerCpu, idle: Arc<Thread>) -> ! {
     cpu::interrupts_disable();
-    idle.cpu.store(this.id.load(Ordering::Relaxed), Ordering::Relaxed);
-    this.current.store(Arc::as_ptr(&idle).cast_mut(), Ordering::Relaxed);
+    idle.cpu
+        .store(this.id.load(Ordering::Relaxed), Ordering::Relaxed);
+    this.current
+        .store(Arc::as_ptr(&idle).cast_mut(), Ordering::Relaxed);
     {
         let mut queue = this.queue.lock();
         // SAFETY: the idle thread is not visible to anyone else yet.
@@ -691,7 +758,10 @@ pub fn prepare_idle(this: &PerCpu) -> u64 {
 }
 
 pub fn take_idle(this: &PerCpu) -> Arc<Thread> {
-    this.idle.lock().take().expect("prepared before the processor was started")
+    this.idle
+        .lock()
+        .take()
+        .expect("prepared before the processor was started")
 }
 
 /// Sleeps in a kernel thread.

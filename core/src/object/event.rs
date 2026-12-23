@@ -12,6 +12,9 @@ pub struct Event {
 
 impl Event {
     pub fn new() -> Result<Arc<Event>> {
-        Arc::try_new(Event { header: Header::new() }).map_err(|_| Error::NoMemory)
+        Arc::try_new(Event {
+            header: Header::new(),
+        })
+        .map_err(|_| Error::NoMemory)
     }
 }

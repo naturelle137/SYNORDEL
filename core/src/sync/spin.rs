@@ -33,7 +33,10 @@ const STUCK_TICKS: u64 = 1 << 37;
 
 impl<T> SpinLock<T> {
     pub const fn new(value: T) -> Self {
-        SpinLock { locked: AtomicBool::new(false), data: UnsafeCell::new(value) }
+        SpinLock {
+            locked: AtomicBool::new(false),
+            data: UnsafeCell::new(value),
+        }
     }
 }
 
@@ -44,7 +47,11 @@ impl<T: ?Sized> SpinLock<T> {
         if self.locked.swap(true, Ordering::Acquire) {
             self.contended();
         }
-        SpinGuard { lock: self, interrupts, _local: PhantomData }
+        SpinGuard {
+            lock: self,
+            interrupts,
+            _local: PhantomData,
+        }
     }
 
     #[cold]
@@ -70,7 +77,11 @@ impl<T: ?Sized> SpinLock<T> {
             cpu::interrupts_restore(interrupts);
             return None;
         }
-        Some(SpinGuard { lock: self, interrupts, _local: PhantomData })
+        Some(SpinGuard {
+            lock: self,
+            interrupts,
+            _local: PhantomData,
+        })
     }
 
     /// Raw access for the scheduler, whose lock is released by another thread

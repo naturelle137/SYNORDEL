@@ -19,7 +19,10 @@ struct Pool {
     created: u64,
 }
 
-static POOL: SpinLock<Pool> = SpinLock::new(Pool { free: Vec::new(), created: 0 });
+static POOL: SpinLock<Pool> = SpinLock::new(Pool {
+    free: Vec::new(),
+    created: 0,
+});
 
 pub struct KernelStack {
     top: u64,
@@ -64,7 +67,6 @@ impl Drop for KernelStack {
 
 /// Whether an address lies in the guard area of a stack.
 pub fn is_guard(address: u64) -> bool {
-    address >= paging::STACK_AREA
-        && address < paging::STACK_AREA + (1 << 39)
+    (paging::STACK_AREA..paging::STACK_AREA + (1 << 39)).contains(&address)
         && address % SLOT < SLOT - STACK_SIZE
 }

@@ -173,13 +173,13 @@ fn map_kernel(root: u64, mut address: u64, mut physical: u64, size: u64, flags: 
 /// map, the image with separate rights per section, nothing else.
 pub fn init(regions: &[MemoryRegion]) {
     let root = kernel_table().expect("memory for the root table");
-    let is_ram = |r: &&MemoryRegion| {
-        !matches!(r.kind, memory_kind::RESERVED | memory_kind::MMIO)
-    };
+    let is_ram = |r: &&MemoryRegion| !matches!(r.kind, memory_kind::RESERVED | memory_kind::MMIO);
     let mut pending: Option<(u64, u64)> = None;
     for region in regions.iter().filter(is_ram) {
-        let (start, end) =
-            (round_down(region.base, PAGE), round_up(region.base + region.size, PAGE));
+        let (start, end) = (
+            round_down(region.base, PAGE),
+            round_up(region.base + region.size, PAGE),
+        );
         // Neighbours share large pages.
         pending = match pending {
             Some((s, e)) if e >= start => Some((s, end.max(e))),
@@ -238,7 +238,13 @@ pub fn map_device(physical: u64, size: u64, mode: CacheMode) -> *mut u8 {
     let address = *next;
     // One unmapped page between neighbours.
     *next += end - start + PAGE;
-    map_kernel(kernel_root(), address, start, end - start, KERNEL_DATA | cache_bits(mode));
+    map_kernel(
+        kernel_root(),
+        address,
+        start,
+        end - start,
+        KERNEL_DATA | cache_bits(mode),
+    );
     (address + (physical - start)) as *mut u8
 }
 

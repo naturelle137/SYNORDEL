@@ -52,7 +52,11 @@ pub struct Header {
 impl Header {
     pub fn new() -> Self {
         OBJECTS.fetch_add(1, Ordering::Relaxed);
-        Header { koid: new_koid(), handles: AtomicU32::new(0), signals: Signals::new() }
+        Header {
+            koid: new_koid(),
+            handles: AtomicU32::new(0),
+            signals: Signals::new(),
+        }
     }
 
     pub fn has_handles(&self) -> bool {

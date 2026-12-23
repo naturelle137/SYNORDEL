@@ -96,9 +96,14 @@ pub fn map(a: &Arguments) -> Outcome {
         write: rights.contains(Rights::WRITE),
         execute: rights.contains(Rights::EXECUTE),
     };
-    let placement = Placement { address: a[4], fixed: flags & memory_flags::FIXED != 0 };
+    let placement = Placement {
+        address: a[4],
+        fixed: flags & memory_flags::FIXED != 0,
+    };
     let protection = check_protection(protection(flags))?;
-    Ok(domain.space.map(memory, a[2], a[3], placement, protection, limit, lease)?)
+    Ok(domain
+        .space
+        .map(memory, a[2], a[3], placement, protection, limit, lease)?)
 }
 
 pub fn unmap(a: &Arguments) -> Outcome {
@@ -113,7 +118,9 @@ pub fn protect(a: &Arguments) -> Outcome {
     if flags & !PROTECTION != 0 {
         return Err(Error::Invalid.into());
     }
-    domain.space.protect(a[1], a[2], check_protection(protection(flags))?)?;
+    domain
+        .space
+        .protect(a[1], a[2], check_protection(protection(flags))?)?;
     Ok(0)
 }
 

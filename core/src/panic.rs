@@ -56,7 +56,11 @@ pub fn stop(rip: u64, rsp: u64, describe: impl FnOnce(&mut dyn Write)) -> ! {
     describe(&mut out);
     if sched::is_running() {
         let thread = sched::current();
-        let _ = write!(out, "\nthread \"{}\" of \"{}\"", thread.name, thread.domain.name);
+        let _ = write!(
+            out,
+            "\nthread \"{}\" of \"{}\"",
+            thread.name, thread.domain.name
+        );
     }
     let _ = write!(out, "\ncalls:");
     if rip != 0 {

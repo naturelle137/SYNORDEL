@@ -32,8 +32,10 @@ pub fn now() -> u64 {
 
 /// Counter value at or just after a point in time.
 pub fn ticks_at(ns: u64) -> u64 {
-    let ticks = u128::from(ns) * u128::from(TO_TICKS.load(Ordering::Relaxed)) >> SHIFT;
-    u64::try_from(ticks).unwrap_or(u64::MAX).saturating_add(BASE.load(Ordering::Relaxed) + 1)
+    let ticks = (u128::from(ns) * u128::from(TO_TICKS.load(Ordering::Relaxed))) >> SHIFT;
+    u64::try_from(ticks)
+        .unwrap_or(u64::MAX)
+        .saturating_add(BASE.load(Ordering::Relaxed) + 1)
 }
 
 pub fn wall_clock() -> u64 {
@@ -54,8 +56,15 @@ pub fn spin(ns: u64) {
 
 /// Independent clock with a known rate.
 enum Reference {
-    Hpet { counter: *const u64, hz: u64, mask: u64 },
-    PowerTimer { port: u16, mask: u64 },
+    Hpet {
+        counter: *const u64,
+        hz: u64,
+        mask: u64,
+    },
+    PowerTimer {
+        port: u16,
+        mask: u64,
+    },
 }
 
 impl Reference {
@@ -69,7 +78,11 @@ impl Reference {
                 if femtoseconds != 0 && femtoseconds <= 100_000_000 {
                     let configuration = registers.add(2);
                     configuration.write_volatile(configuration.read_volatile() | 1);
-                    let mask = if capabilities & 1 << 13 != 0 { u64::MAX } else { 0xffff_ffff };
+                    let mask = if capabilities & 1 << 13 != 0 {
+                        u64::MAX
+                    } else {
+                        0xffff_ffff
+                    };
                     return Some(Reference::Hpet {
                         counter: registers.add(0xf0 / 8),
                         hz: 1_000_000_000_000_000 / femtoseconds,
@@ -78,10 +91,12 @@ impl Reference {
                 }
             }
         }
-        platform.power_timer.map(|(port, wide)| Reference::PowerTimer {
-            port,
-            mask: if wide { 0xffff_ffff } else { 0xff_ffff },
-        })
+        platform
+            .power_timer
+            .map(|(port, wide)| Reference::PowerTimer {
+                port,
+                mask: if wide { 0xffff_ffff } else { 0xff_ffff },
+            })
     }
 
     fn hz(&self) -> u64 {
@@ -167,9 +182,19 @@ pub fn init(platform: &Platform, unix_seconds: u64) {
         (None, Some(reported)) => (reported, "reported, not verified"),
         (None, None) => panic!("no reference clock: neither HPET, ACPI timer nor CPUID"),
     };
-    TO_NS.store(((u128::from(SECOND) << SHIFT) / u128::from(hz)) as u64, Ordering::Relaxed);
-    TO_TICKS.store(((u128::from(hz) << SHIFT) / u128::from(SECOND)) as u64, Ordering::Relaxed);
+    TO_NS.store(
+        ((u128::from(SECOND) << SHIFT) / u128::from(hz)) as u64,
+        Ordering::Relaxed,
+    );
+    TO_TICKS.store(
+        ((u128::from(hz) << SHIFT) / u128::from(SECOND)) as u64,
+        Ordering::Relaxed,
+    );
     BASE.store(cpu::rdtsc_ordered(), Ordering::Relaxed);
     WALL.store(unix_seconds * SECOND, Ordering::Relaxed);
-    crate::log!("time: counter {}.{:03} MHz ({source})", hz / 1_000_000, hz / 1000 % 1000);
+    crate::log!(
+        "time: counter {}.{:03} MHz ({source})",
+        hz / 1_000_000,
+        hz / 1000 % 1000
+    );
 }

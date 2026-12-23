@@ -73,7 +73,10 @@ pub fn landing(rip: u64) -> Option<u64> {
         let end = (&raw const __ex_table_end).cast::<[u64; 3]>();
         core::slice::from_raw_parts(start, end.offset_from(start) as usize)
     };
-    table.iter().find(|e| (e[0]..e[1]).contains(&rip)).map(|e| e[2])
+    table
+        .iter()
+        .find(|e| (e[0]..e[1]).contains(&rip))
+        .map(|e| e[2])
 }
 
 /// Checks that a range lies in the ring 3 half.

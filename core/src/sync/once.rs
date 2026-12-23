@@ -15,7 +15,10 @@ unsafe impl<T: Send + Sync> Sync for Once<T> {}
 
 impl<T> Once<T> {
     pub const fn new() -> Self {
-        Once { ready: AtomicBool::new(false), value: UnsafeCell::new(MaybeUninit::uninit()) }
+        Once {
+            ready: AtomicBool::new(false),
+            value: UnsafeCell::new(MaybeUninit::uninit()),
+        }
     }
 
     /// Called by the boot processor before anyone else can see the value.
@@ -30,7 +33,9 @@ impl<T> Once<T> {
 
     pub fn get(&self) -> Option<&T> {
         // SAFETY: `ready` proves the value was written.
-        self.ready.load(Ordering::Acquire).then(|| unsafe { (*self.value.get()).assume_init_ref() })
+        self.ready
+            .load(Ordering::Acquire)
+            .then(|| unsafe { (*self.value.get()).assume_init_ref() })
     }
 }
 

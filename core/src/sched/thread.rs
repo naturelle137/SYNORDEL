@@ -94,7 +94,9 @@ impl Thread {
         } else {
             (None, None)
         };
-        let context = stack.as_ref().map_or(0, |s| super::initial_context(s.top()));
+        let context = stack
+            .as_ref()
+            .map_or(0, |s| super::initial_context(s.top()));
         Arc::try_new(Thread {
             header: Header::new(),
             name,
@@ -112,7 +114,10 @@ impl Thread {
             own_level: AtomicU8::new(profile.level),
             state: UnsafeCell::new(SchedState::new(profile.clone())),
             context: UnsafeCell::new(context),
-            inheritance: SpinLock::new(Inheritance { own: profile, lent: Vec::new() }),
+            inheritance: SpinLock::new(Inheritance {
+                own: profile,
+                lent: Vec::new(),
+            }),
             blocked_call: SpinLock::new(None),
             cpu_ns: AtomicU64::new(0),
             _charge: charge,
@@ -123,20 +128,46 @@ impl Thread {
     pub fn new_user(name: Name, domain: &Arc<Domain>) -> Result<Arc<Thread>> {
         let stack = KernelStack::new()?;
         let profile = Effective::level(Class::Normal, 8);
-        Self::build(name, domain, Body::User(SpinLock::new(None)), Some(stack), profile)
+        Self::build(
+            name,
+            domain,
+            Body::User(SpinLock::new(None)),
+            Some(stack),
+            profile,
+        )
     }
 
-    pub fn new_kernel(name: &str, profile: Effective, f: fn(usize), arg: usize) -> Result<Arc<Thread>> {
+    pub fn new_kernel(
+        name: &str,
+        profile: Effective,
+        f: fn(usize),
+        arg: usize,
+    ) -> Result<Arc<Thread>> {
         let stack = KernelStack::new()?;
-        Self::build(Name::new(name), super::kernel_domain(), Body::Kernel(f, arg), Some(stack), profile)
+        Self::build(
+            Name::new(name),
+            super::kernel_domain(),
+            Body::Kernel(f, arg),
+            Some(stack),
+            profile,
+        )
     }
 
     /// `own_stack` false: the caller's current stack becomes the idle thread.
     pub(super) fn new_idle(own_stack: bool) -> Arc<Thread> {
         let stack = own_stack.then(|| KernelStack::new().expect("memory for an idle thread"));
-        let profile = Effective { level: 0, budget: None };
-        Self::build(Name::new("idle"), super::kernel_domain(), Body::Idle, stack, profile)
-            .expect("memory for an idle thread")
+        let profile = Effective {
+            level: 0,
+            budget: None,
+        };
+        Self::build(
+            Name::new("idle"),
+            super::kernel_domain(),
+            Body::Idle,
+            stack,
+            profile,
+        )
+        .expect("memory for an idle thread")
     }
 
     pub fn is_idle(&self) -> bool {
@@ -149,7 +180,11 @@ impl Thread {
 
     /// Marks the thread as started; it can happen only once.
     pub fn claim_start(&self) -> Result<()> {
-        if self.started.swap(true, Ordering::AcqRel) { Err(Error::BadState) } else { Ok(()) }
+        if self.started.swap(true, Ordering::AcqRel) {
+            Err(Error::BadState)
+        } else {
+            Ok(())
+        }
     }
 
     /// Ends the thread as soon as it is about to enter ring 3.
@@ -190,7 +225,9 @@ impl Thread {
 
     pub fn take_back(self: &Arc<Self>, call: usize) {
         let mut inheritance = self.inheritance.lock();
-        let Some(at) = inheritance.lent.iter().position(|(id, _)| *id == call) else { return };
+        let Some(at) = inheritance.lent.iter().position(|(id, _)| *id == call) else {
+            return;
+        };
         let removed = inheritance.lent.swap_remove(at);
         super::set_effective(self, inheritance.combined());
         drop(inheritance);

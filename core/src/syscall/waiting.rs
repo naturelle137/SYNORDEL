@@ -101,7 +101,10 @@ pub fn unwatch(a: &Arguments) -> Outcome {
     let me = caller();
     let port: Arc<Port> = me.domain.handles.get(handle(a[0]), Rights::WRITE)?;
     // Works with a revoked handle too: it only takes something away.
-    let object = me.domain.handles.with(handle(a[1]), |h| Ok(h.object().clone()))?;
+    let object = me
+        .domain
+        .handles
+        .with(handle(a[1]), |h| Ok(h.object().clone()))?;
     port.unwatch(&object, a[2])?;
     Ok(0)
 }
@@ -121,7 +124,11 @@ pub fn signal(a: &Arguments) -> Outcome {
 }
 
 pub fn create_port(_: &Arguments) -> Outcome {
-    Ok(caller().domain.grant(Port::new()?, Rights::ALL, None)?.0.into())
+    Ok(caller()
+        .domain
+        .grant(Port::new()?, Rights::ALL, None)?
+        .0
+        .into())
 }
 
 pub fn queue(a: &Arguments) -> Outcome {
@@ -159,11 +166,19 @@ pub fn wait_port(a: &Arguments) -> Outcome {
 }
 
 pub fn create_event(_: &Arguments) -> Outcome {
-    Ok(caller().domain.grant(Event::new()?, Rights::ALL, None)?.0.into())
+    Ok(caller()
+        .domain
+        .grant(Event::new()?, Rights::ALL, None)?
+        .0
+        .into())
 }
 
 pub fn create_timer(_: &Arguments) -> Outcome {
-    Ok(caller().domain.grant(Timer::new()?, Rights::ALL, None)?.0.into())
+    Ok(caller()
+        .domain
+        .grant(Timer::new()?, Rights::ALL, None)?
+        .0
+        .into())
 }
 
 pub fn set_timer(a: &Arguments) -> Outcome {

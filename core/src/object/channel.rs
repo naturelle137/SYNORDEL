@@ -69,13 +69,15 @@ impl Message {
     fn empty(len: usize, account: Option<&Arc<Account>>) -> Result<Box<Message>> {
         let outside = if len > INLINE { len } else { 0 };
         let charge = match account {
-            Some(account) => {
-                Some(Charge::new(account, (size_of::<Message>() + outside) as u64)?)
-            }
+            Some(account) => Some(Charge::new(
+                account,
+                (size_of::<Message>() + outside) as u64,
+            )?),
             None => None,
         };
         let mut heap = Vec::new();
-        heap.try_reserve_exact(outside).map_err(|_| Error::NoMemory)?;
+        heap.try_reserve_exact(outside)
+            .map_err(|_| Error::NoMemory)?;
         Box::try_new(Message {
             next: None,
             handles: Vec::new(),
@@ -103,11 +105,18 @@ impl Message {
     }
 
     pub fn info(&self) -> ReadInfo {
-        ReadInfo { bytes: self.len as u32, handles: self.handles.len() as u32 }
+        ReadInfo {
+            bytes: self.len as u32,
+            handles: self.handles.len() as u32,
+        }
     }
 
     fn channels(&self) -> usize {
-        self.handles.iter().flatten().filter(|h| matches!(h.object(), Object::Channel(_))).count()
+        self.handles
+            .iter()
+            .flatten()
+            .filter(|h| matches!(h.object(), Object::Channel(_)))
+            .count()
     }
 }
 
@@ -167,7 +176,9 @@ impl Call {
         let server = {
             let mut lending = self.lending.lock();
             lending.finished = true;
-            let Some(server) = lending.server.take() else { return };
+            let Some(server) = lending.server.take() else {
+                return;
+            };
             server.take_back(self.id());
             server
         };
@@ -229,7 +240,13 @@ pub fn create() -> Result<[End; 2]> {
     for header in &pair.headers {
         header.signals.assign(0, signals::WRITABLE);
     }
-    Ok([End { pair: pair.clone(), side: 0 }, End { pair, side: 1 }])
+    Ok([
+        End {
+            pair: pair.clone(),
+            side: 0,
+        },
+        End { pair, side: 1 },
+    ])
 }
 
 pub enum ReadError {
@@ -244,7 +261,10 @@ impl End {
     }
 
     pub fn peer(&self) -> End {
-        End { pair: self.pair.clone(), side: 1 - self.side }
+        End {
+            pair: self.pair.clone(),
+            side: 1 - self.side,
+        }
     }
 
     fn is(&self, other: &End) -> bool {
@@ -333,7 +353,9 @@ impl End {
         side.channels += message.channels();
         side.queue.push_back(message);
         if side.queue.len() == CHANNEL_QUEUE_LIMIT {
-            self.pair.headers[self.side].signals.assign(signals::WRITABLE, 0);
+            self.pair.headers[self.side]
+                .signals
+                .assign(signals::WRITABLE, 0);
         }
         let header = &self.pair.headers[peer];
         header.signals.assign(0, signals::READABLE);
@@ -354,7 +376,11 @@ impl End {
         let side = &mut sides[self.side];
         side.note_reader(&me);
         let Some(first) = side.queue.front() else {
-            let error = if peer_closed { Error::PeerClosed } else { Error::Empty };
+            let error = if peer_closed {
+                Error::PeerClosed
+            } else {
+                Error::Empty
+            };
             return Err(ReadError::Other(error));
         };
         if first.len > bytes || first.handles.len() > handles {
@@ -373,7 +399,10 @@ impl End {
         // Whoever reads a request works on behalf of the caller. If the call
         // has ended already, there is nothing to inherit.
         let call = message.call.take().filter(|call| {
-            sides[1 - self.side].calls.iter().any(|c| Arc::ptr_eq(c, call))
+            sides[1 - self.side]
+                .calls
+                .iter()
+                .any(|c| Arc::ptr_eq(c, call))
         });
         drop(sides);
         if room {
@@ -418,7 +447,10 @@ impl End {
             caller: me.clone(),
             token,
             answer: SpinLock::new(None),
-            lending: SpinLock::new(Lending { server: None, finished: false }),
+            lending: SpinLock::new(Lending {
+                server: None,
+                finished: false,
+            }),
         }) {
             Ok(call) => call,
             Err(_) => {

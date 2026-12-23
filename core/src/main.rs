@@ -75,8 +75,15 @@ extern "C" fn start(info: *const BootInfo) -> ! {
     log::serial::init();
     // SAFETY: the loader passes a pointer into the physical map.
     let info = unsafe { &*info };
-    assert!(info.magic == BOOT_MAGIC && info.version == BOOT_VERSION, "unknown loader");
-    log!("Synordel Core {}, generation {}", env!("CARGO_PKG_VERSION"), info.generation);
+    assert!(
+        info.magic == BOOT_MAGIC && info.version == BOOT_VERSION,
+        "unknown loader"
+    );
+    log!(
+        "Synordel Core {}, generation {}",
+        env!("CARGO_PKG_VERSION"),
+        info.generation
+    );
 
     // SAFETY: address and count come from the loader.
     let regions = unsafe {
@@ -137,9 +144,15 @@ fn require_features() {
     let list = missing.join(", ");
     log!("cpu: missing {list}");
     if let Some(mut page) = screen::Page::open("This processor is not supported") {
-        let _ = writeln!(page, "Synordel needs an x86-64-v3 processor (2013 or later).");
+        let _ = writeln!(
+            page,
+            "Synordel needs an x86-64-v3 processor (2013 or later)."
+        );
         let _ = writeln!(page, "Missing: {list}");
-        let _ = writeln!(page, "\nIn a virtual machine, pass the host processor through.");
+        let _ = writeln!(
+            page,
+            "\nIn a virtual machine, pass the host processor through."
+        );
     }
     if init::is_test() {
         power::exit_test(false);
@@ -152,7 +165,10 @@ fn main(_: usize) {
     let boot_regions = init::regions();
     smp::start_others(&PLATFORM, boot_regions);
     // The loader's stack and tables are not in use any more.
-    for region in boot_regions.iter().filter(|r| r.kind == memory_kind::LOADER_RECLAIMABLE) {
+    for region in boot_regions
+        .iter()
+        .filter(|r| r.kind == memory_kind::LOADER_RECLAIMABLE)
+    {
         frames::add_region(region.base, region.size);
     }
     let usage = frames::usage();

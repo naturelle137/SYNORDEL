@@ -30,7 +30,11 @@ pub enum Target {
     /// `object_watch`: one packet with this key. The reference to the object
     /// is circular until the observer fires or the last capability of the
     /// port or the object goes.
-    Port { port: Weak<Port>, object: Object, key: u64 },
+    Port {
+        port: Weak<Port>,
+        object: Object,
+        key: u64,
+    },
 }
 
 impl Observer {
@@ -51,13 +55,20 @@ impl Observer {
 
     /// Delivers `bits`, at most once. Called without locks of the object.
     pub fn fire(self: &Arc<Self>, bits: u32) {
-        if self.seen.compare_exchange(0, bits, Ordering::AcqRel, Ordering::Relaxed).is_err() {
+        if self
+            .seen
+            .compare_exchange(0, bits, Ordering::AcqRel, Ordering::Relaxed)
+            .is_err()
+        {
             return;
         }
         match &self.target {
             Target::Thread(thread, token) => {
-                let reason =
-                    if bits == signals::REVOKED { Wake::Revoked } else { Wake::Signaled };
+                let reason = if bits == signals::REVOKED {
+                    Wake::Revoked
+                } else {
+                    Wake::Signaled
+                };
                 thread.wake(*token, reason);
             }
             Target::Port { port, .. } => {
@@ -76,7 +87,10 @@ pub struct Signals {
 
 impl Signals {
     pub fn new() -> Self {
-        Signals { bits: AtomicU32::new(0), observers: SpinLock::new(Vec::new()) }
+        Signals {
+            bits: AtomicU32::new(0),
+            observers: SpinLock::new(Vec::new()),
+        }
     }
 
     pub fn bits(&self) -> u32 {
@@ -105,7 +119,9 @@ impl Signals {
             let (observer, bits) = {
                 let mut observers = self.observers.lock();
                 let bits = self.bits();
-                let Some(at) = observers.iter().position(|o| o.mask & bits != 0) else { return };
+                let Some(at) = observers.iter().position(|o| o.mask & bits != 0) else {
+                    return;
+                };
                 (observers.remove(at), bits)
             };
             observer.fire(bits);

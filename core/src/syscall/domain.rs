@@ -21,8 +21,11 @@ pub fn create(a: &Arguments) -> Outcome {
     let me = caller();
     let (_, lease) = super::device::authority(&me, a[0], authority::DOMAINS)?;
     let name = read_name(a[1], a[2])?;
-    let options: DomainOptions =
-        if a[3] == 0 { DomainOptions::default() } else { usercopy::read(a[3])? };
+    let options: DomainOptions = if a[3] == 0 {
+        DomainOptions::default()
+    } else {
+        usercopy::read(a[3])?
+    };
     if options.flags != 0 {
         return Err(Error::Invalid.into());
     }
@@ -41,7 +44,11 @@ fn entry(address: u64, stack_top: u64, arguments: [u64; 2]) -> Result<Entry> {
     if !valid {
         return Err(Error::Invalid);
     }
-    Ok(Entry { address, stack: stack_top - 8, arguments })
+    Ok(Entry {
+        address,
+        stack: stack_top - 8,
+        arguments,
+    })
 }
 
 pub fn start(a: &Arguments) -> Outcome {
@@ -51,7 +58,9 @@ pub fn start(a: &Arguments) -> Outcome {
     let thread: Arc<Thread> = table.get(handle(a[1]), Rights::MANAGE)?;
     let entry = entry(a[2], a[3], [0, a[5]])?;
     if a[4] == 0 {
-        domain.start(&thread, entry, None).map_err(|(error, _)| error)?;
+        domain
+            .start(&thread, entry, None)
+            .map_err(|(error, _)| error)?;
         return Ok(0);
     }
     let raws = [handle(a[4])];
@@ -143,7 +152,11 @@ pub fn thread_self(_: &Arguments) -> Outcome {
 
 pub fn domain_self(_: &Arguments) -> Outcome {
     let me = caller();
-    Ok(me.domain.grant(me.domain.clone(), Rights::ALL, None)?.0.into())
+    Ok(me
+        .domain
+        .grant(me.domain.clone(), Rights::ALL, None)?
+        .0
+        .into())
 }
 
 pub fn set_tls(a: &Arguments) -> Outcome {

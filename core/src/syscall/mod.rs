@@ -123,7 +123,10 @@ pub extern "C" fn dispatch(
     sched::before_user();
     match outcome {
         Ok(value) => Return { status: 0, value },
-        Err(failure) => Return { status: failure.error as u64, value: failure.value },
+        Err(failure) => Return {
+            status: failure.error as u64,
+            value: failure.value,
+        },
     }
 }
 

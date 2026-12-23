@@ -21,7 +21,11 @@ impl Handle {
     pub fn new(object: impl Into<Object>, rights: Rights, lease: Option<Arc<LeaseNode>>) -> Self {
         let object = object.into();
         object.header().handles.fetch_add(1, Ordering::Relaxed);
-        Handle { object, rights, lease }
+        Handle {
+            object,
+            rights,
+            lease,
+        }
     }
 
     pub fn object(&self) -> &Object {
@@ -65,7 +69,11 @@ impl Handle {
     }
 
     pub fn duplicate(&self, wanted: Rights) -> Result<Handle> {
-        Ok(Handle::new(self.object.clone(), self.reduced(wanted)?, self.lease.clone()))
+        Ok(Handle::new(
+            self.object.clone(),
+            self.reduced(wanted)?,
+            self.lease.clone(),
+        ))
     }
 
     /// Reference for the duration of an operation.

@@ -37,7 +37,10 @@ pub fn init(info: &Framebuffer) {
         && bytes <= info.size;
     if usable {
         let pixels = paging::map_device(info.base, bytes, CacheMode::WriteCombining).cast();
-        SCREEN.set(Screen { pixels, info: *info });
+        SCREEN.set(Screen {
+            pixels,
+            info: *info,
+        });
     }
 }
 
@@ -81,7 +84,12 @@ impl Page {
                 screen.put(x, y, ink);
             }
         }
-        let mut page = Page { screen, x: MARGIN, y: MARGIN, colour: screen.native(LIGHT_BLUE) };
+        let mut page = Page {
+            screen,
+            x: MARGIN,
+            y: MARGIN,
+            colour: screen.native(LIGHT_BLUE),
+        };
         let _ = writeln!(page, "{title}\n");
         page.colour = screen.native(FROST);
         Some(page)
@@ -89,7 +97,9 @@ impl Page {
 
     fn glyph(&mut self, character: char) {
         let index = (character as usize).wrapping_sub(0x20);
-        let glyph = font::GLYPHS.get(index).unwrap_or(&font::GLYPHS['?' as usize - 0x20]);
+        let glyph = font::GLYPHS
+            .get(index)
+            .unwrap_or(&font::GLYPHS['?' as usize - 0x20]);
         for (row, bits) in glyph.iter().enumerate() {
             for column in 0..font::WIDTH {
                 if bits & 1 << column != 0 {

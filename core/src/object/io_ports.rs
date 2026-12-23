@@ -19,13 +19,19 @@ impl IoPorts {
         if count == 0 || base.checked_add(count).is_none_or(|end| end > 0x1_0000) {
             return Err(Error::Invalid);
         }
-        Arc::try_new(IoPorts { header: Header::new(), base: base as u16, count: count as u32 })
-            .map_err(|_| Error::NoMemory)
+        Arc::try_new(IoPorts {
+            header: Header::new(),
+            base: base as u16,
+            count: count as u32,
+        })
+        .map_err(|_| Error::NoMemory)
     }
 
     fn port(&self, offset: u64, width: u64) -> Result<u16> {
         if !matches!(width, 1 | 2 | 4)
-            || offset.checked_add(width).is_none_or(|end| end > u64::from(self.count))
+            || offset
+                .checked_add(width)
+                .is_none_or(|end| end > u64::from(self.count))
         {
             return Err(Error::Invalid);
         }

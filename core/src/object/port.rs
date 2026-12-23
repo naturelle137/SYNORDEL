@@ -70,7 +70,11 @@ impl Port {
         let observer = Arc::try_new(Observer {
             mask,
             seen: AtomicU32::new(0),
-            target: Target::Port { port: Arc::downgrade(self), object: object.clone(), key },
+            target: Target::Port {
+                port: Arc::downgrade(self),
+                object: object.clone(),
+                key,
+            },
             lease: Once::new(),
         })
         .map_err(|_| Error::NoMemory)?;
@@ -85,7 +89,10 @@ impl Port {
             // Room for all packets that can fire: delivery cannot fail.
             let needed = inner.watches.len() + 1 + inner.user;
             let missing = needed.saturating_sub(inner.queue.len());
-            inner.queue.try_reserve(missing).map_err(|_| Error::NoMemory)?;
+            inner
+                .queue
+                .try_reserve(missing)
+                .map_err(|_| Error::NoMemory)?;
             inner.watches.insert((koid, key), observer.clone());
         }
         if let Some(node) = lease {
@@ -139,9 +146,10 @@ impl Port {
             let mut inner = self.inner.lock();
             // A packet that is queued already is still delivered.
             let queued = |inner: &Inner, id: (u64, u64)| {
-                inner.queue.iter().any(
-                    |q| matches!(q, Queued::Signal { koid, key, .. } if (*koid, *key) == id),
-                )
+                inner
+                    .queue
+                    .iter()
+                    .any(|q| matches!(q, Queued::Signal { koid, key, .. } if (*koid, *key) == id))
             };
             match Self::is_registered(&inner, observer) {
                 Some(id) if !queued(&inner, id) => inner.watches.remove(&id),
@@ -154,8 +162,14 @@ impl Port {
     /// Queues the packet of a watch that fired.
     pub fn deliver(&self, observer: &Arc<Observer>, bits: u32) {
         let mut inner = self.inner.lock();
-        let Some((koid, key)) = Self::is_registered(&inner, observer) else { return };
-        inner.queue.push_back(Queued::Signal { koid, key, signals: bits });
+        let Some((koid, key)) = Self::is_registered(&inner, observer) else {
+            return;
+        };
+        inner.queue.push_back(Queued::Signal {
+            koid,
+            key,
+            signals: bits,
+        });
         self.header.signals.assign(0, signals::READABLE);
         Self::wake_one(inner);
         self.header.signals.notify();
@@ -183,9 +197,15 @@ impl Port {
         // Keep the room reserved for watches.
         let needed = inner.watches.len() + 1 + inner.user;
         let missing = needed.saturating_sub(inner.queue.len());
-        inner.queue.try_reserve(missing).map_err(|_| Error::NoMemory)?;
+        inner
+            .queue
+            .try_reserve(missing)
+            .map_err(|_| Error::NoMemory)?;
         inner.user += 1;
-        inner.queue.push_back(Queued::User(Packet { kind: PacketKind::User as u32, ..packet }));
+        inner.queue.push_back(Queued::User(Packet {
+            kind: PacketKind::User as u32,
+            ..packet
+        }));
         self.header.signals.assign(0, signals::READABLE);
         Self::wake_one(inner);
         self.header.signals.notify();
@@ -240,9 +260,10 @@ impl Port {
             if reason != Wake::Signaled {
                 let removed = {
                     let mut inner = self.inner.lock();
-                    let found = inner.waiters.iter().position(|(t, k)| {
-                        Arc::ptr_eq(t, &me) && *k == token
-                    });
+                    let found = inner
+                        .waiters
+                        .iter()
+                        .position(|(t, k)| Arc::ptr_eq(t, &me) && *k == token);
                     found.and_then(|at| inner.waiters.remove(at))
                 };
                 drop(removed);
@@ -255,7 +276,9 @@ impl Port {
         let mut count = 0;
         while count < out.len() {
             let mut inner = self.inner.lock();
-            let Some(queued) = inner.queue.pop_front() else { break };
+            let Some(queued) = inner.queue.pop_front() else {
+                break;
+            };
             let mut consumed = None;
             out[count] = match queued {
                 Queued::User(packet) => {
@@ -264,7 +287,12 @@ impl Port {
                 }
                 Queued::Signal { koid, key, signals } => {
                     consumed = inner.watches.remove(&(koid, key));
-                    Packet { key, kind: PacketKind::Signal as u32, signals, data: [0; 2] }
+                    Packet {
+                        key,
+                        kind: PacketKind::Signal as u32,
+                        signals,
+                        data: [0; 2],
+                    }
                 }
             };
             count += 1;

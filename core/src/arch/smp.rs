@@ -197,13 +197,17 @@ pub fn start_others(platform: &Platform, regions: &[MemoryRegion]) {
         }
         // The kernel half, and the first 2 MiB where the code itself is.
         let kernel = physical_to_virtual(paging::kernel_root()).cast::<u64>();
-        table(1).add(256).copy_from_nonoverlapping(kernel.add(256), 256);
-        table(1).write(base + 2 * PAGE | 3);
-        table(2).write(base + 3 * PAGE | 3);
+        table(1)
+            .add(256)
+            .copy_from_nonoverlapping(kernel.add(256), 256);
+        table(1).write((base + 2 * PAGE) | 3);
+        table(2).write((base + 3 * PAGE) | 3);
         table(3).write(0x83);
 
         let set = |symbol: *const u8, value: u64| {
-            code.add(offset(symbol)).cast::<u64>().write_unaligned(value);
+            code.add(offset(symbol))
+                .cast::<u64>()
+                .write_unaligned(value);
         };
         set(&raw const smp_root, base + PAGE);
         set(&raw const smp_entry, processor_main as *const () as u64);

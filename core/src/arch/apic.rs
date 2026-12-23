@@ -55,7 +55,10 @@ fn read(register: u32) -> u32 {
         if X2APIC.load(Ordering::Relaxed) {
             cpu::rdmsr(msr::X2APIC + (register >> 4)) as u32
         } else {
-            REGISTERS.load(Ordering::Relaxed).byte_add(register as usize).read_volatile()
+            REGISTERS
+                .load(Ordering::Relaxed)
+                .byte_add(register as usize)
+                .read_volatile()
         }
     }
 }
@@ -66,7 +69,10 @@ fn write(register: u32, value: u32) {
         if X2APIC.load(Ordering::Relaxed) {
             cpu::wrmsr(msr::X2APIC + (register >> 4), value.into());
         } else {
-            REGISTERS.load(Ordering::Relaxed).byte_add(register as usize).write_volatile(value);
+            REGISTERS
+                .load(Ordering::Relaxed)
+                .byte_add(register as usize)
+                .write_volatile(value);
         }
     }
 }
@@ -126,19 +132,34 @@ pub fn calibrate() {
         let elapsed = time::now() - start;
         write(reg::INITIAL_COUNT, 0);
         write(reg::TIMER, trap::TIMER.into());
-        TIMER_HZ.store(u64::from(count) * 1_000_000_000 / elapsed, Ordering::Relaxed);
+        TIMER_HZ.store(
+            u64::from(count) * 1_000_000_000 / elapsed,
+            Ordering::Relaxed,
+        );
     }
     crate::log!(
         "apic: {}, timer {}",
-        if X2APIC.load(Ordering::Relaxed) { "x2APIC" } else { "xAPIC" },
-        if TSC_DEADLINE.load(Ordering::Relaxed) { "by deadline" } else { "one-shot" }
+        if X2APIC.load(Ordering::Relaxed) {
+            "x2APIC"
+        } else {
+            "xAPIC"
+        },
+        if TSC_DEADLINE.load(Ordering::Relaxed) {
+            "by deadline"
+        } else {
+            "one-shot"
+        }
     );
 }
 
 /// Identity of the calling processor.
 pub fn id() -> u32 {
     let id = read(reg::ID);
-    if X2APIC.load(Ordering::Relaxed) { id } else { id >> 24 }
+    if X2APIC.load(Ordering::Relaxed) {
+        id
+    } else {
+        id >> 24
+    }
 }
 
 /// Fires the timer interrupt at `deadline` (ns). Interrupts are off.
@@ -191,7 +212,10 @@ fn command(destination: u32, value: u32) {
 
 /// Sends an interrupt to another processor.
 pub fn send(target: &PerCpu, vector: u8) {
-    command(target.apic_id.load(Ordering::Relaxed), ASSERT | u32::from(vector));
+    command(
+        target.apic_id.load(Ordering::Relaxed),
+        ASSERT | u32::from(vector),
+    );
 }
 
 /// Stops every other processor, whatever it does.
