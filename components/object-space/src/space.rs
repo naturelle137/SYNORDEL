@@ -107,6 +107,8 @@ pub enum Message {
     Center(ObjectId),
     ShowGraph(ObjectId),
 
+    /// To the field, with what is in it marked.
+    Find,
     Search(String),
     Scope(bool),
     SearchNow,
@@ -1200,6 +1202,7 @@ impl ObjectSpace {
                 return self.react(Message::Center(id), cx);
             }
 
+            Message::Find => return Task::focus("search"),
             Message::Search(query) => {
                 let began = !self.is_searching();
                 self.query = query;

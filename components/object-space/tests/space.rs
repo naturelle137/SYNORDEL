@@ -192,7 +192,7 @@ fn every_view_of_a_collection() {
             app.save("object-space", "days");
             app.press("Pflanzplan").await;
             app.keys("Ctrl+4").await;
-            app.expect("abgeleitet von").await;
+            app.expect("entstanden aus").await;
             app.save("object-space", "graph");
             assert!(app.repaint_error().0 <= 2);
         })
@@ -206,14 +206,13 @@ fn searching_marks_what_it_has_found() {
         let (system, _) = system().await;
         play(&system, setup(), async move |mut app| {
             app.expect("Pflanzplan").await;
-            app.press("Suchen").await;
+            app.keys("Ctrl+F").await;
             app.enter("lavendel").await;
             app.expect("3 Treffer").await;
             app.expect("Der Balkon soll grün werden").await;
             app.save("object-space", "search");
-            // Down into the results and open the first.
-            app.press("Suche leeren").await;
-            app.press("Suchen").await;
+            // Once more: what is typed takes the place of what was there.
+            app.keys("Ctrl+F").await;
             app.enter("gibt es nicht").await;
             app.expect("Gesucht wird nach").await;
             app.save("object-space", "nothing-found");

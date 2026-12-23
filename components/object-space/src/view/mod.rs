@@ -78,7 +78,7 @@ pub fn view(space: &ObjectSpace, cx: &Cx) -> Element<Message> {
     let mut view = col![toolbar(space, cx), divider(), content.grow(1)]
         .push_some(space.connections.notice(cx.locale))
         .element()
-        .shortcut(FIND, Message::Search(space.query.clone()))
+        .shortcut(FIND, Message::Find)
         .shortcut(NOTE, Message::NewNote)
         .shortcut(NEW_COLLECTION, Message::NewCollection)
         .shortcut(PANEL, Message::Panel(!space.panel))

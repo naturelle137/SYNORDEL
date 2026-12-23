@@ -43,7 +43,7 @@ pub(super) fn place_icon(place: Place) -> &'static str {
     }
 }
 
-/// A relation seen from one of its ends: `abgeleitet von`.
+/// A relation seen from one of its ends: `entstanden aus`.
 pub(super) fn relation_name(relation: &Relation, from: ObjectId, locale: Locale) -> String {
     let t = Texts::new(locale);
     let outward = relation.source == from;
