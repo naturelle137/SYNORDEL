@@ -647,6 +647,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "synordel-image"
+version = "0.1.0"
+dependencies = [
+ "libm",
+ "png",
+ "synordel-appkit",
+ "synordel-decoder-png",
+ "synordel-i18n",
+ "synordel-idl",
+ "synordel-objects-ui",
+ "synordel-rt",
+]
+
+[[package]]
 name = "synordel-init"
 version = "0.1.0"
 dependencies = [
@@ -763,6 +777,24 @@ dependencies = [
  "synordel-contracts",
  "synordel-i18n",
  "synordel-rt",
+ "synordel-teststore",
+]
+
+[[package]]
+name = "synordel-shell"
+version = "0.1.0"
+dependencies = [
+ "synordel-action-kit",
+ "synordel-actions",
+ "synordel-appkit",
+ "synordel-compositor",
+ "synordel-console",
+ "synordel-contracts",
+ "synordel-i18n",
+ "synordel-idl",
+ "synordel-intent",
+ "synordel-rt",
+ "synordel-settings",
  "synordel-teststore",
 ]
 

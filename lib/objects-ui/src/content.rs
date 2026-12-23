@@ -127,7 +127,7 @@ pub async fn decode(
         CallError::Service(DecodeError::TooLarge) => Problem::TooLarge,
         _ => Problem::Decoder,
     })?;
-    let picture = picture(&decoded.pixels, decoded.size).ok_or(Problem::Decoder)?;
+    let picture = picture(decoded.pixels, decoded.size)?;
     Ok(Decoded {
         picture: Rc::new(picture),
         info: decoded.info,
@@ -138,22 +138,26 @@ pub async fn decode(
 /// Largest picture taken from a decoder; it promises no more.
 const MAX_PIXELS: u64 = 48 << 20;
 
-fn picture(memory: &Memory, size: Size) -> Option<Image> {
+fn picture(memory: Memory, size: Size) -> Result<Image, Problem> {
     let count = u64::from(size.width) * u64::from(size.height);
     // The decoder is not trusted with more than the colours.
-    if count > MAX_PIXELS || memory.size().ok()? as u64 / 4 < count {
-        return None;
+    let available = memory.size().map_err(|_| Problem::Decoder)? as u64;
+    if count > MAX_PIXELS || available / 4 < count {
+        return Err(Problem::Decoder);
     }
-    let mut pixels = Vec::with_capacity(count as usize);
+    let count = count as usize;
+    let mut pixels = Vec::new();
+    let room = pixels.try_reserve_exact(count);
+    room.map_err(|_| Problem::TooLarge)?;
     let mut part = vec![0; 64 << 10];
     let mut offset = 0;
-    while pixels.len() < count as usize {
-        let left = (count as usize - pixels.len()) * 4;
-        let length = left.min(part.len());
-        memory.read(offset, &mut part[..length]).ok()?;
+    while pixels.len() < count {
+        let length = ((count - pixels.len()) * 4).min(part.len());
+        let read = memory.read(offset, &mut part[..length]);
+        read.map_err(|_| Problem::Decoder)?;
         let read = part[..length].as_chunks::<4>().0;
         pixels.extend(read.iter().map(|pixel| u32::from_le_bytes(*pixel)));
         offset += length;
     }
-    Image::from_pixels(size.width, size.height, pixels)
+    Image::from_pixels(size.width, size.height, pixels).ok_or(Problem::Decoder)
 }

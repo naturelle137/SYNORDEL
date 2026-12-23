@@ -173,7 +173,13 @@ fn first_header(file: &[u8]) -> Result<(Header, Chunks<'_>), Error> {
     if packing != 0 || filter != 0 || interlace > 1 {
         return Err(Error::Unsupported);
     }
-    if u64::from(width) * u64::from(height) > MAX_PIXELS {
+    // An interlaced picture is held a second time until it is complete.
+    let limit = if interlace == 1 {
+        MAX_PIXELS / 2
+    } else {
+        MAX_PIXELS
+    };
+    if u64::from(width) * u64::from(height) > limit {
         return Err(Error::TooLarge);
     }
     let header = Header {

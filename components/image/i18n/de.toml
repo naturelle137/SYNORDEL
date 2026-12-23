@@ -1,0 +1,42 @@
+title = "Bild"
+reading = "Bild wird gelesen …"
+smaller = "Kleiner"
+larger = "Größer"
+fit = "Einpassen"
+fit_hint = "Das ganze Bild zeigen"
+original = "Originalgröße"
+original_hint = "Ein Bildpunkt auf einem Punkt des Bildschirms"
+information = "Informationen"
+try_again = "Noch einmal versuchen"
+gone = "Dieses Bild wurde endgültig gelöscht."
+recovery = "Dieses Bild liegt in der Wiederherstellung. Im Objektraum kannst du es zurückholen."
+damaged = "Das Bild ist beschädigt. Lesbar sind {rows:number} von {all:number} Zeilen."
+
+[none]
+title = "Kein Bild geöffnet"
+hint = "Öffne ein Bild im Objektraum."
+
+[failed]
+title = "Das Bild lässt sich nicht zeigen"
+
+[info]
+name = "Name"
+size = "Abmessungen"
+pixels = "{width} × {height} Bildpunkte ({millions} MP)"
+colors = "Farben"
+depth = "{colors}, {bits:number} Bit"
+density = "Auflösung"
+per_inch = "{value} Punkte pro Zoll"
+kind = "Art"
+bytes = "Größe"
+created = "Angelegt"
+modified = "Geändert"
+version = "Versionen"
+tags = "Schlagwörter"
+
+[colors]
+grey = "Graustufen"
+grey_alpha = "Graustufen mit Transparenz"
+rgb = "Farbe"
+rgb_alpha = "Farbe mit Transparenz"
+palette = "Farbpalette"

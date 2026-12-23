@@ -1,0 +1,23 @@
+[package]
+name = "synordel-image"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Application for pictures: decoded by another component, seen with zoom and movement"
+
+[package.metadata.synordel]
+name = "image"
+
+[dependencies]
+libm = "0.2"
+synordel-appkit.workspace = true
+synordel-i18n.workspace = true
+synordel-idl.workspace = true
+synordel-objects-ui.workspace = true
+synordel-rt.workspace = true
+
+[dev-dependencies]
+png = "0.18"
+synordel-appkit = { workspace = true, features = ["testing"] }
+synordel-decoder-png = { path = "../decoder-png" }
+synordel-objects-ui = { workspace = true, features = ["testing"] }
