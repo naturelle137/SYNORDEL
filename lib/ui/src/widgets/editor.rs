@@ -199,12 +199,20 @@ impl<M> EditorView<M> {
     fn layout_piece(&self, core: &mut Core, text: &str, width: i32) -> Rc<TextLayout> {
         let theme = core.theme;
         let base = theme.text(self.role);
+        let none = synordel_gfx::Color::TRANSPARENT;
         let spans: Vec<Span> = match &self.style {
             None => Vec::new(),
             Some(style) => style(text)
                 .into_iter()
                 .map(|mark| {
-                    let own = mark.role.map_or(base, |role| match role {
+                    // The same room whatever the characters are.
+                    let room = |size| TextStyle {
+                        size,
+                        line_height: base.line_height,
+                        ..theme.text(TextRole::Mono)
+                    };
+                    let role = mark.role;
+                    let own = role.map_or(base, |role| match role {
                         // Weight and font inside of a line keep its size.
                         TextRole::Strong | TextRole::Mono => TextStyle {
                             size: base.size,
@@ -216,7 +224,9 @@ impl<M> EditorView<M> {
                     Span {
                         range: mark.range,
                         style: match (mark.sign, mark.tone) {
-                            (Some(_), _) => own.color(synordel_gfx::Color::TRANSPARENT),
+                            // `- [ ] ` is a long word for a small box.
+                            (Some(Sign::Box { .. }), _) => room(base.size / 2.0).color(none),
+                            (Some(_), _) => room(base.size).color(none),
                             (None, Some(tone)) => own.color(theme.color(tone)),
                             (None, None) => own,
                         },

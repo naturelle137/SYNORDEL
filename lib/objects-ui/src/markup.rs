@@ -78,8 +78,6 @@ fn mark(range: Range<usize>, role: Option<TextRole>, tone: Option<Tone>) -> Mark
 
 fn sign(range: Range<usize>, sign: Sign) -> Mark {
     Mark {
-        // Not much more room than the sign needs.
-        role: Some(TextRole::Small),
         sign: Some(sign),
         ..mark(range, None, None)
     }
@@ -108,10 +106,7 @@ pub fn styles(text: &str) -> Vec<Mark> {
             whole(&mut marks, TextRole::Strong, Some(Tone::TextSecondary));
             return marks;
         }
-        Kind::Item => marks.push(Mark {
-            role: None,
-            ..sign(start..body, Sign::Bullet)
-        }),
+        Kind::Item => marks.push(sign(start..body, Sign::Bullet)),
         Kind::Numbered(_) => marks.push(mark(start..body, None, Some(Tone::AccentText))),
         Kind::Task(done) => {
             marks.push(sign(start..body, Sign::Box { ticked: done }));

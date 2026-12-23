@@ -1149,7 +1149,14 @@ impl<A: App> Ui<A> {
         }
         self.settle();
         // Content may have moved below the resting pointer.
+        // Whatever is below a resting pointer now sets its own shape with the
+        // next movement; that of what was there before is wrong at once.
+        let below = self.core.hover.first().copied();
         self.update_hover();
+        if self.core.capture.is_none() && self.core.hover.first().copied() != below {
+            self.core.cursor = Cursor::Default;
+            self.sync_cursor();
+        }
         self.settle();
         self.update_tip();
         self.core.repaint = false;
