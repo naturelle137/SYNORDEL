@@ -137,10 +137,10 @@ impl Stage {
                 };
             }
             Opening::Step(forward) => {
-                if matches!(self.mode, Mode::Overview) {
-                    self.overview.step_window(*forward);
-                }
-                return Task::none();
+                return match self.mode {
+                    Mode::Overview => self.overview.step_window(*forward),
+                    _ => Task::none(),
+                };
             }
             // The same key again closes it.
             Opening::Goal if matches!(self.mode, Mode::Goal) => return self.close(),

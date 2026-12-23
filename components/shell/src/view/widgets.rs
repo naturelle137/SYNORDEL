@@ -511,7 +511,8 @@ impl<M: Clone + 'static> Widget<M> for TabStrip<M> {
 
     fn update(&self, old: &Self, state: &mut StripState, _: &mut UpdateCx<'_>) -> bool {
         if old.tabs != self.tabs {
-            (state.pressed, state.dragged) = (None, None);
+            // Something else lies below the pointer now.
+            (state.pressed, state.dragged, state.over) = (None, None, None);
         }
         old.tabs != self.tabs || old.active != self.active
     }

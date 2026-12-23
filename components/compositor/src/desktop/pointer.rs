@@ -470,6 +470,11 @@ impl Desktop {
             _ => {}
         }
         if released {
+            // Its frame is another one now.
+            self.windows_changed |= matches!(
+                self.pointer.action,
+                Action::Move { moving: true, .. } | Action::Resize { .. }
+            );
             self.pointer.action = Action::None;
             self.look_below();
         }

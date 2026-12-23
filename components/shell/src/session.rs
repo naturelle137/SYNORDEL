@@ -301,9 +301,10 @@ impl Shell {
         self.spawn(|shell| async move { shell.launch(&application, Some(object)).await });
     }
 
-    /// Starts an application, or shows it if it is running already.
+    /// Shows an application in the current context: the view it has there, or a
+    /// new one. One that runs only once is shown where it is.
     pub fn start(self: &Rc<Self>, id: &str) {
-        match self.window_of(id) {
+        match self.window_of(id, true) {
             Some(window) => self.focus_window(window),
             None => {
                 let id = String::from(id);
@@ -312,16 +313,18 @@ impl Shell {
         }
     }
 
-    /// The topmost window of an application, first in the current context.
-    pub(crate) fn window_of(&self, component: &str) -> Option<u64> {
+    /// The topmost window of an application, in the current context only
+    /// (`here`) or first.
+    pub(crate) fn window_of(&self, component: &str, here: bool) -> Option<u64> {
         let state = self.state.borrow();
         let current = state.current.as_ref().map(number);
-        let own = |window: &&Window| window.component == component;
-        let mut here = state.windows.iter().filter(own);
-        let found = here
-            .clone()
-            .find(|window| Some(window.context) == current)
-            .or_else(|| here.next());
+        let mut own = state.windows.iter().filter(|w| w.component == component);
+        let near = own.clone().find(|window| Some(window.context) == current);
+        let found = if here {
+            near
+        } else {
+            near.or_else(|| own.next())
+        };
         found.map(|window| window.id)
     }
 
@@ -333,10 +336,12 @@ impl Shell {
         };
         match self.launch_component(id, object).await {
             Ok(_) => {}
-            Err(CallError::Service(ComponentError::AlreadyRunning)) => match self.window_of(id) {
-                Some(window) => self.focus_window(window),
-                None => self.problem(self.texts().open_running(label)),
-            },
+            Err(CallError::Service(ComponentError::AlreadyRunning)) => {
+                match self.window_of(id, false) {
+                    Some(window) => self.focus_window(window),
+                    None => self.problem(self.texts().open_running(label)),
+                }
+            }
             Err(CallError::Service(_)) => self.problem(self.texts().open_failed(label)),
             Err(error) => self.problem(error.explain(self.locale())),
         }

@@ -152,7 +152,7 @@ impl Shell {
     }
 
     /// Takes over what the store has and gives new objects a place.
-    fn take(&self, mut contexts: Vec<Rc<Context>>) {
+    fn take(self: &Rc<Self>, mut contexts: Vec<Rc<Context>>) {
         let height = self.plane_height();
         for context in &mut contexts {
             let missing: Vec<ObjectId> = context
@@ -192,6 +192,7 @@ impl Shell {
             let exists = |id: &ObjectId| context.as_ref().is_some_and(|c| c.member(*id).is_some());
             state.selected.retain(exists);
         });
+        self.load_previews();
     }
 
     /// Reads the contexts for the first time and makes the first ones.
@@ -237,11 +238,25 @@ impl Shell {
                 .iter()
                 .map(|member| member.id)
                 .collect();
+            let links = links_between(store, &objects).await?;
+            // Objects made together have no order; one that leads on to another
+            // collection is where to begin.
+            let mut first = Vec::new();
+            for id in &objects {
+                let relations = store.relations(*id).await?;
+                let leads = |r: &Relation| {
+                    let other = if r.source == *id { r.target } else { r.source };
+                    r.kind != CONTAINS && collections.iter().any(|c| c.id == other)
+                };
+                if relations.iter().any(leads) {
+                    first.push(*id);
+                }
+            }
+            objects.sort_by_key(|id| !first.contains(id));
             if index == 0 {
-                // The next step from here.
+                // The next step from here, last and without lines.
                 objects.extend(collections.iter().skip(1).map(|other| other.id));
             }
-            let links = links_between(store, &objects).await?;
             let tiles = arrange(&objects, &links, height);
             let properties = first_properties(index, now, &tiles);
             let name = short_name(&collection.name);
@@ -387,7 +402,7 @@ impl Shell {
     }
 
     /// The desktop shows this context now.
-    pub(crate) fn enter(&self, id: ObjectId) {
+    pub(crate) fn enter(self: &Rc<Self>, id: ObjectId) {
         let now = unix_time();
         self.change(|state| {
             state.current = Some(id);
@@ -398,6 +413,7 @@ impl Shell {
             }
         });
         self.queue(id, ACTIVE, Value::Time(now));
+        self.load_previews();
     }
 
     /// To the next or previous one, in a circle.

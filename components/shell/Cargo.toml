@@ -13,14 +13,17 @@ synordel-action-kit.workspace = true
 synordel-appkit.workspace = true
 synordel-i18n.workspace = true
 synordel-idl.workspace = true
+synordel-objects-ui = { path = "../../lib/objects-ui" }
 synordel-rt.workspace = true
 
 [dev-dependencies]
+png = "0.18"
 synordel-actions = { path = "../actions" }
 synordel-appkit = { workspace = true, features = ["testing"] }
 synordel-compositor = { path = "../compositor" }
 synordel-console = { path = "../console" }
 synordel-contracts.workspace = true
+synordel-decoder-png = { path = "../decoder-png" }
 synordel-intent = { path = "../intent" }
 synordel-settings = { path = "../settings" }
 synordel-teststore.workspace = true

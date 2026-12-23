@@ -9,11 +9,12 @@ use synordel_appkit::contracts::actions::{Consent, Effect};
 use synordel_appkit::contracts::common::{ObjectId, Origin, Property, Value};
 use synordel_appkit::contracts::intent::Intent;
 use synordel_appkit::contracts::intent::intent::{IntentError, Plan, Step, Suggestion};
-use synordel_appkit::contracts::storage::{ObjectInfo, Query};
+use synordel_appkit::contracts::storage::{ObjectInfo, ObjectStore, Query};
 use synordel_idl::Contract;
+use synordel_rt::time::unix_time;
 use synordel_rt::warn;
 
-use crate::contexts::AUTHOR;
+use crate::contexts::{AUTHOR, COLLECTION};
 use crate::session::ends_system;
 use crate::shell::Shell;
 use crate::state::{Answer, Undo, Weight};
@@ -70,12 +71,13 @@ pub fn runs_at_once(plans: &[Plan]) -> bool {
     }
 }
 
+pub const NEW_NOTE: &str = "object.create_note";
+pub const NEW_COLLECTION: &str = "collection.create";
+const DUPLICATE: &str = "object.duplicate";
+
 /// Actions whose result is a new object.
 pub fn creates(action: &str) -> bool {
-    matches!(
-        action,
-        "object.create_note" | "collection.create" | "object.duplicate"
-    )
+    [NEW_NOTE, NEW_COLLECTION, DUPLICATE].contains(&action)
 }
 
 fn argument<'a>(step: &'a Step, name: &str) -> Option<&'a Value> {
@@ -139,6 +141,7 @@ impl Shell {
             self.prepare_end().await;
         }
         let intent = self.links.intent.client().await.ok_or_else(gone)?;
+        let start = unix_time();
         let result = match tokens.is_empty() {
             true => intent.execute(plan.id).await,
             false => intent.execute_with_consent(plan.id, &tokens).await,
@@ -159,14 +162,17 @@ impl Shell {
             self.cancel_end();
         }
         let result = result?;
-        if let Value::Object(id) = result.value
-            && let Some(step) = plan.steps.iter().rfind(|step| creates(&step.action))
+        let made = plan.steps.iter().filter(|step| creates(&step.action));
+        let made = self.newest(made.count(), start).await;
+        for object in made.iter().rev() {
+            self.adopt(object.id, None).await;
+        }
+        if let ([step], [note]) = (&plan.steps[..], &made[..])
+            && step.action == NEW_NOTE
+            && argument(step, "text").is_none()
         {
-            self.adopt(id, None).await;
-            let has_text = argument(step, "text").is_some();
-            if step.action == "object.create_note" && plan.steps.len() == 1 && !has_text {
-                self.open_id(id).await;
-            }
+            // Empty: the user wants to write.
+            self.open_object(note);
         }
         Ok(Achieved {
             objects: self.objects_of(&result.value).await,
@@ -215,6 +221,28 @@ impl Shell {
         }
         let store = self.links.storage.client().await?;
         store.info(id).await.ok().map(Rc::new)
+    }
+
+    /// The objects that were made last, at most `count` and none before
+    /// `start`. The result of a plan names only that of its last step.
+    async fn newest(&self, count: usize, start: i64) -> Vec<Rc<ObjectInfo>> {
+        if count == 0 {
+            return Vec::new();
+        }
+        let query = Query {
+            limit: 2 * count as u32 + 8,
+            ..Query::default()
+        };
+        let read = |store: <ObjectStore as Contract>::Client| {
+            let query = query.clone();
+            async move { store.query(&query).await }
+        };
+        let found = self.links.storage.call(read).await.unwrap_or_default();
+        let own = found.into_iter().filter(|object| {
+            let visible = !object.kind.starts_with("system/") || object.kind == COLLECTION;
+            visible && object.created >= start
+        });
+        own.take(count).map(Rc::new).collect()
     }
 
     async fn objects_of(&self, value: &Value) -> Vec<Rc<ObjectInfo>> {
@@ -303,7 +331,7 @@ impl Shell {
                 && let Some(Value::Object(id)) = value
             {
                 shell.adopt(id, at).await;
-                if action == "object.create_note" {
+                if action == NEW_NOTE {
                     shell.open_id(id).await;
                 }
             }

@@ -446,7 +446,7 @@ impl Desktop {
     }
 
     pub(super) fn end_placing(&mut self) {
-        self.keys.placing = None;
+        self.windows_changed |= self.keys.placing.take().is_some();
     }
 
     fn place_with(&mut self, usage: u16, modifiers: Modifiers) {

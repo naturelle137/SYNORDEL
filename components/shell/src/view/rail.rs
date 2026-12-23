@@ -107,17 +107,19 @@ impl Rail {
             .key(info.id.as_str())
     }
 
-    /// Shows an application: starts it, brings it to the front, goes through
-    /// its windows, and puts the only one away again.
+    /// Shows an application in this context: starts it, brings it to the front,
+    /// goes through its windows, and puts the only one away again.
     fn press(&self, id: &str) {
-        let own: Vec<(u64, bool, u32)> = {
+        let own: Vec<(u64, bool)> = {
             let state = self.shell.state.borrow();
-            let own = state.windows.iter().filter(|w| w.component == id);
-            own.map(|w| (w.id, w.focused, w.context)).collect()
+            let current = state.current.as_ref().map(number);
+            let here = |w: &&Window| w.component == id && Some(w.context) == current;
+            let own = state.windows.iter().filter(here);
+            own.map(|w| (w.id, w.focused)).collect()
         };
         match own[..] {
-            [(only, true, _)] => self.shell.minimize_window(only),
-            [(_, true, _), .., (last, ..)] => self.shell.focus_window(last),
+            [(only, true)] => self.shell.minimize_window(only),
+            [(_, true), .., (last, _)] => self.shell.focus_window(last),
             _ => self.shell.start(id),
         }
     }

@@ -1,7 +1,7 @@
 //! What the parts of the desktop show. They share one state; whoever changes
 //! it tells all of them.
 
-use alloc::collections::VecDeque;
+use alloc::collections::{BTreeMap, VecDeque};
 use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -22,6 +22,7 @@ use synordel_i18n::Locale;
 use synordel_rt::sync::Notify;
 
 use crate::layout::{Tile, View};
+use crate::previews::Preview;
 
 /// A work area: objects on a plane, and the views that are open in it. An
 /// object of kind `system/context`; its members are related with `contains`.
@@ -192,6 +193,8 @@ pub struct State {
     pub jobs: Vec<Job>,
     /// Questions of others that wait for the user's word.
     pub requests: Vec<Request>,
+    /// Pictures for the tiles of images.
+    pub previews: BTreeMap<ObjectId, Preview>,
     /// Objects selected on the plane.
     pub selected: Vec<ObjectId>,
     /// Logical size of the plane.

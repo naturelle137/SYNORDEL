@@ -25,6 +25,7 @@ Steps, separated by new lines or `;`, `#` starts a comment:
   wait-line \"text\" [30s]                until a serial line contains the text
   wait-seen \"text\" [30s]                the same, earlier lines count, too
   wait-exit [30s]                       until the machine is switched off without an error
+  again [30s]                           the same, then switched on with the same disks
   settle [10s]                          until the picture stays the same for 0.6 s
   key ctrl+space                        press keys together (names of a US keyboard)
   hold ctrl+tab 500ms                   the same, held for this time
@@ -83,6 +84,7 @@ enum Step {
     WaitLine(String, Duration),
     WaitSeen(String, Duration),
     WaitExit(Duration),
+    Again(Duration),
     Settle(Duration),
     Key(Chord),
     Hold(Chord, Duration),
@@ -253,7 +255,7 @@ struct Player<'a> {
 
 impl Player<'_> {
     fn play(&mut self, step: &Step) -> Result<()> {
-        if !matches!(step, Step::WaitExit(_) | Step::Wait(_))
+        if !matches!(step, Step::WaitExit(_) | Step::Again(_) | Step::Wait(_))
             && let Some(status) = self.session.exited()?
         {
             bail!("the machine has ended ({status})");
@@ -266,12 +268,10 @@ impl Player<'_> {
             Step::WaitSeen(text, timeout) => {
                 self.session.wait_seen(text, *timeout * self.patience)?;
             }
-            Step::WaitExit(timeout) => {
-                let status = self
-                    .session
-                    .wait_exit(*timeout * self.patience)?
-                    .context("the machine is still running")?;
-                ensure!(is_success(status), "the machine ended with {status}");
+            Step::WaitExit(timeout) => self.wait_exit(*timeout)?,
+            Step::Again(timeout) => {
+                self.wait_exit(*timeout)?;
+                self.session.again()?;
             }
             Step::Settle(timeout) => self.settle(*timeout * self.patience)?,
             Step::Key(chord) => self.press(chord, Duration::ZERO)?,
@@ -319,6 +319,15 @@ impl Player<'_> {
                 println!("{}", path.display());
             }
         }
+        Ok(())
+    }
+
+    fn wait_exit(&mut self, timeout: Duration) -> Result<()> {
+        let status = self
+            .session
+            .wait_exit(timeout * self.patience)?
+            .context("the machine is still running")?;
+        ensure!(is_success(status), "the machine ended with {status}");
         Ok(())
     }
 
@@ -483,6 +492,8 @@ fn step(words: &[String]) -> Result<Step> {
         ["wait-seen", text, time] => Step::WaitSeen(text.to_owned(), duration(time)?),
         ["wait-exit"] => Step::WaitExit(Duration::from_secs(30)),
         ["wait-exit", time] => Step::WaitExit(duration(time)?),
+        ["again"] => Step::Again(Duration::from_secs(30)),
+        ["again", time] => Step::Again(duration(time)?),
         ["settle"] => Step::Settle(Duration::from_secs(10)),
         ["settle", time] => Step::Settle(duration(time)?),
         ["key", chord] => Step::Key(keyboard::chord(chord)?),

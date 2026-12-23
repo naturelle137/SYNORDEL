@@ -6,7 +6,7 @@ first = "Beim Einrichten angelegt"
 added = "Auf die Fläche gelegt"
 removed = "Von der Fläche genommen"
 created = "Kontext {name} angelegt."
-closed = "Kontext {name} geschlossen. Seine Objekte bleiben erhalten."
+closed = "Kontext {name} geschlossen."
 last = "Ein Kontext bleibt immer offen."
 unknown = "Diesen Kontext gibt es nicht."
 show_done = { one = "Das Objekt liegt jetzt in {name}.", other = "{count} Objekte liegen jetzt in {name}." }

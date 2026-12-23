@@ -164,24 +164,43 @@ impl Session {
             _directory: workspace,
             machine,
         };
-        let limit = FIRMWARE_LIMIT * patience(session.machine.accel);
+        session.wait_loader()?;
+        Ok(session)
+    }
+
+    /// Waits for the loader; a firmware that hangs gets another chance.
+    fn wait_loader(&mut self) -> Result<()> {
+        let limit = FIRMWARE_LIMIT * patience(self.machine.accel);
         for attempt in 1.. {
-            match session.wait_line(LOADER, limit) {
+            match self.wait_line(LOADER, limit) {
                 Ok(time) => {
-                    session.loader_time = time;
+                    self.loader_time = time;
                     break;
                 }
-                Err(_) if attempt < FIRMWARE_ATTEMPTS && session.running.exited()?.is_none() => {
+                Err(_) if attempt < FIRMWARE_ATTEMPTS && self.running.exited()?.is_none() => {
                     eprintln!("note: the firmware hangs, starting the machine again");
-                    session.running.stop();
-                    session.running = session.machine.start()?;
-                    session.log = Log::new(session.machine.serial_log());
-                    session.started = Instant::now();
+                    self.running.stop();
+                    self.switch_on()?;
                 }
                 Err(error) => return Err(error).context("the firmware did not start the loader"),
             }
         }
-        Ok(session)
+        Ok(())
+    }
+
+    fn switch_on(&mut self) -> Result<()> {
+        self.running = self.machine.start()?;
+        self.qmp = None;
+        self.log = Log::new(self.machine.serial_log());
+        self.started = Instant::now();
+        Ok(())
+    }
+
+    /// Switches the machine on again after it has ended, with the same disks.
+    /// The log begins anew.
+    pub fn again(&mut self) -> Result<()> {
+        self.switch_on()?;
+        self.wait_loader()
     }
 
     pub fn elapsed(&self) -> Duration {

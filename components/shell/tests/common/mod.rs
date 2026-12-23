@@ -17,6 +17,7 @@ use synordel_contracts::components::components::{self, ComponentError, Info, Sta
 use synordel_contracts::compositor::{Compositor, ShellControl};
 use synordel_contracts::display::Display;
 use synordel_contracts::display::display::{self, DisplayError, Mode};
+use synordel_contracts::image::ImageDecoder;
 use synordel_contracts::input::{Sink, sink};
 use synordel_contracts::intent::Intent;
 use synordel_contracts::settings::{Settings, settings};
@@ -540,6 +541,8 @@ impl World {
             .service::<Actions>("actions", &actions)
             .spawn("intent", synordel_intent::run);
         intent.ready().await;
+        let decoder = Builder::new().spawn("decoder-png", synordel_decoder_png::run);
+        decoder.ready().await;
 
         // Every way to the compositor counts, so that the numbers are known.
         let to_compositor = {
@@ -593,6 +596,7 @@ impl World {
             .service::<Actions>("actions", &actions)
             .service::<Consent>("consent", &actions)
             .service::<Intent>("intent", &intent)
+            .service::<ImageDecoder>("decoder", &decoder)
             .spawn("shell", synordel_shell::run);
         let input = {
             let (client, server) = Channel::create().unwrap();
@@ -608,7 +612,7 @@ impl World {
             actions,
             settings,
             shell,
-            services: vec![intent],
+            services: vec![intent, decoder],
             input,
             numbers,
             pointer: Cell::new((0, 0)),
@@ -822,7 +826,7 @@ pub async fn fill(store: &TestStore) {
         .add("system/collection", "Beispiel: Balkon bepflanzen", "")
         .await;
     let idea = note("Idee für den Balkon", "Mehr Grün, wenig Arbeit.").await;
-    let sketch = store.add("image/png", "Skizze vom Balkon", "x").await;
+    let sketch = picture(store, "Skizze vom Balkon", [0x22, 0x70, 0x4B]).await;
     let shopping = note("Einkaufsliste Balkon", "Erde, Kästen, Samen").await;
     let plan = note("Pflanzplan", "Links Kapuzinerkresse, rechts Kräuter.").await;
     for member in [idea, sketch, shopping, plan] {
@@ -843,9 +847,7 @@ pub async fn fill(store: &TestStore) {
         };
         client.relate(&relation).await.unwrap();
     }
-    let symbol = store
-        .add("image/png", "Das Zeichen von Synordel", "x")
-        .await;
+    let symbol = picture(store, "Das Zeichen von Synordel", [0x2E, 0x6D, 0xB5]).await;
     let keyboard = note(
         "Tastatur im Überblick",
         "Strg+Leertaste: sagen, was du tun willst",
@@ -860,6 +862,32 @@ pub async fn fill(store: &TestStore) {
     for member in [welcome, keyboard, symbol] {
         store.contain(first, member).await;
     }
+}
+
+/// A picture with a frame of one colour, 320 x 200.
+async fn picture(store: &TestStore, name: &str, color: [u8; 3]) -> ObjectId {
+    let (width, height) = (320, 200);
+    let inside = |x: u32, y: u32| (40..280).contains(&x) && (30..170).contains(&y);
+    let mut pixels = Vec::new();
+    for y in 0..height {
+        for x in 0..width {
+            pixels.extend(if inside(x, y) {
+                [0x10, 0x18, 0x20]
+            } else {
+                color
+            });
+        }
+    }
+    let mut file = Vec::new();
+    let mut encoder = png::Encoder::new(&mut file, width, height);
+    encoder.set_color(png::ColorType::Rgb);
+    let mut writer = encoder.write_header().unwrap();
+    writer.write_image_data(&pixels).unwrap();
+    writer.finish().unwrap();
+    let origin = synordel_contracts::common::Origin::User;
+    let client = store.client();
+    let created = client.create("image/png", name, &file, &[], origin, "test");
+    created.await.unwrap().id
 }
 
 fn usage(key: &str) -> u16 {

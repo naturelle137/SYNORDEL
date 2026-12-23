@@ -20,9 +20,12 @@ use crate::shell::Shell;
 use crate::state::{Opening, State};
 use crate::texts::Texts;
 
-/// Logical size a picture fits into.
-const WIDTH: i32 = 304;
-const HEIGHT: i32 = 180;
+/// Largest and smallest height of a picture, logical pixels.
+const HEIGHTS: (i32, i32) = (180, 96);
+/// Everything of a lane but the pictures, and of the overview but the lanes.
+const LANE: i32 = 116;
+const AROUND: i32 = 150;
+const CHOSEN: &str = "chosen";
 /// How often pictures are taken again while the overview is open.
 const FRESH: Duration = Duration::from_millis(700);
 
@@ -52,6 +55,17 @@ fn wrap(message: Message) -> Outer {
     Outer::Overview(message)
 }
 
+/// Logical size of the pictures: as large as possible while all lanes are in
+/// view.
+fn picture_size(state: &State, height: i32) -> (i32, i32) {
+    let is_full = |c: &&alloc::rc::Rc<crate::state::Context>| !lane(state, c.number()).is_empty();
+    let full = state.contexts.iter().filter(is_full).count() as i32;
+    let empty = state.contexts.len() as i32 - full;
+    let room = (height - AROUND - empty * 80) / full.max(1) - LANE;
+    let height = room.clamp(HEIGHTS.1, HEIGHTS.0) / 4 * 4;
+    (height * 27 / 16, height)
+}
+
 /// Windows of a context, the topmost first.
 fn lane(state: &State, context: u32) -> Vec<&Window> {
     let own = state.windows.iter().filter(|w| w.context == context);
@@ -74,7 +88,7 @@ impl Overview {
             let first = state.windows.iter().find(|w| Some(w.context) == current);
             state.focused().or(first).map(|window| window.id)
         };
-        self.refresh()
+        self.show_chosen().and(self.refresh())
     }
 
     pub fn close(&mut self) -> Task<Outer> {
@@ -87,9 +101,13 @@ impl Overview {
         let shell = self.shell.clone();
         Task::run(move |sender| async move {
             let scale = shell.state.borrow().preferences.scale;
+            let (width, height) = {
+                let state = shell.state.borrow();
+                picture_size(&state, state.plane.1 + super::BAR)
+            };
             let limit = Pixels {
-                width: WIDTH as u32 * scale / 100,
-                height: HEIGHT as u32 * scale / 100,
+                width: width as u32 * scale / 100,
+                height: height as u32 * scale / 100,
             };
             let windows = shell.state.borrow().windows.clone();
             for window in windows.iter() {
@@ -101,6 +119,11 @@ impl Overview {
             sender.send(wrap(Message::Refresh));
         })
         .keyed("pictures")
+    }
+
+    /// The chosen card is in view and has the keyboard.
+    fn show_chosen(&self) -> Task<Outer> {
+        Task::focus(CHOSEN)
     }
 
     fn step(&mut self, forward: bool) {
@@ -147,8 +170,9 @@ impl Overview {
         self.chosen = Some(lanes[row][column.min(lanes[row].len() - 1)]);
     }
 
-    pub fn step_window(&mut self, forward: bool) {
+    pub fn step_window(&mut self, forward: bool) -> Task<Outer> {
         self.step(forward);
+        self.show_chosen()
     }
 
     /// Goes to the chosen view.
@@ -191,10 +215,16 @@ impl Overview {
                 };
                 self.shell.open(Opening::NewContext(anchor));
             }
-            Message::Left => self.step(false),
-            Message::Right => self.step(true),
-            Message::Up => self.leap(false),
-            Message::Down => self.leap(true),
+            Message::Left => return self.step_window(false),
+            Message::Right => return self.step_window(true),
+            Message::Up => {
+                self.leap(false);
+                return self.show_chosen();
+            }
+            Message::Down => {
+                self.leap(true);
+                return self.show_chosen();
+            }
             Message::Enter => return self.choose(),
         }
         Task::none()
@@ -214,11 +244,14 @@ impl Overview {
             icon_button("close", t.answer_close()).on_press(Outer::Close),
         ]
         .gap(8);
+        let size = picture_size(&state, cx.height);
         let lanes = state.contexts.iter().map(|context| {
             let windows = lane(&state, context.number());
             let is_current = Some(context.id) == state.current;
-            let cards: Vec<Element<Outer>> =
-                windows.iter().map(|w| self.card(&state, w, &t)).collect();
+            let cards: Vec<Element<Outer>> = windows
+                .iter()
+                .map(|w| self.card(&state, w, size, &t))
+                .collect();
             let count = match (cards.len(), context.members.len()) {
                 (0, objects) => t.overview_objects(objects as i64),
                 (views, _) => t.overview_views(views as i64),
@@ -271,7 +304,13 @@ impl Overview {
             .fill()
     }
 
-    fn card(&self, state: &State, window: &Window, t: &Texts) -> Element<Outer> {
+    fn card(
+        &self,
+        state: &State,
+        window: &Window,
+        (width, height): (i32, i32),
+        t: &Texts,
+    ) -> Element<Outer> {
         let id = window.id;
         let chosen = self.chosen == Some(id);
         let picture: Element<Outer> = match self.pictures.get(&id) {
@@ -290,7 +329,7 @@ impl Overview {
                 .into(),
         };
         let edge = if chosen { Tone::Accent } else { Tone::Line };
-        let picture = row![picture.size(WIDTH, HEIGHT)]
+        let picture = row![picture.size(width, height)]
             .padding(8)
             .background(Tone::Surface)
             .border(edge)
@@ -310,7 +349,7 @@ impl Overview {
         .push_some(state_icon)
         .gap(8)
         .padding_xy(4, 0)
-        .width(WIDTH + 16);
+        .width(width + 16);
         let others: Vec<(ObjectId, String)> = state
             .contexts
             .iter()
@@ -337,9 +376,10 @@ impl Overview {
                 .icon("close")
         };
         let card = col![picture, name].gap(8);
-        let label = window.title.as_str();
+        let show = pressable(card, window.title.as_str(), wrap(Message::Focus(id)));
+        let show = if chosen { show.id(CHOSEN) } else { show };
         stack![
-            pressable(card, label, wrap(Message::Focus(id))),
+            show,
             row![
                 spacer(),
                 icon_button("close", t.menu_close())
@@ -347,7 +387,7 @@ impl Overview {
                     .on_press(wrap(Message::Close(id)))
             ]
             .padding(6)
-            .width(WIDTH + 16)
+            .width(width + 16)
             .align(Align::Start),
         ]
         .context_menu(menu)

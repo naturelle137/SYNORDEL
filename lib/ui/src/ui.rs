@@ -546,6 +546,7 @@ impl<A: App> Ui<A> {
                 && self.node(id).is_some()
             {
                 self.focus(Some(id));
+                self.reveal(id);
             }
             if !self.view_dirty && self.core.focus_request.is_none() {
                 break;

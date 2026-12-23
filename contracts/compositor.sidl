@@ -171,6 +171,7 @@ contract synordel.desktop.ShellControl version 1 {
     /// per second.
     method set_key_repeat(delay: u32, rate: u32) ! ShellError;
 
+    /// While a window is dragged only at the end.
     event windows_changed();
     /// Global shortcuts the compositor reserves:
     /// - `intent` (Ctrl+Space), `lock` (Ctrl+Alt+L, Super+L)

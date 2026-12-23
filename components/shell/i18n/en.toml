@@ -6,7 +6,7 @@ first = "Created during setup"
 added = "Put on the plane"
 removed = "Taken off the plane"
 created = "Context {name} created."
-closed = "Context {name} closed. Its objects are kept."
+closed = "Context {name} closed."
 last = "One context always stays open."
 unknown = "There is no such context."
 show_done = { one = "The object is now in {name}.", other = "{count} objects are now in {name}." }

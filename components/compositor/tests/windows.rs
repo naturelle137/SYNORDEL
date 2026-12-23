@@ -438,7 +438,7 @@ fn next_window_and_overview() {
     stage.key(LEFT_CONTROL, false);
     assert_eq!(
         stage.shortcuts,
-        ["overview", "next-window", "previous-window"]
+        ["overview", "next-window", "previous-window", "overview-end"]
     );
     // The overlay sees that Ctrl is released.
     let last = stage.clients[&overlay].keys.last().unwrap();

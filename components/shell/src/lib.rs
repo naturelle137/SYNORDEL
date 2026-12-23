@@ -9,6 +9,7 @@
 //! | `session` | windows: contexts, opening, coming back after a restart |
 //! | `goal` | goals in the user's words |
 //! | `preferences`, `health`, `services` | what the shell learns from the services |
+//! | `previews` | pictures in the tiles of images |
 //! | `offers` | contexts as actions for everybody |
 //! | `view` | the parts themselves, one interface for each layer |
 //!
@@ -24,6 +25,7 @@ mod health;
 mod layout;
 mod offers;
 mod preferences;
+mod previews;
 mod services;
 mod session;
 mod shell;

@@ -13,6 +13,7 @@ use synordel_appkit::contracts::actions::{Actions, Consent};
 use synordel_appkit::contracts::common::{ObjectId, Property, Value};
 use synordel_appkit::contracts::components::Components;
 use synordel_appkit::contracts::compositor::ShellControl;
+use synordel_appkit::contracts::image::ImageDecoder;
 use synordel_appkit::contracts::intent::Intent;
 use synordel_appkit::contracts::settings::Settings;
 use synordel_appkit::contracts::storage::ObjectStore;
@@ -35,6 +36,7 @@ pub struct Links {
     pub actions: Link<Actions>,
     pub consent: Link<Consent>,
     pub intent: Link<Intent>,
+    pub decoder: Link<ImageDecoder>,
 }
 
 impl Links {
@@ -47,6 +49,7 @@ impl Links {
             actions: kit.link("actions"),
             consent: kit.link("consent"),
             intent: kit.link("intent"),
+            decoder: kit.link("decoder"),
         }
     }
 }
@@ -74,6 +77,7 @@ pub struct Shell {
     pub(crate) settling: Cell<bool>,
     /// Views are opened again only when the desktop is there.
     pub(crate) complete: Cell<bool>,
+    pub(crate) previewing: Cell<bool>,
     /// When the user has last done something that can be taken back.
     pub(crate) acted: Cell<i64>,
     next: Cell<u64>,
@@ -96,6 +100,7 @@ impl Shell {
             restoring: RefCell::default(),
             settling: Cell::new(false),
             complete: Cell::new(false),
+            previewing: Cell::new(false),
             acted: Cell::new(0),
             next: Cell::new(1),
         })
@@ -148,7 +153,9 @@ impl Shell {
             text: text.into(),
             answer,
             lasts: false,
-            about: None,
+            // One report about what was done is enough: the way back from
+            // earlier things is in the log.
+            about: (weight == Weight::Done).then(|| "done".into()),
         });
     }
 

@@ -13,8 +13,10 @@ use synordel_appkit::{ActionPrompt, actions_for, glyph};
 use super::{BAR, RAIL, key};
 use crate::arrange::{HEIGHT, WIDTH};
 use crate::contexts::{direction, relation_name};
+use crate::goal::{NEW_COLLECTION, NEW_NOTE};
 use crate::layout::Tile as Place;
 use crate::offers::{HIDE, SHOW, object_argument};
+use crate::previews;
 use crate::shell::Shell;
 use crate::state::{Anchor, Opening, State};
 use crate::texts::Texts;
@@ -22,8 +24,6 @@ use crate::texts::Texts;
 const OPEN: &str = "object.open";
 const RENAME: &str = "object.rename";
 const DISCARD: &str = "object.discard";
-const NEW_NOTE: &str = "object.create_note";
-const NEW_COLLECTION: &str = "collection.create";
 /// Relations are shown for this many selected objects.
 const RELATED: usize = 12;
 /// Movements that can be taken back.
@@ -185,6 +185,35 @@ impl Plane {
     }
 }
 
+/// An image shows what is on it instead of a symbol.
+fn picture_tile(picture: &Picture, name: &str, detail: String) -> Element<Message> {
+    let picture = picture.clone();
+    let small = custom(move |cx| {
+        let area = cx.area();
+        // Fills the place and is cut at the edges.
+        let (w, h) = (picture.width() as f32, picture.height() as f32);
+        let factor = (area.w as f32 / w).max(area.h as f32 / h);
+        let (w, h) = ((w * factor + 0.5) as i32, (h * factor + 0.5) as i32);
+        let to = gfx::Rect::new((area.w - w) / 2, (area.h - h) / 2, w, h);
+        cx.picture(&picture, to);
+        let line = (cx.color(Tone::LineStrong), cx.theme().scale.hairline());
+        cx.shape(
+            area,
+            gfx::Chamfer::NONE,
+            gfx::Color::TRANSPARENT,
+            Some(line),
+        );
+    });
+    row![
+        small.natural_size(previews::WIDTH, previews::HEIGHT),
+        col![text(name).role(TextRole::Label), text(detail).secondary()]
+            .element()
+            .grow(1),
+    ]
+    .gap(12)
+    .padding_each(8, 0, 12, 0)
+}
+
 /// What an empty context says: one sentence, and how to begin.
 fn empty(t: &Texts) -> Element<Message> {
     let hint = text(t.empty_hint())
@@ -302,15 +331,15 @@ impl App for Plane {
         let tile = |place: &Place| {
             let info = context.member(place.object)?;
             let time = cx.locale.relative(info.modified, cx.now);
-            let at = (place.x, place.y);
-            let tile = Tile::new(
-                key(&info.id),
-                at,
-                glyph(&info.kind),
-                info.name.as_str(),
-                time,
-            );
-            Some(tile.size(WIDTH, HEIGHT))
+            let (id, at, name) = (key(&info.id), (place.x, place.y), info.name.as_str());
+            let preview = state.previews.get(&info.id);
+            Some(match preview.and_then(|(_, picture)| picture.as_ref()) {
+                Some(picture) => {
+                    let content = picture_tile(picture, name, time);
+                    Tile::custom(id, at, (WIDTH, HEIGHT), name, content)
+                }
+                None => Tile::new(id, at, glyph(&info.kind), name, time).size(WIDTH, HEIGHT),
+            })
         };
         let tiles: Vec<Tile<Message>> = context.tiles.iter().filter_map(tile).collect();
         let is_empty = tiles.is_empty();

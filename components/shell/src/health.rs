@@ -91,6 +91,16 @@ impl Shell {
     }
 
     fn report_incident(&self, incident: &Incident) {
+        let is_watched = {
+            let state = self.state.borrow();
+            state
+                .focused()
+                .is_some_and(|window| window.component == MONITOR)
+        };
+        if is_watched && matches!(incident, Incident::Restarted(_)) {
+            // "System" says that itself, with how long it took.
+            return;
+        }
         let t = self.texts();
         let (Incident::Restarted(id) | Incident::Failed(id) | Incident::Ended(id)) = incident;
         let label = {
