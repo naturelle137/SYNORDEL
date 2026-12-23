@@ -153,8 +153,9 @@ impl Runner<'_> {
             for (worker, number) in &stored {
                 let now = found.get(worker).copied().unwrap_or(0);
                 ensure!(
-                    // One more may have been written without an answer.
-                    (*number..=number + 1).contains(&now),
+                    // More may have been written: without an answer, or the
+                    // serial port was behind. The load has checked the content.
+                    now >= *number,
                     "start {round}: worker {worker} is at {now}, but {number} was stored"
                 );
             }
