@@ -132,6 +132,15 @@ fn failures_point_to_their_place() {
 }
 
 #[test]
+fn the_command_undo_marks_the_line_it_undid() {
+    let (mut stage, _) = stage(setup(960, 640));
+    enter(&mut stage, "object.discard Einkauf");
+    enter(&mut stage, "undo");
+    assert!(stage.find("Rückgängig").is_none(), "{}", stage.outline());
+    picture(&stage, "undone");
+}
+
+#[test]
 fn closing_saves_the_history_first() {
     let (mut stage, fake) = stage(setup(960, 640));
     enter(&mut stage, "clear");

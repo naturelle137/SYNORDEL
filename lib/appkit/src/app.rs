@@ -11,7 +11,7 @@ use synordel_contracts::compositor::shell_control::{Edge, Layer};
 use synordel_contracts::compositor::{Compositor, ShellControl, Surface, SurfaceRole, compositor};
 use synordel_contracts::storage::DataObject;
 use synordel_idl::{CallError, ClientEnd, Contract};
-use synordel_rt::time::{Duration, Instant, timeout, unix_time};
+use synordel_rt::time::{Duration, Instant, sleep, timeout, unix_time};
 use synordel_rt::{Startup, error};
 use synordel_ui::{App, Time, Ui};
 
@@ -188,6 +188,7 @@ pub async fn run<A: App>(
 /// How long the connection of a compositor that has ended may stay open after
 /// that of a surface.
 const CLOSING: Duration = Duration::from_millis(200);
+const LAST: Duration = Duration::from_millis(60);
 
 /// Opens a surface with `create`, again after every restart of the compositor.
 fn opener<C, E, F>(link: Link<C>, create: impl Fn(C::Client, Appearance) -> F + 'static) -> Opener
@@ -209,6 +210,11 @@ where
             {
                 // The compositor is there and has closed only this surface.
                 return None;
+            }
+            if appearance.focused {
+                // The newest window is in front, so that of the user comes
+                // back after those of the others.
+                sleep(LAST).await;
             }
             loop {
                 let client = link.client().await?;

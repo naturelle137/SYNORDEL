@@ -41,6 +41,8 @@ pub(crate) struct Appearance {
     pub title: String,
     /// Logical size of the surface before, if there was one.
     pub size: Option<common::Size>,
+    /// It had the keyboard.
+    pub focused: bool,
 }
 
 const BYTES: usize = 4;
@@ -252,7 +254,7 @@ impl Window {
     ) -> Option<Window> {
         let appearance = Appearance {
             title: title.clone(),
-            size: None,
+            ..Appearance::default()
         };
         let (surface, state) = open_surface(open(appearance)).await?;
         details.borrow_mut().surface = Some(surface.clone());
@@ -431,6 +433,7 @@ impl Window {
         let appearance = Appearance {
             title: self.title.clone(),
             size: Some(size),
+            focused: self.state.focused,
         };
         self.opening = Some(Box::pin(open_surface((self.open)(appearance))));
     }

@@ -22,7 +22,7 @@ pub use view::Monitor;
 
 pub async fn run(startup: Startup) -> Result<(), Failure> {
     synordel_appkit::run(startup, |kit| {
-        kit.options.icon = "component".into();
+        kit.options.icon = "cpu".into();
         kit.options.size = (1080, 700);
         kit.options.min_size = (760, 480);
         let connections = kit.connections().clone();

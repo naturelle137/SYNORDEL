@@ -371,7 +371,7 @@ impl World for Services {
                         (Instant::now() + Duration::from_secs(u64::from(minutes) * 60)).0
                     });
                     let mandate = Mandate {
-                        holder: AUTHOR.into(),
+                        holder: crate::texts::Texts::new(locale).name().into(),
                         actions: Vec::from([String::from("*")]),
                         scope: limits.scope,
                         max_effect: limits.effect,

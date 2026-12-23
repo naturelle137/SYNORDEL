@@ -63,6 +63,8 @@ pub struct Output {
     pub reports: Vec<Report>,
     /// Tokens for undoing, in the order of the changes.
     pub undo: Vec<u64>,
+    /// Tokens of an earlier line that was undone.
+    pub undone: Vec<u64>,
     pub clear: bool,
     pub copy: Option<String>,
     /// A sentence of the console itself.
@@ -156,12 +158,24 @@ impl Session {
         self.limits.borrow().clone()
     }
 
-    /// Undoes the changes of a line, the last one first.
-    pub async fn undo(&self, tokens: &[u64]) -> core::result::Result<Vec<String>, String> {
+    /// Undoes the changes of a line, the last one first. What cannot be undone
+    /// ends it; the error then says how far it came.
+    pub async fn undo(
+        &self,
+        tokens: &[u64],
+        locale: Locale,
+    ) -> core::result::Result<Vec<String>, String> {
         self.done.borrow_mut().retain(|done| done != tokens);
         let mut sentences = Vec::new();
         for token in tokens.iter().rev() {
-            sentences.push(self.world.undo(*token).await?);
+            match self.world.undo(*token).await {
+                Ok(sentence) => sentences.push(sentence),
+                Err(reason) if sentences.is_empty() => return Err(reason),
+                Err(reason) => {
+                    let t = Texts::new(locale);
+                    return Err(t.problem_partly_undone(sentences.len() as i64, reason));
+                }
+            }
         }
         Ok(sentences)
     }
@@ -474,6 +488,9 @@ impl Run<'_> {
             language::Value::Variable(name) => {
                 let data = self.variable(name, span)?;
                 let value = data.to_value();
+                if data.count() == 0 {
+                    return Err(Failure::at(self.t.note_assigned(0, name), span));
+                }
                 self.fits(parameter, &value, name, span)?;
                 Ok(value)
             }
@@ -1081,7 +1098,9 @@ impl Run<'_> {
                 let Some(tokens) = last else {
                     return Err(Failure::from(String::from(t.problem_nothing_to_undo())));
                 };
-                for text in self.session.undo(&tokens).await? {
+                let undone = self.session.undo(&tokens, locale).await;
+                self.output.undone = tokens;
+                for text in undone? {
                     self.output.reports.push(Report {
                         text,
                         effect: Effect::Observe,
@@ -1173,7 +1192,7 @@ impl Run<'_> {
             .iter()
             .map(|line| LogLine::parse(line))
             .filter(|line| line.level <= level)
-            .filter(|line| from.as_ref().is_none_or(|from| line.source == *from))
+            .filter(|line| from.as_ref().is_none_or(|from| is_from(&line.source, from)))
             .filter(|line| line.text.to_lowercase().contains(&search))
             .map(|line| {
                 let level = match line.level {
@@ -1458,6 +1477,12 @@ pub fn piped_parameter<'a>(
             && (parameter.r#type == kind || parameter.r#type == ValueType::None)
     });
     found.map(|parameter| parameter.name.as_str())
+}
+
+/// Instances of drivers and applications have a number behind their name.
+fn is_from(source: &str, component: &str) -> bool {
+    let rest = source.strip_prefix(component);
+    rest.is_some_and(|rest| rest.is_empty() || rest.starts_with('#'))
 }
 
 /// Whether a parameter that is not the first one takes a value without its

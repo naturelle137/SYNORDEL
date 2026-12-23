@@ -36,6 +36,9 @@ pub enum Tab {
     Log,
 }
 
+/// Nanoseconds in which a restart belongs to what the user has done.
+const ANSWERED: i64 = 3_000_000_000;
+
 const TABS: [Tab; 4] = [Tab::Components, Tab::Access, Tab::Performance, Tab::Log];
 
 #[derive(Clone)]
@@ -71,6 +74,9 @@ pub struct Monitor {
     chosen: Option<String>,
     /// Being ended or restarted right now, by the user.
     busy: BTreeSet<String>,
+    /// When the user has ended or restarted a component: the next sample may
+    /// come after the answer and is no news then.
+    handled: BTreeMap<String, i64>,
     /// What happened last to a component, and when.
     reports: BTreeMap<String, (i64, String)>,
     asking: Option<String>,
@@ -91,6 +97,7 @@ impl Monitor {
             sort: (0, true),
             chosen: None,
             busy: BTreeSet::new(),
+            handled: BTreeMap::new(),
             reports: BTreeMap::new(),
             asking: None,
             about: false,
@@ -167,7 +174,9 @@ impl Monitor {
         let mut task = Task::none();
         for incident in incidents {
             let (Incident::Restarted(id) | Incident::Failed(id)) = &incident;
-            if self.busy.contains(id) {
+            let handled = self.handled.get(id);
+            let recently = handled.is_some_and(|at| cx.now.saturating_sub(*at) < ANSWERED);
+            if self.busy.contains(id) || recently {
                 // The user did that; the answer brings the sentence.
                 continue;
             }
@@ -280,13 +289,7 @@ impl App for Monitor {
         });
         let about = self.about.then(|| {
             let system = Some(&self.model.system);
-            about(
-                t.name(),
-                "component",
-                system,
-                cx.locale,
-                Message::About(false),
-            )
+            about(t.name(), "cpu", system, cx.locale, Message::About(false))
         });
         stack![view].push_some(question).push_some(about).into()
     }
@@ -321,6 +324,7 @@ impl App for Monitor {
             }
             Message::Restarted(id, result) => {
                 self.busy.remove(&id);
+                self.handled.insert(id.clone(), cx.now);
                 let name = String::from(self.model.label(&id));
                 return match result {
                     Ok(()) => {
@@ -346,6 +350,7 @@ impl App for Monitor {
             }
             Message::Ended(id, result) => {
                 self.busy.remove(&id);
+                self.handled.insert(id.clone(), cx.now);
                 return match result {
                     Ok(recovery) => self.ended(&id, recovery, cx),
                     Err(error) => Task::toast(Toast::problem(error.explain(cx.locale))),

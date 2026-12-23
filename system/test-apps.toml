@@ -1,0 +1,66 @@
+# Added to system.toml for `tests/system/apps.steps`: a console that starts by
+# itself, so that the test needs no shell. It opens everything else. The action
+# service trusts the id `testsuite` as much as the parts of the desktop.
+
+[[component]]
+id = "testsuite"
+program = "component/console"
+label = { de = "Konsole", en = "Console" }
+icon = "console"
+class = "interactive"
+memory = "128 MiB"
+autostart = true
+
+[[component.grant]]
+name = "actions"
+kind = "service"
+provider = "actions"
+contract = "synordel.system.Actions"
+
+[[component.grant]]
+name = "storage"
+kind = "service"
+provider = "storage"
+contract = "synordel.storage.ObjectStore"
+
+[[component.grant]]
+name = "components"
+kind = "service"
+provider = "init"
+contract = "synordel.system.Components"
+
+[[component.grant]]
+name = "compositor"
+kind = "service"
+provider = "compositor"
+contract = "synordel.desktop.Compositor"
+
+[[component.grant]]
+name = "font/inter-regular"
+kind = "bundle"
+provider = "font/inter-regular"
+
+[[component.grant]]
+name = "font/inter-medium"
+kind = "bundle"
+provider = "font/inter-medium"
+
+[[component.grant]]
+name = "font/inter-semibold"
+kind = "bundle"
+provider = "font/inter-semibold"
+
+[[component.grant]]
+name = "font/manrope-semibold"
+kind = "bundle"
+provider = "font/manrope-semibold"
+
+[[component.grant]]
+name = "font/jetbrainsmono-regular"
+kind = "bundle"
+provider = "font/jetbrainsmono-regular"
+
+[[component.grant]]
+name = "log"
+kind = "authority"
+rights = ["log"]

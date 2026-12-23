@@ -149,6 +149,7 @@ not_a_name = "A command is expected here. “help” shows them all."
 
 [problem]
 partly = { one = "{count} step is done, then it stopped: {text}", other = "{count} steps are done, then it stopped: {text}" }
+partly_undone = { one = "{count} change was undone, the others were not: {text}", other = "{count} changes were undone, the others were not: {text}" }
 unknown_variable = "There is no variable ${name}. “variables” shows them all."
 needs_input = "“{name}” needs a result in front of it, for example: objects | {name} …"
 similar_command = "There is no command “{name}”. Do you mean “{other}”?"

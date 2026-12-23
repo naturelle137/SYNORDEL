@@ -244,6 +244,15 @@ impl Console {
                 task = Task::copy(text.as_str());
             }
         }
+        if let Ok(output) = &result
+            && !output.undone.is_empty()
+        {
+            for block in &mut self.blocks {
+                if matches!(&block.state, State::Done(done) if done.undo == output.undone) {
+                    Rc::make_mut(block).undone = true;
+                }
+            }
+        }
         if let Some(block) = self.block(number) {
             if let Ok(output) = &result
                 && let Data::Table(table) = &output.data
@@ -465,7 +474,8 @@ impl App for Console {
                     return Task::none();
                 };
                 let session = self.session.clone();
-                let undo = async move { session.undo(&output.undo).await };
+                let locale = cx.locale;
+                let undo = async move { session.undo(&output.undo, locale).await };
                 return Task::perform(undo, move |result| Message::Undone(number, result));
             }
             Message::Undone(number, Ok(_)) => {
@@ -473,7 +483,15 @@ impl App for Console {
                     block.undone = true;
                 }
             }
-            Message::Undone(_, Err(reason)) => return Task::toast(Toast::problem(reason)),
+            Message::Undone(number, Err(reason)) => {
+                // It will not work the next time either.
+                if let Some(block) = self.block(number)
+                    && let State::Done(output) = &mut block.state
+                {
+                    Rc::make_mut(output).undo.clear();
+                }
+                return Task::toast(Toast::problem(reason));
+            }
             Message::SortTable(number, column, ascending) => {
                 if let Some(block) = self.block(number)
                     && let Some((table, sort)) = &mut block.table

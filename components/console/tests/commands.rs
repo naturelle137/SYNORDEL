@@ -124,6 +124,8 @@ fn tables_are_filtered_and_sorted_by_type() {
     assert_eq!(names("objects doppelt | reverse").len(), 2);
     assert_eq!(names("log level:warnings").len(), 2);
     assert_eq!(names("log display").len(), 2);
+    assert_eq!(names("log from:xhci").len(), 1);
+    assert_eq!(names("log from:x").len(), 0);
     assert_eq!(names("relations Einkauf"), ["Reise", "Tram 28"]);
 }
 
@@ -262,6 +264,19 @@ fn what_happened_before_a_failure_can_be_undone() {
     assert_eq!(span, "object.discard");
     bench.run("undo");
     assert_eq!(*bench.world.undone.borrow(), [1]);
+}
+
+#[test]
+fn an_undo_says_how_far_it_came() {
+    let bench = Bench::new();
+    bench.run("objects tag:arbeit | object.rename name:Alt");
+    bench.world.kept.set(Some(1));
+    let (text, _) = bench.failure("undo");
+    assert_eq!(
+        text,
+        "1 Änderung ist zurückgenommen, die anderen nicht: Das wurde inzwischen geändert."
+    );
+    assert_eq!(*bench.world.undone.borrow(), [2]);
 }
 
 #[test]
@@ -456,7 +471,11 @@ fn suggestions_fit_the_place() {
     assert_eq!(suggested(&bench, "umben"), ["object.rename"]);
     assert_eq!(suggested(&bench, "sortiere"), Vec::<String>::new());
     assert_eq!(suggested(&bench, "objects | sor"), ["sort"]);
-    assert!(!suggested(&bench, "objects | s").iter().any(|name| name == "status"));
+    assert!(
+        !suggested(&bench, "objects | s")
+            .iter()
+            .any(|name| name == "status")
+    );
     assert_eq!(
         suggested(&bench, "objects kind:samm"),
         ["system/collection"]

@@ -419,6 +419,14 @@ fn ending_a_driver_says_what_happened() {
         "„Bildschirm“ wurde beendet und war nach 0,4 ms wieder da. Alles andere lief weiter.";
     assert!(stage.outline().contains(sentence), "{}", stage.outline());
     picture(&stage, "ended");
+    // The sample that shows the restart comes after the answer.
+    played
+        .states
+        .borrow_mut()
+        .insert("display", (State::Running, 1));
+    played.send(75);
+    stage.rest();
+    assert!(!stage.outline().contains("ist abgestürzt"));
     // The refusal of another one is a sentence, too.
     stage.click("Gerätebus");
     stage.click("Beenden");

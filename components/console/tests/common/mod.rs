@@ -173,6 +173,8 @@ pub struct Fake {
     /// The action that fails, and why.
     pub broken: RefCell<Option<(String, String)>>,
     pub store_away: Cell<bool>,
+    /// A change that cannot be undone.
+    pub kept: Cell<Option<u64>>,
     next: Cell<u64>,
 }
 
@@ -218,6 +220,7 @@ impl Default for Fake {
             saved: RefCell::new(vec!["status".into(), "objects | count".into()]),
             broken: RefCell::new(None),
             store_away: Cell::new(false),
+            kept: Cell::new(None),
             next: Cell::new(1),
         }
     }
@@ -348,7 +351,7 @@ impl World for Fake {
 
     fn log(&self, lines: u32) -> Answer<Vec<String>> {
         let all = [
-            "[    0.135048] pci: info synordel_pci::service: 8 devices",
+            "[    0.135048] xhci#9: info synordel_xhci: 8 ports",
             "[    0.139936] display: info synordel_display_gop: 1280 x 800 pixels",
             "[   12.500100] init: warn synordel_init::supervisor: display ended with code 1",
             "[   12.500400] init: info synordel_init::host: synordel: ready display",
@@ -431,6 +434,9 @@ impl World for Fake {
     }
 
     fn undo(&self, token: u64) -> Answer<String> {
+        if self.kept.get() == Some(token) {
+            return ready(Err("Das wurde inzwischen geändert.".into()));
+        }
         self.undone.borrow_mut().push(token);
         ready(Ok(format!("Schritt {token} rückgängig gemacht")))
     }

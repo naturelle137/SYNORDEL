@@ -149,6 +149,7 @@ not_a_name = "Hier wird ein Befehl erwartet. „help“ zeigt alle."
 
 [problem]
 partly = { one = "{count} Schritt ist ausgeführt, dann ging es nicht weiter: {text}", other = "{count} Schritte sind ausgeführt, dann ging es nicht weiter: {text}" }
+partly_undone = { one = "{count} Änderung ist zurückgenommen, die anderen nicht: {text}", other = "{count} Änderungen sind zurückgenommen, die anderen nicht: {text}" }
 unknown_variable = "Es gibt keine Variable ${name}. „variables“ zeigt alle."
 needs_input = "„{name}“ braucht ein Ergebnis davor, zum Beispiel: objects | {name} …"
 similar_command = "Den Befehl „{name}“ gibt es nicht. Meinst du „{other}“?"
