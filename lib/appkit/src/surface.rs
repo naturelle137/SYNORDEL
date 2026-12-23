@@ -44,6 +44,8 @@ pub(crate) struct Appearance {
     pub size: Option<common::Size>,
     /// It had the keyboard.
     pub focused: bool,
+    /// There was one before.
+    pub returns: bool,
 }
 
 const BYTES: usize = 4;
@@ -443,6 +445,7 @@ impl Window {
             title: self.title.clone(),
             size: Some(size),
             focused: self.state.focused,
+            returns: true,
         };
         self.opening = Some(Box::pin(open_surface((self.open)(appearance))));
     }

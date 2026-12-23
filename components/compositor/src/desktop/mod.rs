@@ -245,6 +245,7 @@ impl Desktop {
             awaiting: None,
             free: frame,
             cramped: None,
+            returns: options.returns,
             minimized: false,
             closing: Default::default(),
             placed: false,
@@ -254,7 +255,10 @@ impl Desktop {
         let id = self
             .add(Surface::new(owner, Kind::Window(Box::new(window))))
             .ok_or(SurfaceError::TooMany)?;
-        self.order.push(id);
+        match options.returns {
+            contract::Returns::Behind => self.order.insert(0, id),
+            _ => self.order.push(id),
+        }
         if let Some(place) = expected {
             self.put(id, &place);
         }
@@ -507,10 +511,12 @@ impl Desktop {
             return;
         };
         surface.mapped = true;
-        if surface.window().is_some() {
+        if let Some(window) = surface.window() {
+            let behind = window.returns == contract::Returns::Behind;
             surface.appear(now, motion);
             self.windows_changed = true;
-            if self.is_shown(id) {
+            // The one the user had in front may be there already.
+            if self.is_shown(id) && !(behind && self.active().is_some()) {
                 self.choose(id);
             }
             let size = self.surfaces[&id].picture.size();

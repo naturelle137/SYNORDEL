@@ -4,9 +4,9 @@ use alloc::boxed::Box;
 use alloc::string::String;
 
 use synordel_contracts::common::ObjectId;
-use synordel_contracts::compositor::CursorShape;
 use synordel_contracts::compositor::shell_control::{Edge, Layer};
 use synordel_contracts::compositor::surface::State;
+use synordel_contracts::compositor::{CursorShape, Returns};
 use synordel_gfx::{Icon, Rect};
 use synordel_rt::time::Duration;
 use synordel_ui::motion::Motion;
@@ -113,6 +113,8 @@ pub struct Window {
     pub cramped: Option<Cramped>,
     pub minimized: bool,
     pub closing: Closing,
+    /// Whether it comes back after the end of an earlier compositor.
+    pub returns: Returns,
     /// The shell has said where it belongs.
     pub placed: bool,
     /// Drawn title bar.

@@ -13,6 +13,16 @@ enum SurfaceRole {
     Popup,
 }
 
+/// Whether a window was there before the compositor has ended. Components open
+/// theirs again in no particular order.
+enum Returns {
+    No,
+    /// Another one was in front.
+    Behind,
+    /// It had the keyboard.
+    InFront,
+}
+
 /// Given to every graphical component.
 contract synordel.desktop.Compositor version 1 {
     struct Options {
@@ -23,6 +33,7 @@ contract synordel.desktop.Compositor version 1 {
         icon: string,
         /// Object shown in this view, for contexts and relations.
         object: option<ObjectId>,
+        returns: Returns,
     }
     error SurfaceError { TooMany, BadSize }
 

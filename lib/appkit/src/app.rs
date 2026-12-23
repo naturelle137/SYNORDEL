@@ -8,10 +8,12 @@ use core::fmt;
 
 use synordel_contracts::common::{ObjectId, Rect, Size};
 use synordel_contracts::compositor::shell_control::{Edge, Layer};
-use synordel_contracts::compositor::{Compositor, ShellControl, Surface, SurfaceRole, compositor};
+use synordel_contracts::compositor::{
+    Compositor, Returns, ShellControl, Surface, SurfaceRole, compositor,
+};
 use synordel_contracts::storage::DataObject;
 use synordel_idl::{CallError, ClientEnd, Contract};
-use synordel_rt::time::{Duration, Instant, sleep, timeout, unix_time};
+use synordel_rt::time::{Duration, Instant, timeout, unix_time};
 use synordel_rt::{Startup, error};
 use synordel_ui::{App, Time, Ui};
 
@@ -176,6 +178,11 @@ pub async fn run<A: App>(
                 },
                 icon: options.icon,
                 object: None,
+                returns: match (appearance.returns, appearance.focused) {
+                    (false, _) => Returns::No,
+                    (true, false) => Returns::Behind,
+                    (true, true) => Returns::InFront,
+                },
             };
             compositor.create_surface(&request).await
         }
@@ -190,7 +197,6 @@ pub async fn run<A: App>(
 /// How long the connection of a compositor that has ended may stay open after
 /// that of a surface.
 const CLOSING: Duration = Duration::from_millis(200);
-const LAST: Duration = Duration::from_millis(60);
 /// How long a layer waits for the one before it.
 const ORDER: Duration = Duration::from_secs(2);
 
@@ -214,11 +220,6 @@ where
             {
                 // The compositor is there and has closed only this surface.
                 return None;
-            }
-            if appearance.focused {
-                // The newest window is in front, so that of the user comes
-                // back after those of the others.
-                sleep(LAST).await;
             }
             loop {
                 let client = link.client().await?;

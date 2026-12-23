@@ -51,6 +51,7 @@ async fn window(
         },
         icon: icon.into(),
         object: None,
+        returns: Default::default(),
     };
     let surface = compositor.create_surface(&options).await.map_err(text)?;
     Board::new(title, surface.into_client(), font).await

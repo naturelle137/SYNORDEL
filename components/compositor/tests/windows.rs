@@ -51,6 +51,48 @@ fn a_window_appears_with_its_picture() {
     stage.check("a window");
 }
 
+/// After a restart of the compositor the components come back in any order;
+/// the window of the user is in front in each.
+#[test]
+fn windows_return_behind_the_one_in_front() {
+    use synordel_contracts::compositor::Returns::{Behind, InFront};
+    for order in [
+        [InFront, Behind, Behind],
+        [Behind, InFront, Behind],
+        [Behind, Behind, InFront],
+    ] {
+        let mut stage = Stage::with_shell();
+        let mut front = None;
+        for returns in order {
+            let options = synordel_contracts::compositor::compositor::Options {
+                size: Size {
+                    width: 400,
+                    height: 300,
+                },
+                returns,
+                ..Default::default()
+            };
+            let id = stage
+                .act(|desktop| desktop.create_window(Stage::owner(2), options))
+                .unwrap();
+            stage.admit(id);
+            stage.draw(id);
+            stage.settle();
+            if returns == InFront {
+                front = Some(id);
+            }
+        }
+        assert_eq!(stage.focused(), front, "{order:?}");
+        let windows = stage.desktop.windows();
+        assert_eq!(windows.len(), 3);
+        assert!(windows[0].focused && windows[0].id == front.unwrap().into());
+        stage.check("windows are back");
+        // A new one comes to the front as always.
+        let new = stage.window("Neu", 300, 200);
+        assert_eq!(stage.focused(), Some(new));
+    }
+}
+
 #[test]
 fn new_windows_do_not_hide_title_bars() {
     let mut stage = Stage::with_shell();
@@ -805,7 +847,7 @@ fn scale_and_display() {
     let before = stage.frame_of(large);
     stage.act(|desktop| desktop.set_scale(200)).unwrap();
     stage.settle();
-    let area = Rect::new(112, 72, 1280 - 112, 800 - 72);
+    let area = Rect::new(112, 72, 1000 - 112, 700 - 72);
     assert!(
         area.contains_rect(&stage.frame_of(large)),
         "{:?}",

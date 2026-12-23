@@ -24,7 +24,7 @@ async fn main(startup: synordel_rt::Startup) -> Result<(), synordel_appkit::Fail
 `run` opens the window, runs the `App` and returns when it closes. The request
 of the component manager to finish arrives as `App::close_requested`, like the
 button of the window: save there. Nothing has to be done for a restart of the
-compositor; the window comes back with its content, the one in front last.
+compositor; the window comes back with its content, the one in front again there.
 
 In `system/system.toml` every application has these grants besides its own:
 
