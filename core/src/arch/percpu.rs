@@ -8,6 +8,7 @@ use core::sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, AtomicU64, Ordering};
 
 use super::cpu::{self, msr};
 use super::gdt::Segments;
+use super::steal::StealClock;
 use super::trap::DEVICE_VECTORS;
 use crate::mm::aspace::AddressSpace;
 use crate::object::interrupt::Interrupt;
@@ -62,6 +63,7 @@ pub struct PerCpu {
     pub idle_ns: AtomicU64,
 
     pub segments: Segments,
+    pub steal: StealClock,
 }
 
 /// Cell used only by the owning processor with interrupts off.
@@ -109,6 +111,7 @@ impl PerCpu {
             busy_ns: AtomicU64::new(0),
             idle_ns: AtomicU64::new(0),
             segments: Segments::new(),
+            steal: StealClock::new(),
         }
     }
 

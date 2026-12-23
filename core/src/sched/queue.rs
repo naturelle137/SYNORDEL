@@ -53,8 +53,9 @@ pub struct RunQueue {
     ready: u32,
     /// Queued threads whose budget is used up.
     exhausted: u32,
-    /// Until when time has been accounted.
+    /// Until when time has been accounted, and what the host had stolen then.
     accounted: u64,
+    stolen: u64,
     /// The running thread shares its rank and has a time limit.
     sliced: bool,
     /// From when on idle processors should help, 0 = nothing waits.
@@ -80,6 +81,7 @@ impl RunQueue {
             ready: 0,
             exhausted: 0,
             accounted: 0,
+            stolen: 0,
             sliced: false,
             defer_until: 0,
             offered: false,
@@ -88,7 +90,8 @@ impl RunQueue {
         }
     }
 
-    pub fn begin(&mut self, idle: Arc<Thread>, now: u64) {
+    pub fn begin(&mut self, this: &PerCpu, idle: Arc<Thread>, now: u64) {
+        self.stolen = this.steal.read();
         self.idle = Some(idle.clone());
         self.current = Some(idle);
         self.accounted = now;
@@ -254,8 +257,13 @@ impl RunQueue {
 
     /// Charges the time since the last call to the running thread.
     pub fn account(&mut self, this: &PerCpu, now: u64) {
-        let time = now.saturating_sub(self.accounted);
+        let elapsed = now.saturating_sub(self.accounted);
+        // The report arrives when the processor runs again, possibly after
+        // another one has accounted for this one: keep what does not fit.
+        let stolen = (this.steal.read() - self.stolen).min(elapsed);
+        let time = elapsed - stolen;
         self.accounted = self.accounted.max(now);
+        self.stolen += stolen;
         let Some(current) = &self.current else { return };
         if current.is_idle() {
             this.idle_ns.fetch_add(time, Ordering::Relaxed);

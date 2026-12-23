@@ -667,7 +667,7 @@ pub fn run(this: &'static PerCpu, idle: Arc<Thread>) -> ! {
         let mut queue = this.queue.lock();
         // SAFETY: the idle thread is not visible to anyone else yet.
         unsafe { (*idle.state.get()).state = State::Running };
-        queue.begin(idle, time::now());
+        queue.begin(this, idle, time::now());
     }
     this.online.store(true, Ordering::Release);
     ONLINE.fetch_or(this.bit(), Ordering::SeqCst);

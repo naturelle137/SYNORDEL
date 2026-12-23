@@ -64,7 +64,12 @@ impl Budget {
             let next = deadline + self.period;
             let next = if next > now { next } else { now + self.period };
             self.deadline.store(next, Ordering::Relaxed);
-            self.left.store(self.budget as i64, Ordering::Relaxed);
+            // Time used beyond the budget (the timer is never exact) counts
+            // for the next period, but never costs more than one.
+            let budget = self.budget as i64;
+            let debt = self.left.load(Ordering::Relaxed).clamp(-budget, 0);
+            let left = if next - now < self.period { budget + debt } else { budget };
+            self.left.store(left, Ordering::Relaxed);
         }
         self.left.load(Ordering::Relaxed) > 0
     }

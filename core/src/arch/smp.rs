@@ -132,6 +132,7 @@ pub fn init_processor(this: &'static PerCpu, id: u32) {
     syscall::init();
     fpu::init();
     apic::init_local();
+    this.steal.enable();
     this.apic_id.store(apic::id(), Ordering::Relaxed);
 }
 

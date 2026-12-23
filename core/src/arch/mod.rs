@@ -9,6 +9,7 @@ pub mod ioapic;
 pub mod percpu;
 pub mod power;
 pub mod smp;
+pub mod steal;
 pub mod syscall;
 pub mod time;
 pub mod trap;
