@@ -198,3 +198,83 @@ name = "log"
 kind = "authority"
 rights = ["log"]
 description = { de = "Ins Systemprotokoll schreiben", en = "Write to the system log" }
+
+# ---- applications -----------------------------------------------------------
+
+[[component]]
+id = "monitor"
+label = { de = "System", en = "System" }
+icon = "cpu"
+class = "interactive"
+memory = "128 MiB"
+application = true
+
+[[component.grant]]
+name = "components"
+kind = "service"
+provider = "init"
+contract = "synordel.system.Components"
+description = { de = "Komponenten ansehen, beenden und neu starten", en = "See, end and restart components" }
+
+# For its fill only. The contract has no smaller part for that.
+[[component.grant]]
+name = "storage"
+kind = "service"
+provider = "storage"
+contract = "synordel.storage.ObjectStore"
+description = { de = "Den Objektspeicher öffnen, um seine Belegung zu lesen", en = "Open the object store to read how full it is" }
+
+[[component.grant]]
+name = "statistics"
+kind = "authority"
+rights = ["system-info"]
+description = { de = "Kennzahlen aller Komponenten lesen", en = "Read the statistics of all components" }
+
+[[component.grant]]
+name = "manifest"
+kind = "bundle"
+provider = "system/manifest"
+description = { de = "Die Rechte aller Komponenten lesen", en = "Read the permissions of all components" }
+
+[[component.grant]]
+name = "compositor"
+kind = "service"
+provider = "compositor"
+contract = "synordel.desktop.Compositor"
+description = { de = "Fenster anzeigen", en = "Show windows" }
+
+[[component.grant]]
+name = "font/inter-regular"
+kind = "bundle"
+provider = "font/inter-regular"
+description = { de = "Schriften lesen", en = "Read fonts" }
+
+[[component.grant]]
+name = "font/inter-medium"
+kind = "bundle"
+provider = "font/inter-medium"
+description = { de = "Schriften lesen", en = "Read fonts" }
+
+[[component.grant]]
+name = "font/inter-semibold"
+kind = "bundle"
+provider = "font/inter-semibold"
+description = { de = "Schriften lesen", en = "Read fonts" }
+
+[[component.grant]]
+name = "font/manrope-semibold"
+kind = "bundle"
+provider = "font/manrope-semibold"
+description = { de = "Schriften lesen", en = "Read fonts" }
+
+[[component.grant]]
+name = "font/jetbrainsmono-regular"
+kind = "bundle"
+provider = "font/jetbrainsmono-regular"
+description = { de = "Schriften lesen", en = "Read fonts" }
+
+[[component.grant]]
+name = "log"
+kind = "authority"
+rights = ["log"]
+description = { de = "Ins Systemprotokoll schreiben", en = "Write to the system log" }

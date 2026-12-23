@@ -1,9 +1,9 @@
 [workspace]
 resolver = "3"
-members = ["abi", "boot", "core", "core/tests/abi-test", "xtask", "lib/idl", "lib/idl/compiler", "lib/idl-macros", "lib/contracts", "lib/rt", "lib/rt/sys", "lib/rt/selftest", "lib/store", "lib/gfx", "lib/ui", "lib/i18n", "lib/i18n/macros", "lib/keymap", "tools/assets", "components/display-gop", "components/hello", "components/init", "components/nvme", "components/pci", "components/storage", "components/testsuite", "lib/actions/teststore", "components/settings", "lib/appkit", "lib/actions", "components/compositor"]
+members = ["abi", "boot", "core", "core/tests/abi-test", "xtask", "lib/idl", "lib/idl/compiler", "lib/idl-macros", "lib/contracts", "lib/rt", "lib/rt/sys", "lib/rt/selftest", "lib/store", "lib/gfx", "lib/ui", "lib/i18n", "lib/i18n/macros", "lib/keymap", "tools/assets", "components/display-gop", "components/hello", "components/init", "components/nvme", "components/pci", "components/storage", "components/testsuite", "lib/actions/teststore", "components/settings", "lib/appkit", "lib/actions", "components/compositor", "components/monitor"]
 # Crates that build and test on the host. Loader, kernel and components are
 # built for their own targets by `cargo xtask build`.
-default-members = ["abi", "xtask", "lib/idl", "lib/idl/compiler", "lib/idl-macros", "lib/contracts", "lib/rt", "lib/rt/sys", "lib/rt/selftest", "components/display-gop", "components/hello", "components/init", "components/nvme", "components/pci", "components/storage", "components/testsuite", "lib/store", "lib/gfx", "lib/ui", "lib/i18n", "lib/i18n/macros", "tools/assets", "lib/keymap", "lib/actions/teststore", "components/settings", "lib/appkit", "lib/actions", "components/compositor"]
+default-members = ["abi", "xtask", "lib/idl", "lib/idl/compiler", "lib/idl-macros", "lib/contracts", "lib/rt", "lib/rt/sys", "lib/rt/selftest", "components/display-gop", "components/hello", "components/init", "components/nvme", "components/pci", "components/storage", "components/testsuite", "lib/store", "lib/gfx", "lib/ui", "lib/i18n", "lib/i18n/macros", "tools/assets", "lib/keymap", "lib/actions/teststore", "components/settings", "lib/appkit", "lib/actions", "components/compositor", "components/monitor"]
 
 [workspace.package]
 version = "0.1.0"

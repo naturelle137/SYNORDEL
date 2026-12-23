@@ -92,6 +92,8 @@ impl Connections {
         });
         self.lines.borrow_mut().push(line.clone());
         Link(Rc::new(LinkInner {
+            startup: startup.clone(),
+            grant: grant.into(),
             service: startup.service(grant),
             line,
         }))
@@ -178,6 +180,8 @@ fn sentence(contract: &str, presence: Presence, locale: Locale) -> String {
 }
 
 struct LinkInner<C: Contract> {
+    startup: Startup,
+    grant: String,
     service: Service<C>,
     line: Rc<Line>,
 }
@@ -227,6 +231,13 @@ impl<C: Contract> Link<C> {
         }
     }
 
+    /// A new connection that is not shared, for a task that needs all events
+    /// for itself. It ends with the service.
+    pub async fn separate(&self) -> Option<C::Client> {
+        let inner = &self.0;
+        inner.startup.connect::<C>(&inner.grant).await.ok()
+    }
+
     /// Runs `request` and repeats it once if the service ended meanwhile, so
     /// only for requests that do no harm when they take effect twice. Fails
     /// with `Disconnected` instead of waiting for a service that is away.
@@ -251,28 +262,33 @@ impl<C: Contract> Link<C> {
     {
         let link = self.clone();
         Task::run(move |sender| async move {
-            let line = &link.0.line;
-            let mut pause = FIRST_PAUSE;
-            while let Some(client) = link.connected().await {
-                let mut work = pin!(work(client.clone(), sender.clone()));
-                let served = async {
-                    // Taking a connection is not a proof that it works.
-                    if let Either::Second(()) = select(work.as_mut(), sleep(PROOF)).await {
-                        line.set_away(false);
-                        pause = FIRST_PAUSE;
-                        work.await;
-                    }
-                };
-                match select(client.as_ref().disconnected(), served).await {
-                    Either::Second(()) if !client.as_ref().is_disconnected() => {
-                        line.set_away(false);
-                        return;
-                    }
-                    _ => line.set_away(true),
-                }
-                sleep(pause).await;
-                pause = (pause * 2).min(LAST_PAUSE);
-            }
+            link.serve(|client| work(client, sender.clone())).await;
         })
+    }
+
+    /// Like [`Link::follow`] outside of an interface.
+    pub async fn serve<F: Future<Output = ()>>(&self, work: impl Fn(C::Client) -> F) {
+        let line = &self.0.line;
+        let mut pause = FIRST_PAUSE;
+        while let Some(client) = self.connected().await {
+            let mut work = pin!(work(client.clone()));
+            let served = async {
+                // Taking a connection is not a proof that it works.
+                if let Either::Second(()) = select(work.as_mut(), sleep(PROOF)).await {
+                    line.set_away(false);
+                    pause = FIRST_PAUSE;
+                    work.await;
+                }
+            };
+            match select(client.as_ref().disconnected(), served).await {
+                Either::Second(()) if !client.as_ref().is_disconnected() => {
+                    line.set_away(false);
+                    return;
+                }
+                _ => line.set_away(true),
+            }
+            sleep(pause).await;
+            pause = (pause * 2).min(LAST_PAUSE);
+        }
     }
 }

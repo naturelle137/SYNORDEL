@@ -66,6 +66,19 @@ expired = "This cannot be undone any more."
 disconnected = "The service was interrupted. Try again."
 other = "The service did not understand the request."
 
+[state]
+stopped = "Off"
+starting = "Starting"
+running = "Running"
+restarting = "Restarting"
+failed = "Failed"
+
+[component_error]
+unknown = "There is no such component."
+already_running = "This component is running already."
+failed = "The component did not start. The log has the reason."
+denied = "This is not possible with this component."
+
 [about]
 title = "About {name}"
 version = "Version {version}"

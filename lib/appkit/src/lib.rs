@@ -18,8 +18,10 @@ extern crate alloc;
 mod about;
 mod actions;
 mod app;
+mod components;
 mod fonts;
 mod link;
+mod log;
 mod objects;
 mod problems;
 mod surface;
@@ -36,8 +38,10 @@ pub use actions::{
 pub use app::{
     Failure, Kit, LayerHandle, LayerOptions, WindowHandle, WindowOptions, run, run_layer,
 };
+pub use components::{Recovery, end_component, plain_grants, state_badge, state_name};
 pub use fonts::{FONTS, FontFiles};
 pub use link::{Connections, Link, Presence};
+pub use log::{LogLevel, LogLine};
 pub use objects::{glyph, kind_name, object_name, object_row};
 pub use problems::Explain;
 pub use surface::locale;

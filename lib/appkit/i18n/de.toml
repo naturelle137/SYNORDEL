@@ -66,6 +66,19 @@ expired = "Das lässt sich nicht mehr rückgängig machen."
 disconnected = "Der Dienst wurde unterbrochen. Versuche es noch einmal."
 other = "Der Dienst hat die Anfrage nicht verstanden."
 
+[state]
+stopped = "Aus"
+starting = "Startet"
+running = "Läuft"
+restarting = "Startet neu"
+failed = "Ausgefallen"
+
+[component_error]
+unknown = "Diese Komponente gibt es nicht."
+already_running = "Diese Komponente läuft schon."
+failed = "Die Komponente ist nicht gestartet. Der Grund steht im Protokoll."
+denied = "Das ist bei dieser Komponente nicht möglich."
+
 [about]
 title = "Über {name}"
 version = "Version {version}"
