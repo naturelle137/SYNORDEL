@@ -727,6 +727,10 @@ fn a_component_that_does_not_answer() {
     // Messages that do not arrive say the same at once.
     stage.act(|desktop| desktop.is_deaf(good));
     assert!(!stage.window_info(good).responding);
+    // It learns its state as soon as it listens again.
+    let state = stage.clients.get_mut(&good).unwrap().state.take();
+    stage.frame();
+    assert_eq!(stage.clients[&good].state, state);
 }
 
 #[test]

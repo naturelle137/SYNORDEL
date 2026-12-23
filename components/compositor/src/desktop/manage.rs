@@ -560,6 +560,10 @@ impl Desktop {
 
     /// Messages to the component do not arrive any more.
     pub fn is_deaf(&mut self, id: Id) {
+        if let Some(surface) = self.surfaces.get_mut(&id) {
+            // Told again with every picture until it arrives.
+            surface.sent = None;
+        }
         let root = self.root(id);
         self.fall_silent(root);
     }
