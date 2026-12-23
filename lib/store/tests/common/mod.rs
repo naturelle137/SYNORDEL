@@ -37,6 +37,14 @@ impl Rng {
         out.truncate(n);
         out
     }
+    /// Words, about `n` bytes.
+    pub fn prose(&mut self, n: usize) -> Vec<u8> {
+        let mut out = String::new();
+        while out.len() < n {
+            write!(out, "wort{} ", self.below(200)).unwrap();
+        }
+        out.into_bytes()
+    }
     pub fn pick<'a, T>(&mut self, from: &'a [T]) -> &'a T {
         &from[self.below(from.len())]
     }
@@ -104,6 +112,12 @@ pub async fn collect_all<B: BlockIo>(store: &Store<B>) {
 
 /// Everything visible in a view, as text. Equal dumps = equal stores.
 pub async fn dump<B: BlockIo>(view: &View<B>) -> Result<String> {
+    describe(view, true).await
+}
+
+/// Like `dump`, optionally without reading content: version identities cover
+/// it, and `check` and `verify` prove that they are right.
+pub async fn describe<B: BlockIo>(view: &View<B>, contents: bool) -> Result<String> {
     let mut out = String::new();
     let all = Query {
         recovery: RecoveryFilter::Include,
@@ -115,9 +129,12 @@ pub async fn dump<B: BlockIo>(view: &View<B>) -> Result<String> {
         let id = object.id;
         writeln!(out, "{object:?}").unwrap();
         for version in view.versions(id).await? {
-            let data = view.read(id, Some(version.id)).await?;
-            assert_eq!(data.len() as u64, version.size);
-            writeln!(out, "  {version:?} {}", blake3::hash(&data)).unwrap();
+            writeln!(out, "  {version:?} {}", version.id).unwrap();
+            if contents {
+                let data = view.read(id, Some(version.id)).await?;
+                assert_eq!(data.len() as u64, version.size);
+                writeln!(out, "    {}", blake3::hash(&data)).unwrap();
+            }
         }
         writeln!(out, "  {:?}", view.branches(id).await?).unwrap();
         writeln!(out, "  {:?}", view.relations(id).await?).unwrap();

@@ -283,6 +283,8 @@ pub(crate) struct Staging<B: BlockIo> {
     inner: Rc<Inner<B>>,
     guard: Option<ReadGuard<B>>,
     chunks: BTreeMap<ContentHash, Staged<B>>,
+    /// Among them those the store has, but cannot read any more.
+    damaged: Vec<ContentHash>,
     /// Number under which earlier parts are recorded in the store.
     upload: Option<u64>,
     records: u32,
@@ -303,6 +305,7 @@ impl<B: BlockIo> Staging<B> {
             inner: inner.clone(),
             guard: None,
             chunks: BTreeMap::new(),
+            damaged: Vec::new(),
             upload: None,
             records: 0,
         }
@@ -336,13 +339,15 @@ impl<B: BlockIo> Staging<B> {
             root: state.root,
             dirty: None,
         };
-        if let Some(chunk) = tree.chunk(&hash).await?
-            && !chunk.damaged
-        {
-            self.chunks.insert(hash, Staged::Known(chunk));
-            // The oldest generation something was found in protects all.
-            self.guard.get_or_insert(guard);
-            return Ok(hash);
+        if let Some(chunk) = tree.chunk(&hash).await? {
+            if chunk.damaged {
+                self.damaged.push(hash);
+            } else {
+                self.chunks.insert(hash, Staged::Known(chunk));
+                // The oldest generation something was found in protects all.
+                self.guard.get_or_insert(guard);
+                return Ok(hash);
+            }
         }
         drop(guard);
         let want = data.len().div_ceil(BLOCK_SIZE) as u32;
@@ -504,6 +509,7 @@ impl<B: BlockIo> ContentWriter<B> {
                 held.extend_from_slice(&hash.0);
             }
         }
+        txn.heal(&self.staging).await?;
         for part in held.chunks(32 * UPLOAD_HASHES) {
             let key = Key::new(keys::UPLOAD).u64(upload).u32(self.staging.records);
             self.staging.records += 1;
@@ -512,6 +518,7 @@ impl<B: BlockIo> ContentWriter<B> {
         txn.commit().await?;
         self.staging.consumed(&txn);
         self.staging.chunks.clear();
+        self.staging.damaged.clear();
         self.staging.guard = None;
         for (_, recorded) in self.levels.iter_mut().flatten() {
             *recorded = true;
@@ -581,17 +588,6 @@ impl<B: BlockIo> Txn<B> {
                     self.counters.saved = self.counters.saved.saturating_add(chunk.logical);
                 }
                 chunk.refs += 1;
-                if chunk.damaged
-                    && let Some(Staged::Fresh { blocks, .. }) = staged(&hash)
-                {
-                    for run in &chunk.runs {
-                        self.free(*run, chunk.birth);
-                    }
-                    self.taken.extend(blocks.runs.iter().copied());
-                    chunk.runs = blocks.runs.clone();
-                    chunk.birth = self.generation;
-                    chunk.damaged = false;
-                }
                 self.put_chunk(&hash, &chunk).await?;
                 continue;
             }
@@ -628,6 +624,31 @@ impl<B: BlockIo> Txn<B> {
             };
             self.counters.chunks += 1;
             self.put_chunk(&hash, &chunk).await?;
+        }
+        Ok(())
+    }
+
+    /// Puts intact copies from `staging` in place of damaged chunks. They may
+    /// lie anywhere below nodes that are intact and need no other change.
+    pub async fn heal(&mut self, staging: &Staging<B>) -> Result<()> {
+        for hash in &staging.damaged {
+            let Some(Staged::Fresh { blocks, .. }) = staging.chunks.get(hash) else {
+                continue;
+            };
+            let Some(mut chunk) = self.tree().chunk(hash).await? else {
+                continue;
+            };
+            if !chunk.damaged {
+                continue;
+            }
+            for run in &chunk.runs {
+                self.free(*run, chunk.birth);
+            }
+            self.taken.extend(blocks.runs.iter().copied());
+            chunk.runs = blocks.runs.clone();
+            chunk.birth = self.generation;
+            chunk.damaged = false;
+            self.put_chunk(hash, &chunk).await?;
         }
         Ok(())
     }
@@ -701,9 +722,12 @@ impl<B: BlockIo> Txn<B> {
     }
 
     pub async fn body_ref(&mut self, body: &Body, staging: Option<&Staging<B>>) -> Result<()> {
-        match body {
-            Body::Tree { root, .. } => self.chunk_ref(*root, staging).await,
-            Body::Inline(_) => Ok(()),
+        if let Body::Tree { root, .. } = body {
+            self.chunk_ref(*root, staging).await?;
+        }
+        match staging {
+            Some(staging) => self.heal(staging).await,
+            None => Ok(()),
         }
     }
 

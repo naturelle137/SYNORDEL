@@ -156,8 +156,8 @@ impl<B: BlockIo> Inner<B> {
             }
         }
         match txn.commit().await {
-            // Only a hint; a full store must still be verifiable.
-            Ok(_) | Err(Error::NoSpace) => Ok(()),
+            // Only a hint; a full or read-only store must still be verifiable.
+            Ok(_) | Err(Error::NoSpace | Error::Device) => Ok(()),
             Err(e) => Err(e),
         }
     }
