@@ -1,6 +1,7 @@
-# Written before the rules were tuned. The first two runs over this file were
-# the measure for goals nobody had looked at (see README.md); since then its
-# failures are fixed and it is a regression test like the others.
+# Two sets of goals that were written before the rules had seen them. The first
+# run over each was the measure for goals nobody had looked at (README.md):
+# 115 of 123, then 55 of 67. Since then their failures are fixed, and they are
+# regression tests like the others.
 Leg mir bitte eine Notiz mit dem Titel Packliste an => object.create_note(name="Packliste")
 Ich brauche eine neue Notiz => object.create_note()
 Mach eine Notiz: Heizung entlüften => object.create_note(text="Heizung entlüften")
@@ -124,3 +125,71 @@ Is it going to rain? => -
 Read me the news => -
 Set an alarm for seven => -
 Move the meeting to Friday => -
+# --- second set
+Mach mir bitte eine neue Notiz auf => object.create_note()
+Leg eine Notiz über Steckdosen an => object.create_note(name="über Steckdosen")
+Kannst du mir kurz notieren: Auto zum TÜV => object.create_note(text="Auto zum TÜV")
+Neue Notiz mit dem Titel Umzug => object.create_note(name="Umzug")
+Bitte die Notiz Einkauf öffnen => object.open(object=Einkauf)
+Ich will Einkauf lesen => object.open(object=Einkauf)
+Zeig mal die neuste Notiz => object.open(object=Ideen)
+Öffne mir die Tragflächen Notiz => object.open(object=Tragflächen)
+Öffne den Fligt Plan => object.open(object=Flight Plan)
+Öffne die Notiz mit dem Rezept => object.open(object=Apfelkuchen Rezept)
+Ändere den Titel von Ideen zu Skizzen => object.rename(object=Ideen, name="Skizzen")
+Ideen heißt jetzt Skizzen => object.rename(object=Ideen, name="Skizzen")
+Bitte Ideen in Skizzen umbenennen => object.rename(object=Ideen, name="Skizzen")
+Die Notiz Ideen bitte löschen => object.discard(object=Ideen)
+Weg mit dem Urlaubsplan => object.discard(object=Urlaubsplan)
+Ich brauche Ideen nicht mehr => -
+Lösche alle meine Notizen von gestern => object.discard(object=Urlaubsplan)
+Lösche alle Notizen, die älter als ein Jahr sind => -
+Lösche alles in Rezepte => object.discard(object=Apfelkuchen Rezept)
+Lösche Strand und Logo => object.discard(object=[Strand, Logo])
+Kannst du den Entwurf wiederherstellen? => object.recover(object=Entwurf)
+Leg eine Sammlung mit dem Namen Haus an => collection.create(name="Haus")
+Steck Einkauf und Ideen ins Archiv => collection.add(object=[Einkauf, Ideen], collection=Archiv)
+Verschiebe das Logo ins Archiv => collection.move(object=Logo, collection=Archiv)
+Verschiebe alle Bilder von gestern nach Archiv => collection.move(object=Strand, collection=Archiv)
+Alle Notizen von heute nach Archiv verschieben => collection.move(object=[Einkauf, Ideen], collection=Archiv)
+Verschiebe die letzten drei Notizen nach Archiv => collection.move(object=[Ideen, Einkauf, Urlaubsplan], collection=Archiv)
+Erstelle eine Notiz Kellerplan und verschiebe sie nach Archiv => object.create_note(name="Kellerplan"); collection.move(object=#1, collection=Archiv)
+Lösche Logo, dann leere den Papierkorb => object.discard(object=Logo); object.erase(object=[Alte Liste, Entwurf, Old Draft])
+Öffne Ideen und mach es hell => object.open(object=Ideen); system.theme(theme="light")
+Zeig mir, was ich gestern geändert habe => object.find(from=@2026-12-22, to=@2026-12-23)
+Suche alle Notizen über Auftrieb => object.find(kind="text/note", text="Auftrieb")
+Finde alles mit dem Schlagwort wichtig => object.find(tag="wichtig")
+Zeig mir alle Dokumente => object.find(kind="text/*")
+Gibt es Notizen über Rom? => object.find(kind="text/note", text="Rom")
+Stell auf Englisch um => system.language(language="en-US")
+Bitte das helle Design => system.theme(theme="light")
+Mach den Bildschirm dunkler => -
+PC herunterfahren => system.shutdown()
+Was macht 3 mal 17? => system.calculate(expression="Was macht 3 mal 17?")
+Rufe Mama an => -
+Wo wohnt der Papst? => -
+Schreib ein Gedicht => -
+Vergleiche Einkauf mit Shopping List => -
+Drucke Einkauf => -
+Teile Einkauf mit Anna => -
+Wann war die letzte Mondlandung? => -
+Please make a new note called Budget => object.create_note(name="Budget")
+Jot down call the plumber => object.create_note(text="call the plumber")
+Open up the shopping list => object.open(object=Shopping List)
+Can I see the flight plan? => object.open(object=Flight Plan)
+The shopping list should be called Groceries => object.rename(object=Shopping List, name="Groceries")
+Delete the last note => object.discard(object=Ideen)
+Remove the flight plan => object.discard(object=Flight Plan)
+Move today's notes to Archiv => collection.move(object=[Einkauf, Ideen], collection=Archiv)
+Put all images in Archiv => collection.add(object=[Logo, Strand], collection=Archiv)
+Create the collection Attic => collection.create(name="Attic")
+Find my notes about lift => object.find(kind="text/note", text="lift")
+Show me everything from yesterday => object.find(from=@2026-12-22, to=@2026-12-23)
+Which notes did I change today? => object.find(kind="text/note", from=@2026-12-23)
+Set the language to English => system.language(language="en-US")
+Enable the light theme => system.theme(theme="light")
+Reboot the machine => system.restart()
+What is 3 plus 4? => system.calculate(expression="What is 3 plus 4?")
+Print Shopping List => -
+Call me at noon => -
+Do you like cats? => -

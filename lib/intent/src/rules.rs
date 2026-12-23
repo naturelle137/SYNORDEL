@@ -99,6 +99,11 @@ const OPENINGS: &[&[&str]] = &[
     &["i", "need", "to"],
     &["i", "need", "you", "to"],
     &["kannst", "du"],
+    &["kann", "ich"],
+    &["koennte", "ich"],
+    &["can", "i"],
+    &["may", "i"],
+    &["could", "i"],
     &["koenntest", "du"],
     &["wuerdest", "du"],
     &["magst", "du"],
@@ -1034,6 +1039,10 @@ impl Rules<'_> {
                     }
                     if let Some((count, newest)) = filter.count {
                         good &= newest;
+                        // `die neueste Notiz` is an object, no search.
+                        if count == 1 {
+                            draft.rank -= 10;
+                        }
                         if count < crate::reference::MAX_OBJECTS {
                             good &= add("limit", Value::Int(count as i64));
                         }
@@ -1137,7 +1146,7 @@ fn choose(parameter: &Parameter, slot: &[Token]) -> Option<(Value, usize)> {
         return Some((choice.value.clone(), 0));
     }
     // `Licht` is not `light`.
-    let limit = if said.len() < 7 {
+    let limit = if said.len() < 8 {
         0
     } else {
         tolerance(said.len())

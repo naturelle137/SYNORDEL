@@ -1,0 +1,5 @@
+[failed]
+unreachable = "The action service does not answer."
+result = "An earlier step gave no object."
+nothing_changed = "{reason} Nothing was changed."
+partly = "{reason} An earlier step could not be taken back."

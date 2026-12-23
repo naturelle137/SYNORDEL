@@ -36,6 +36,7 @@ mod arguments;
 mod check;
 mod describe;
 mod failure;
+mod locale;
 mod provider;
 mod sentence;
 
@@ -45,5 +46,6 @@ pub use arguments::Arguments;
 pub use check::{check, kind_matches};
 pub use describe::{Describe, choice, object, parameter, text};
 pub use failure::Failure;
+pub use locale::{DEFAULT_LOCALE, follow_locale};
 pub use provider::{Call, Done, Offer, Provider, offer};
 pub use sentence::{Names, fill, join, plain_value, quote};

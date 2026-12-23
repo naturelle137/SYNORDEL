@@ -638,6 +638,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "synordel-intent"
+version = "0.1.0"
+dependencies = [
+ "synordel-action-kit",
+ "synordel-actions",
+ "synordel-contracts",
+ "synordel-i18n",
+ "synordel-interpreter",
+ "synordel-rt",
+ "synordel-settings",
+ "synordel-teststore",
+]
+
+[[package]]
 name = "synordel-interpreter"
 version = "0.1.0"
 dependencies = [

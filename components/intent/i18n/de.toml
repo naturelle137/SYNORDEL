@@ -1,0 +1,5 @@
+[failed]
+unreachable = "Der Aktionsdienst antwortet nicht."
+result = "Ein Schritt davor hat kein Objekt geliefert."
+nothing_changed = "{reason} Es wurde nichts geändert."
+partly = "{reason} Einen Schritt davor konnte ich nicht zurücknehmen."

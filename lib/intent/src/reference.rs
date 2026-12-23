@@ -7,7 +7,7 @@ use alloc::vec::Vec;
 use synordel_action_kit::kind_matches;
 use synordel_contracts::common::ObjectId;
 
-use crate::index::{COLLECTION, Entry, Index};
+use crate::index::{CERTAIN, COLLECTION, Entry, Index};
 use crate::moments::{Clock, Range, number, parse};
 use crate::words::{Kind, Token, key};
 
@@ -800,7 +800,8 @@ fn named(
     scope: &Scope<'_>,
 ) -> Result<Vec<Found>, Trouble> {
     let name = raw(text, tokens);
-    let found = scope.index.find(&name, |entry| usable(entry, kind, want));
+    let mut found = scope.index.find(&name, |entry| usable(entry, kind, want));
+    found.retain(|found| found.score >= CERTAIN);
     if found.is_empty() {
         return Err(Missing::Name {
             text: name,

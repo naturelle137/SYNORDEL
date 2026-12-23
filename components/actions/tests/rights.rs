@@ -393,7 +393,10 @@ fn agents_ask_for_consent() {
             ("Agent", "„A“ endgültig löschen")
         );
         // Asked twice, open once.
-        assert_eq!(consent.requests().await.unwrap(), std::slice::from_ref(&request));
+        assert_eq!(
+            consent.requests().await.unwrap(),
+            std::slice::from_ref(&request)
+        );
         consent.answer(request.id, false).await.unwrap();
         assert!(consent.answer(request.id, true).await.is_err());
         assert_eq!(

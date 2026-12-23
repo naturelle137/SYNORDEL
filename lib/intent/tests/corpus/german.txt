@@ -225,7 +225,7 @@ Zeige alle Notizen => object.find(kind="text/note")
 Zeige alle Notizen von heute => object.find(kind="text/note", from=@2026-12-23)
 Alle Notizen von gestern => object.find(kind="text/note", from=@2026-12-22, to=@2026-12-23)
 Welche Notizen habe ich? => object.find(kind="text/note")
-Welche Notizen gibt es in Arbeit? => -
+Welche Notizen gibt es in Arbeit? => object.find(kind="text/note", collection=Arbeit)
 Finde alle Notizen aus Arbeit => object.find(kind="text/note", collection=Arbeit)
 Finde alle Notizen aus Arbeit über Auftrieb => object.find(kind="text/note", collection=Arbeit, text="Auftrieb")
 Finde Notizen über Auftrieb aus Arbeit => object.find(kind="text/note", collection=Arbeit, text="Auftrieb")

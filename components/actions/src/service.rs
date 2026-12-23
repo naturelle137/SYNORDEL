@@ -11,7 +11,9 @@ use alloc::vec::Vec;
 use core::cell::{Cell, RefCell};
 use core::time::Duration;
 
-use synordel_action_kit::{Arguments, Failure, check, fill, kind_matches, quote};
+use synordel_action_kit::{
+    Arguments, DEFAULT_LOCALE, Failure, check, fill, follow_locale, kind_matches, quote,
+};
 use synordel_contracts::actions::actions::{self, AuditEntry, DelegateResult};
 use synordel_contracts::actions::consent::{self, Request};
 use synordel_contracts::actions::{
@@ -23,7 +25,7 @@ use synordel_contracts::components::components::Info;
 use synordel_contracts::settings::Settings;
 use synordel_contracts::storage::{ObjectInfo, ObjectStore, StoreError};
 use synordel_contracts::{CallError, ClientEnd, Connection, Contract, ServeError, Subscribers};
-use synordel_i18n::{Locale, Zone};
+use synordel_i18n::Locale;
 use synordel_rt::time::Instant;
 use synordel_rt::{Incoming, Service, Startup, exec, info, time, warn};
 
@@ -90,7 +92,7 @@ impl Hub {
             registry: Registry::default(),
             audit: Audit::new(),
             consents: Consents::default(),
-            locale: Cell::new(Locale::default().zone(Zone::CentralEurope)),
+            locale: Cell::new(DEFAULT_LOCALE),
             clients: Subscribers::default(),
             desktop: Subscribers::default(),
             last: Cell::new(0),
@@ -116,42 +118,13 @@ impl Hub {
 
     /// Language and time zone follow the settings.
     pub async fn follow_settings(&self) {
-        loop {
-            let Ok(settings) = self.settings.available().await else {
-                return;
-            };
-            let mut events = settings.events();
-            let read = async |key: &str| settings.get(key).await.ok();
-            loop {
-                let mut locale = self.locale.get();
-                if let Some(Value::Text(tag)) = read("general.locale").await {
-                    locale = Locale::from_tag(&tag).zone(locale.zone);
-                }
-                if let Some(Value::Text(zone)) = read("system.time_zone").await {
-                    locale = locale.zone(match zone.as_str() {
-                        "UTC" => Zone::Utc,
-                        _ => Zone::CentralEurope,
-                    });
-                }
-                if self.locale.replace(locale) != locale {
-                    self.registry.set_locale(locale);
-                    self.changed();
-                }
-                let relevant = |key: &str| key == "general.locale" || key == "system.time_zone";
-                let mut open = false;
-                while let Some(event) = events.next().await {
-                    let synordel_contracts::settings::settings::Event::Changed { key, .. } = event;
-                    if relevant(&key) {
-                        open = true;
-                        break;
-                    }
-                }
-                if !open {
-                    break;
-                }
+        let changed = |locale: Locale| {
+            if self.locale.replace(locale) != locale {
+                self.registry.set_locale(locale);
+                self.changed();
             }
-            time::sleep(Duration::from_millis(50)).await;
-        }
+        };
+        follow_locale(&self.settings, changed).await;
     }
 
     /// Components may come and go with a new generation only, so their names

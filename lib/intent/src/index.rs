@@ -20,6 +20,9 @@ const MAX_MATCHES: usize = 24;
 /// Names whose similar ones are remembered until something changes.
 const MAX_REMEMBERED: usize = 64;
 
+/// Worse matches are suggestions, but nothing a goal can mean.
+pub const CERTAIN: u32 = 65;
+
 #[derive(Clone, Debug)]
 pub struct Entry {
     pub id: ObjectId,
@@ -254,8 +257,12 @@ impl<'a> Question<'a> {
                 return 95;
             }
         }
+        if query.len() < 3 {
+            // Enough to suggest something while typing, see `CERTAIN`.
+            return if name.starts_with(query) { 60 } else { 0 };
+        }
         let mut score = 0;
-        if query.len() >= 3 && self.whole.letters & !entry.letters == 0 {
+        if self.whole.letters & !entry.letters == 0 {
             let own = |word: &str, whole: bool| {
                 name.split(' ')
                     .any(|own| own.starts_with(word) && (!whole || own.len() == word.len()))
