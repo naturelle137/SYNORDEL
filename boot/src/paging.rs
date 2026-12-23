@@ -73,13 +73,7 @@ impl<F: Frames> Mapper<F> {
         Ok(())
     }
 
-    fn map_page(
-        &mut self,
-        virt: u64,
-        phys: u64,
-        levels: u32,
-        flags: u64,
-    ) -> Result<(), MapError> {
+    fn map_page(&mut self, virt: u64, phys: u64, levels: u32, flags: u64) -> Result<(), MapError> {
         let mut address = self.root;
         for level in 0..levels {
             let index = index(virt, level);
@@ -186,10 +180,7 @@ mod tests {
             Some((SIZE_2M + 5, 0, SIZE_4K))
         );
         assert_eq!(translate(&mut mapper, u64::MAX).unwrap().0, 0x5fff);
-        assert_eq!(
-            mapper.map(kernel, 0, 0x1000, 0),
-            Err(MapError::Conflict)
-        );
+        assert_eq!(mapper.map(kernel, 0, 0x1000, 0), Err(MapError::Conflict));
         assert_eq!(mapper.map(1, 0, 0x1000, 0), Err(MapError::Conflict));
     }
 }

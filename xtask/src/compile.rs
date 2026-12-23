@@ -25,6 +25,12 @@ pub struct Options {
     pub core: Option<PathBuf>,
 }
 
+impl Options {
+    fn profile(&self) -> &'static str {
+        if self.debug { "debug" } else { "release" }
+    }
+}
+
 /// Finished programs, ready for the image.
 pub struct Artifacts {
     pub loader: PathBuf,
@@ -34,7 +40,7 @@ pub struct Artifacts {
 }
 
 pub fn build(options: &Options) -> Result<Artifacts> {
-    let profile = if options.debug { "debug" } else { "release" };
+    let profile = options.profile();
     let stripped = paths::output().join("programs");
     fs::create_dir_all(&stripped)?;
 
@@ -51,31 +57,9 @@ pub fn build(options: &Options) -> Result<Artifacts> {
     strip(&kernel, &core)?;
 
     let packages = find_components(&paths::root().join("components"))?;
-    let mut components = BTreeMap::new();
-    if !packages.is_empty() {
-        let target = paths::root()
-            .join("targets")
-            .join(COMPONENT_TARGET)
-            .with_extension("json");
-        let target = target.to_str().context("path is not UTF-8")?;
-        let mut arguments = vec![
-            "-Zjson-target-spec",
-            "-Zbuild-std=core,alloc,compiler_builtins",
-            "-Zbuild-std-features=compiler-builtins-mem",
-            "--target",
-            target,
-        ];
-        for package in packages.values() {
-            arguments.extend(["-p", package]);
-        }
-        cargo(options, &arguments)?;
-        let programs = paths::target().join(COMPONENT_TARGET).join(profile);
-        for (name, package) in &packages {
-            let program = stripped.join(format!("component-{}", name.replace('/', "-")));
-            strip(&programs.join(package), &program)?;
-            components.insert(name.clone(), program);
-        }
-    }
+    let names: Vec<&str> = packages.values().map(String::as_str).collect();
+    let programs = compile_components(options, &names)?;
+    let components = packages.into_keys().zip(programs).collect();
     Ok(Artifacts {
         loader: paths::target()
             .join(LOADER_TARGET)
@@ -86,10 +70,52 @@ pub fn build(options: &Options) -> Result<Artifacts> {
     })
 }
 
+/// Compiles a single component that is not part of the system.
+pub fn component(options: &Options, package: &str) -> Result<PathBuf> {
+    let programs = compile_components(options, &[package])?;
+    programs.into_iter().next().context("no program")
+}
+
+/// Compiles programs for Synordel's own target; result in the same order.
+fn compile_components(options: &Options, packages: &[&str]) -> Result<Vec<PathBuf>> {
+    if packages.is_empty() {
+        return Ok(Vec::new());
+    }
+    let target = paths::root()
+        .join("targets")
+        .join(COMPONENT_TARGET)
+        .with_extension("json");
+    let mut arguments = vec![
+        "-Zjson-target-spec",
+        "-Zbuild-std=core,alloc,compiler_builtins",
+        "-Zbuild-std-features=compiler-builtins-mem",
+        "--target",
+        target.to_str().context("path is not UTF-8")?,
+    ];
+    for package in packages {
+        arguments.extend(["-p", package]);
+    }
+    cargo(options, &arguments)?;
+    let programs = paths::target()
+        .join(COMPONENT_TARGET)
+        .join(options.profile());
+    packages
+        .iter()
+        .map(|package| {
+            let stripped = paths::output().join("programs").join(package);
+            strip(&programs.join(package), &stripped)?;
+            Ok(stripped)
+        })
+        .collect()
+}
+
 fn cargo(options: &Options, arguments: &[&str]) -> Result<()> {
     let cargo = env::var_os("CARGO").unwrap_or_else(|| OsString::from("cargo"));
     let mut command = Command::new(cargo);
-    command.arg("build").args(arguments).current_dir(paths::root());
+    command
+        .arg("build")
+        .args(arguments)
+        .current_dir(paths::root());
     if !options.debug {
         command.arg("--release");
     }
@@ -133,7 +159,10 @@ fn component_of(manifest: &str) -> Result<Option<(String, String)>> {
     let Some(package) = manifest.get("package") else {
         return Ok(None);
     };
-    let Some(component) = package.get("metadata").and_then(|data| data.get("synordel")) else {
+    let Some(component) = package
+        .get("metadata")
+        .and_then(|data| data.get("synordel"))
+    else {
         return Ok(None);
     };
     let text = |table: &toml::Value| {
@@ -179,7 +208,8 @@ mod tests {
 
     #[test]
     fn components_are_recognised_by_metadata() {
-        let component = "[package]\nname = \"synordel-nvme\"\n[package.metadata.synordel]\nname = \"nvme\"";
+        let component =
+            "[package]\nname = \"synordel-nvme\"\n[package.metadata.synordel]\nname = \"nvme\"";
         assert_eq!(
             component_of(component).unwrap(),
             Some(("nvme".into(), "synordel-nvme".into()))

@@ -71,7 +71,12 @@ impl Layout<'_> {
         entries[16..32].copy_from_slice(&self.partition);
         entries[32..40].copy_from_slice(&FIRST.to_le_bytes());
         entries[40..48].copy_from_slice(&self.last().to_le_bytes());
-        for (target, unit) in entries[56..128].chunks_exact_mut(2).zip(self.name.encode_utf16()) {
+        for (target, unit) in entries[56..128]
+            .as_chunks_mut::<2>()
+            .0
+            .iter_mut()
+            .zip(self.name.encode_utf16())
+        {
             target.copy_from_slice(&unit.to_le_bytes());
         }
 
@@ -89,9 +94,8 @@ impl Layout<'_> {
     fn protective_mbr(&self) -> [u8; 512] {
         let mut sector = [0; 512];
         let size = u32::try_from(self.sectors - 1).unwrap_or(u32::MAX);
-        sector[446..462].copy_from_slice(&[
-            0, 0, 2, 0, 0xee, 0xff, 0xff, 0xff, 1, 0, 0, 0, 0, 0, 0, 0,
-        ]);
+        sector[446..462]
+            .copy_from_slice(&[0, 0, 2, 0, 0xee, 0xff, 0xff, 0xff, 1, 0, 0, 0, 0, 0, 0, 0]);
         sector[458..462].copy_from_slice(&size.to_le_bytes());
         sector[510..].copy_from_slice(&[0x55, 0xaa]);
         sector
@@ -102,7 +106,13 @@ impl Layout<'_> {
         sector[..8].copy_from_slice(b"EFI PART");
         sector[8..12].copy_from_slice(&0x1_0000u32.to_le_bytes());
         sector[12..16].copy_from_slice(&92u32.to_le_bytes());
-        for (at, value) in [(24, own), (32, other), (40, FIRST), (48, self.last()), (72, table)] {
+        for (at, value) in [
+            (24, own),
+            (32, other),
+            (40, FIRST),
+            (48, self.last()),
+            (72, table),
+        ] {
             sector[at..at + 8].copy_from_slice(&value.to_le_bytes());
         }
         sector[56..72].copy_from_slice(&self.disk);
@@ -167,7 +177,10 @@ mod tests {
 
     #[test]
     fn guid_encoding() {
-        assert_eq!(EFI_SYSTEM[..8], [0x28, 0x73, 0x2a, 0xc1, 0x1f, 0xf8, 0xd2, 0x11]);
+        assert_eq!(
+            EFI_SYSTEM[..8],
+            [0x28, 0x73, 0x2a, 0xc1, 0x1f, 0xf8, 0xd2, 0x11]
+        );
         assert_eq!(&SYNORDEL_STORE[10..], b"SYNORD");
     }
 }

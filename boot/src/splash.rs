@@ -32,7 +32,7 @@ pub struct Layout {
 
 impl Layout {
     pub const fn new(width: u32, height: u32) -> Self {
-        let mark = height / 8 & !3;
+        let mark = (height / 8) & !3;
         let (center_x, center_y) = (width / 2, height / 2);
         Layout {
             mark_x: center_x.saturating_sub(mark / 2),
@@ -95,7 +95,7 @@ fn mix(back: u32, front: u32, alpha: u8) -> u32 {
     let alpha = u32::from(alpha);
     [16, 8, 0].into_iter().fold(0, |color, shift| {
         let (b, f) = (back >> shift & 0xff, front >> shift & 0xff);
-        color | (b * (255 - alpha) + f * alpha + 127) / 255 << shift
+        color | (((b * (255 - alpha) + f * alpha + 127) / 255) << shift)
     })
 }
 
@@ -147,11 +147,7 @@ pub fn draw(surface: &mut impl Surface, wordmark: &[u8]) {
         for x in 0..layout.mark {
             match mark_coverage(layout.mark, y, x) {
                 0 => {}
-                alpha => surface.set(
-                    layout.mark_x + x,
-                    layout.mark_y + y,
-                    mix(INK, BLUE, alpha),
-                ),
+                alpha => surface.set(layout.mark_x + x, layout.mark_y + y, mix(INK, BLUE, alpha)),
             }
         }
     }
@@ -258,7 +254,13 @@ mod tests {
 
     #[test]
     fn draws_at_every_size() {
-        for (width, height) in [(640, 480), (1280, 800), (1366, 768), (2560, 1600), (300, 900)] {
+        for (width, height) in [
+            (640, 480),
+            (1280, 800),
+            (1366, 768),
+            (2560, 1600),
+            (300, 900),
+        ] {
             let mut picture = Picture::new(width, height);
             draw(&mut picture, b"");
             let layout = Layout::new(width, height);

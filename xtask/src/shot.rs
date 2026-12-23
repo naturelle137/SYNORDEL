@@ -1,0 +1,492 @@
+//! `cargo xtask shot`: boots without a window, acts like a user, takes
+//! pictures.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use anyhow::{Context, Result, bail, ensure};
+use clap::Args;
+use serde_json::{Value, json};
+
+use crate::keyboard::{self, Chord, Layout};
+use crate::qemu::is_success;
+use crate::session::{MachineOptions, Session};
+use crate::{compile, paths};
+
+/// Time between two input events: longer than one USB polling interval.
+const GAP: Duration = Duration::from_millis(16);
+
+const STEPS: &str = "\
+Steps, separated by new lines or `;`, `#` starts a comment:
+  wait 500ms | 2s                       pause
+  wait-line \"text\" [30s]                until a serial line contains the text
+  wait-exit [30s]                       until the machine is switched off without an error
+  settle [10s]                          until the picture stays the same for 0.6 s
+  key ctrl+space                        press keys together (names of a US keyboard)
+  type \"Grüße\"                          type text with the keyboard layout
+  layout de | us                        layout for the following `type` steps
+  move X Y                              pointer, in pixels
+  click X Y [left|right|middle]         double-click has the same arguments
+  drag X1 Y1 X2 Y2 [300ms]              with the left button
+  scroll X Y LINES                      positive = down
+  screenshot NAME                       writes OUT/NAME.png
+
+Example:
+  cargo xtask shot -c 'wait-line \"desktop ready\"; key ctrl+space; type \"Notiz\"; settle; screenshot intent'";
+
+#[derive(Args)]
+#[command(after_help = STEPS)]
+pub struct Options {
+    #[command(flatten)]
+    compile: compile::Options,
+    #[command(flatten)]
+    machine: MachineOptions,
+    /// File with steps.
+    #[arg(long, value_name = "FILE")]
+    script: Option<PathBuf>,
+    /// Steps on the command line, after those of the script; repeatable.
+    #[arg(short = 'c', long = "steps", value_name = "STEPS")]
+    steps: Vec<String>,
+    /// Directory for pictures and `serial.log`; default `<target>/synordel/shot`.
+    #[arg(long, value_name = "DIR")]
+    out: Option<PathBuf>,
+    /// Keep this data disk (created if missing) instead of an empty one.
+    #[arg(long, value_name = "FILE")]
+    data: Option<PathBuf>,
+    /// Command line for kernel and init.
+    #[arg(long)]
+    cmdline: Option<String>,
+    /// Keyboard layout of the guest.
+    #[arg(long, default_value = "de")]
+    layout: Layout,
+    /// Print the complete serial log instead of its last lines.
+    #[arg(long)]
+    full_log: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+enum Step {
+    Wait(Duration),
+    WaitLine(String, Duration),
+    WaitExit(Duration),
+    Settle(Duration),
+    Key(Chord),
+    Type(String),
+    Layout(Layout),
+    Move(Point),
+    Click(Point, String, u32),
+    Drag(Point, Point, Duration),
+    Scroll(Point, i32),
+    Screenshot(String),
+}
+
+type Point = (u32, u32);
+
+pub fn shot(options: &Options) -> Result<()> {
+    let mut source = match &options.script {
+        Some(path) => {
+            fs::read_to_string(path).with_context(|| format!("cannot read {}", path.display()))?
+        }
+        None => String::new(),
+    };
+    for steps in &options.steps {
+        source.push('\n');
+        source.push_str(steps);
+    }
+    if source.trim().is_empty() {
+        source = "wait 3s\nsettle 30s\nscreenshot screen".to_owned();
+    }
+    // Mistakes in the script are reported before anything is compiled.
+    parse(&source)?;
+
+    let image = options.machine.image(&options.compile)?;
+    let out = options
+        .out
+        .clone()
+        .unwrap_or_else(|| paths::output().join("shot"));
+    fs::create_dir_all(&out)?;
+    let mut session = options.machine.session("shot", &image);
+    session.command_line = options.cmdline.clone();
+    session.data = options.data.clone();
+    let mut session = Session::start(&session)?;
+    let result = play(
+        &mut session,
+        &source,
+        options.layout,
+        options.machine.patience(),
+        &out,
+    );
+    let log = session.log()?;
+    let path = out.join("serial.log");
+    fs::write(&path, log)?;
+    let lines: Vec<&str> = log.lines().collect();
+    let skip = if options.full_log {
+        0
+    } else {
+        lines.len().saturating_sub(30)
+    };
+    println!("--- {} (from line {})", path.display(), skip + 1);
+    for line in &lines[skip..] {
+        println!("{line}");
+    }
+    result
+}
+
+/// Runs the steps of a script; pictures go to `out`. `patience` multiplies
+/// the time limits of steps that wait for something.
+pub fn play(
+    session: &mut Session,
+    script: &str,
+    layout: Layout,
+    patience: u32,
+    out: &Path,
+) -> Result<()> {
+    let steps = parse(script)?;
+    let mut player = Player {
+        session,
+        layout,
+        patience,
+        out,
+    };
+    for (text, step) in &steps {
+        let result = player.play(step).with_context(|| format!("step `{text}`"));
+        if result.is_err() {
+            // Shows what went wrong, if the machine is still there.
+            let _ = player.play(&Step::Screenshot("failure".to_owned()));
+            return result;
+        }
+    }
+    Ok(())
+}
+
+struct Player<'a> {
+    session: &'a mut Session,
+    layout: Layout,
+    patience: u32,
+    out: &'a Path,
+}
+
+impl Player<'_> {
+    fn play(&mut self, step: &Step) -> Result<()> {
+        if !matches!(step, Step::WaitExit(_) | Step::Wait(_))
+            && let Some(status) = self.session.exited()?
+        {
+            bail!("the machine has ended ({status})");
+        }
+        match step {
+            Step::Wait(time) => thread::sleep(*time),
+            Step::WaitLine(text, timeout) => {
+                self.session.wait_line(text, *timeout * self.patience)?;
+            }
+            Step::WaitExit(timeout) => {
+                let status = self
+                    .session
+                    .wait_exit(*timeout * self.patience)?
+                    .context("the machine is still running")?;
+                ensure!(is_success(status), "the machine ended with {status}");
+            }
+            Step::Settle(timeout) => self.settle(*timeout * self.patience)?,
+            Step::Key(chord) => self.press(chord)?,
+            Step::Type(text) => {
+                for character in text.chars() {
+                    for chord in keyboard::strokes(character, self.layout)? {
+                        self.press(&chord)?;
+                    }
+                }
+            }
+            Step::Layout(layout) => self.layout = *layout,
+            Step::Move(point) => {
+                let size = self.size()?;
+                self.point(*point, size)?;
+            }
+            Step::Click(point, button, count) => {
+                let size = self.size()?;
+                self.point(*point, size)?;
+                for _ in 0..*count {
+                    self.button(button, true)?;
+                    self.button(button, false)?;
+                }
+            }
+            Step::Drag(from, to, time) => self.drag(*from, *to, *time)?,
+            Step::Scroll(point, lines) => {
+                let size = self.size()?;
+                self.point(*point, size)?;
+                let button = if *lines > 0 { "wheel-down" } else { "wheel-up" };
+                for _ in 0..lines.abs() {
+                    self.button(button, true)?;
+                    self.button(button, false)?;
+                }
+            }
+            Step::Screenshot(name) => {
+                let path = self.out.join(name).with_extension("png");
+                self.session.screenshot(&path)?;
+                println!("{}", path.display());
+            }
+        }
+        Ok(())
+    }
+
+    fn settle(&mut self, timeout: Duration) -> Result<()> {
+        const STILL: Duration = Duration::from_millis(600);
+        let start = Instant::now();
+        let mut last = self.session.picture()?;
+        let mut since = Instant::now();
+        while since.elapsed() < STILL {
+            ensure!(
+                start.elapsed() < timeout,
+                "the picture still changes after {} s",
+                timeout.as_secs_f32()
+            );
+            thread::sleep(Duration::from_millis(100));
+            let next = self.session.picture()?;
+            if next != last {
+                last = next;
+                since = Instant::now();
+            }
+        }
+        Ok(())
+    }
+
+    fn press(&mut self, chord: &[&'static str]) -> Result<()> {
+        // Modifiers first, one event per report: a keyboard does the same.
+        for down in [true, false] {
+            for event in keyboard::events(chord, down) {
+                self.send(event)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn button(&mut self, button: &str, down: bool) -> Result<()> {
+        self.send(json!({ "type": "btn", "data": { "down": down, "button": button } }))
+    }
+
+    fn send(&mut self, event: Value) -> Result<()> {
+        self.session.input(vec![event])?;
+        thread::sleep(GAP);
+        Ok(())
+    }
+
+    fn size(&mut self) -> Result<Point> {
+        let picture = self.session.picture()?;
+        Ok((picture.width, picture.height))
+    }
+
+    fn point(&mut self, (x, y): Point, (width, height): Point) -> Result<()> {
+        ensure!(
+            x < width && y < height,
+            "{x} {y} is outside of the display ({width}x{height})"
+        );
+        let axis = |axis: &str, value: u32, size: u32| json!({ "type": "abs", "data": { "axis": axis, "value": tablet(value, size) } });
+        self.session
+            .input(vec![axis("x", x, width), axis("y", y, height)])?;
+        thread::sleep(GAP);
+        Ok(())
+    }
+
+    fn drag(&mut self, from: Point, to: Point, time: Duration) -> Result<()> {
+        let size = self.size()?;
+        self.point(from, size)?;
+        self.button("left", true)?;
+        let steps = (time.as_millis() / GAP.as_millis()).clamp(4, 1000) as i64;
+        for step in 1..=steps {
+            let along = |a: u32, b: u32| {
+                let (a, b) = (i64::from(a), i64::from(b));
+                (a + (b - a) * step / steps) as u32
+            };
+            self.point((along(from.0, to.0), along(from.1, to.1)), size)?;
+        }
+        self.button("left", false)
+    }
+}
+
+/// Position of the centre of a pixel on the tablet (0..=32767).
+fn tablet(value: u32, size: u32) -> u32 {
+    (2 * value + 1) * 32768 / (2 * size)
+}
+
+/// Splits a script into (source text, step).
+fn parse(source: &str) -> Result<Vec<(String, Step)>> {
+    let mut steps = Vec::new();
+    for words in tokens(source)? {
+        let text = words.join(" ");
+        let step = step(&words).with_context(|| format!("step `{text}`"))?;
+        steps.push((text, step));
+    }
+    Ok(steps)
+}
+
+/// Words of every step; quotes keep spaces and `;`, `\` escapes a character
+/// inside them (`\n` = new line).
+fn tokens(source: &str) -> Result<Vec<Vec<String>>> {
+    let mut steps = vec![Vec::new()];
+    let mut word: Option<String> = None;
+    let mut characters = source.chars();
+    while let Some(character) = characters.next() {
+        match character {
+            '"' => {
+                let word = word.get_or_insert_default();
+                loop {
+                    match characters.next().context("missing closing quote")? {
+                        '"' => break,
+                        '\\' => match characters.next().context("missing closing quote")? {
+                            'n' => word.push('\n'),
+                            't' => word.push('\t'),
+                            other => word.push(other),
+                        },
+                        other => word.push(other),
+                    }
+                }
+            }
+            '#' if word.is_none() => {
+                // The comment ends with the line, and so does the step.
+                for skipped in characters.by_ref() {
+                    if skipped == '\n' {
+                        break;
+                    }
+                }
+                steps.push(Vec::new());
+            }
+            '\n' | ';' | ' ' | '\t' | '\r' => {
+                steps.last_mut().expect("not empty").extend(word.take());
+                if matches!(character, '\n' | ';') {
+                    steps.push(Vec::new());
+                }
+            }
+            other => word.get_or_insert_default().push(other),
+        }
+    }
+    steps.last_mut().expect("not empty").extend(word);
+    steps.retain(|step| !step.is_empty());
+    Ok(steps)
+}
+
+fn step(words: &[String]) -> Result<Step> {
+    let words: Vec<&str> = words.iter().map(String::as_str).collect();
+    let point = |x: &str, y: &str| -> Result<Point> {
+        Ok((
+            x.parse().context("expected X Y in pixels")?,
+            y.parse().context("expected X Y in pixels")?,
+        ))
+    };
+    let click = |x, y, button: &str, count| -> Result<Step> {
+        ensure!(
+            ["left", "right", "middle"].contains(&button),
+            "unknown button `{button}`"
+        );
+        Ok(Step::Click(point(x, y)?, button.to_owned(), count))
+    };
+    Ok(match words[..] {
+        ["wait", time] => Step::Wait(duration(time)?),
+        ["wait-line", text] => Step::WaitLine(text.to_owned(), Duration::from_secs(30)),
+        ["wait-line", text, time] => Step::WaitLine(text.to_owned(), duration(time)?),
+        ["wait-exit"] => Step::WaitExit(Duration::from_secs(30)),
+        ["wait-exit", time] => Step::WaitExit(duration(time)?),
+        ["settle"] => Step::Settle(Duration::from_secs(10)),
+        ["settle", time] => Step::Settle(duration(time)?),
+        ["key", chord] => Step::Key(keyboard::chord(chord)?),
+        ["type", text] => Step::Type(text.to_owned()),
+        ["layout", "de"] => Step::Layout(Layout::De),
+        ["layout", "us"] => Step::Layout(Layout::Us),
+        ["move", x, y] => Step::Move(point(x, y)?),
+        ["click", x, y] => click(x, y, "left", 1)?,
+        ["click", x, y, button] => click(x, y, button, 1)?,
+        ["double-click", x, y] => click(x, y, "left", 2)?,
+        ["double-click", x, y, button] => click(x, y, button, 2)?,
+        ["drag", x1, y1, x2, y2] => {
+            Step::Drag(point(x1, y1)?, point(x2, y2)?, Duration::from_millis(300))
+        }
+        ["drag", x1, y1, x2, y2, time] => {
+            Step::Drag(point(x1, y1)?, point(x2, y2)?, duration(time)?)
+        }
+        ["scroll", x, y, lines] => {
+            Step::Scroll(point(x, y)?, lines.parse().context("expected lines")?)
+        }
+        ["screenshot", name] => {
+            ensure!(
+                !name.contains("..") && !name.starts_with('/'),
+                "expected a name inside the output directory"
+            );
+            Step::Screenshot(name.trim_end_matches(".png").to_owned())
+        }
+        _ => bail!("unknown step or wrong arguments, see `cargo xtask shot --help`"),
+    })
+}
+
+/// `500ms`, `2s`, `1.5s`
+fn duration(text: &str) -> Result<Duration> {
+    let (number, unit) = match text.strip_suffix("ms") {
+        Some(number) => (number, 0.001),
+        None => (text.strip_suffix('s').unwrap_or(text), 1.0),
+    };
+    let number: f64 = number
+        .parse()
+        .with_context(|| format!("`{text}` is no time, expected 500ms or 2s"))?;
+    ensure!(
+        (0.0..=3600.0).contains(&(number * unit)),
+        "at most one hour"
+    );
+    Ok(Duration::from_secs_f64(number * unit))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn steps(source: &str) -> Vec<Step> {
+        parse(source)
+            .unwrap()
+            .into_iter()
+            .map(|(_, step)| step)
+            .collect()
+    }
+
+    #[test]
+    fn scripts() {
+        let script =
+            "# comment; key x\nwait 1.5s; type \"a; \\\"b\\\"\\n #1\"  # more\n\nclick 3 4 right";
+        assert_eq!(
+            steps(script),
+            [
+                Step::Wait(Duration::from_millis(1500)),
+                Step::Type("a; \"b\"\n #1".to_owned()),
+                Step::Click((3, 4), "right".to_owned(), 1),
+            ]
+        );
+        assert_eq!(steps("type \"\""), [Step::Type(String::new())]);
+        assert_eq!(
+            steps("wait-line \"desktop ready\" 500ms;screenshot a.png"),
+            [
+                Step::WaitLine("desktop ready".to_owned(), Duration::from_millis(500)),
+                Step::Screenshot("a".to_owned()),
+            ]
+        );
+    }
+
+    #[test]
+    fn mistakes_are_reported() {
+        for script in [
+            "jump",
+            "click 1",
+            "click 1 2 side",
+            "wait soon",
+            "key ctrl+",
+            "type \"open",
+            "screenshot ../x",
+            "layout fr",
+        ] {
+            assert!(parse(script).is_err(), "{script}");
+        }
+    }
+
+    #[test]
+    fn tablet_hits_the_pixel() {
+        for size in [800, 1280, 1600, 1920, 2560] {
+            for pixel in [0, 1, size / 3, size - 2, size - 1] {
+                assert_eq!(tablet(pixel, size) * size / 32768, pixel);
+            }
+        }
+    }
+}

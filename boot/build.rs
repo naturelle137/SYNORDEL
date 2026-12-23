@@ -4,8 +4,8 @@
 use std::{env, fs, path::PathBuf};
 
 fn main() {
-    let source = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap())
-        .join("../brand/generated/splash.a8");
+    let source =
+        PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap()).join("../brand/generated/splash.a8");
     println!("cargo:rerun-if-changed={}", source.display());
     let data = fs::read(&source).unwrap_or_default();
     let target = PathBuf::from(env::var("OUT_DIR").unwrap()).join("splash.a8");

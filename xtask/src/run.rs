@@ -7,7 +7,7 @@ use anyhow::{Context, Result, ensure};
 use clap::Args;
 
 use crate::image::{self, DataOptions};
-use crate::qemu::{Accel, Display, Machine, parse_size};
+use crate::qemu::{Accel, Display, Machine, is_success, parse_size};
 use crate::{compile, paths};
 
 #[derive(Args)]
@@ -91,7 +91,6 @@ pub fn run(options: &Options) -> Result<()> {
     if options.ephemeral {
         fs::remove_file(&data)?;
     }
-    // isa-debug-exit reports 2 * value + 1; 0 is an ordinary shutdown.
-    ensure!(status.success(), "the machine ended with {status}");
+    ensure!(is_success(status), "the machine ended with {status}");
     Ok(())
 }

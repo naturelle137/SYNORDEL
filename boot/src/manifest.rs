@@ -68,10 +68,10 @@ fn parse_hash(text: &str) -> Option<[u8; 32]> {
         return None;
     }
     let mut hash = [0; 32];
-    for (byte, pair) in hash.iter_mut().zip(digits.chunks_exact(2)) {
+    for (byte, pair) in hash.iter_mut().zip(digits.as_chunks::<2>().0) {
         let high = (pair[0] as char).to_digit(16)?;
         let low = (pair[1] as char).to_digit(16)?;
-        *byte = (high << 4 | low) as u8;
+        *byte = ((high << 4) | low) as u8;
     }
     Some(hash)
 }

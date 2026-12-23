@@ -98,7 +98,8 @@ pub struct Kernel {
 
 impl Kernel {
     pub fn place(file: &[u8], keep: &mut Keep) -> Result<Self, String> {
-        let image = Image::parse(file, KERNEL_BASE).map_err(|error| format!("core.elf: {error}"))?;
+        let image =
+            Image::parse(file, KERNEL_BASE).map_err(|error| format!("core.elf: {error}"))?;
         let size = image.size as usize;
         // The firmware aligns to 4 KiB only.
         let memory = allocate(size + HUGE)?;
@@ -211,12 +212,7 @@ pub fn enter(start: Start, mut keep: Keep) -> Result<core::convert::Infallible, 
     };
     const { assert!(size_of::<BootInfo>() <= GDT_AT) };
     // SAFETY: start of the page-aligned hand-over memory, checked size.
-    unsafe {
-        first_page
-            .as_mut_ptr()
-            .cast::<BootInfo>()
-            .write(boot_info)
-    };
+    unsafe { first_page.as_mut_ptr().cast::<BootInfo>().write(boot_info) };
 
     prepare_processor();
     // SAFETY: the tables map the kernel, the physical map with stack and

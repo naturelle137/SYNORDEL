@@ -54,7 +54,10 @@ fn run() -> Result<Infallible, String> {
 
     let plan = config.plan();
     if let Some(tries) = plan.new_tries {
-        log!("generation {} not confirmed, {tries} tries left", plan.first);
+        log!(
+            "generation {} not confirmed, {tries} tries left",
+            plan.first
+        );
         // Must reach the disk before the start, otherwise a generation that
         // hangs would be started forever.
         let next = BootConfig {
@@ -66,7 +69,10 @@ fn run() -> Result<Infallible, String> {
             log!("cannot count this try: {error}");
         }
     } else if plan.first != config.default {
-        log!("generation {} never confirmed, falling back", config.default);
+        log!(
+            "generation {} never confirmed, falling back",
+            config.default
+        );
     }
 
     let mut keep = Keep::default();

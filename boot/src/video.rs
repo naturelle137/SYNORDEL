@@ -62,20 +62,34 @@ pub fn choose(
 mod tests {
     use super::*;
 
-    const MODES: [Size; 5] = [(640, 480), (800, 600), (1920, 1200), (2560, 1600), (3840, 2160)];
+    const MODES: [Size; 5] = [
+        (640, 480),
+        (800, 600),
+        (1920, 1200),
+        (2560, 1600),
+        (3840, 2160),
+    ];
 
     #[test]
     fn order_of_preference() {
-        let choose = |requested, native, current| {
-            MODES[choose(&MODES, requested, native, current).unwrap()]
-        };
-        assert_eq!(choose(Some((800, 600)), Some((1920, 1200)), (640, 480)), (800, 600));
-        assert_eq!(choose(Some((801, 600)), Some((1920, 1200)), (640, 480)), (1920, 1200));
+        let choose =
+            |requested, native, current| MODES[choose(&MODES, requested, native, current).unwrap()];
+        assert_eq!(
+            choose(Some((800, 600)), Some((1920, 1200)), (640, 480)),
+            (800, 600)
+        );
+        assert_eq!(
+            choose(Some((801, 600)), Some((1920, 1200)), (640, 480)),
+            (1920, 1200)
+        );
         assert_eq!(choose(None, None, (1920, 1200)), (1920, 1200));
         assert_eq!(choose(None, None, (640, 480)), (2560, 1600));
         assert_eq!(choose(None, Some((3840, 2160)), (3840, 2160)), (2560, 1600));
         assert_eq!(super::choose(&[], None, None, (1, 1)), None);
-        assert_eq!(super::choose(&[(3840, 2160)], None, None, (3840, 2160)), Some(0));
+        assert_eq!(
+            super::choose(&[(3840, 2160)], None, None, (3840, 2160)),
+            Some(0)
+        );
     }
 
     #[test]

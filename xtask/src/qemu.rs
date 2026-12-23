@@ -21,7 +21,11 @@ impl Accel {
             .read(true)
             .write(true)
             .open("/dev/kvm");
-        if device.is_ok() { Accel::Kvm } else { Accel::Tcg }
+        if device.is_ok() {
+            Accel::Kvm
+        } else {
+            Accel::Tcg
+        }
     }
 }
 
@@ -97,17 +101,34 @@ impl Machine {
         command.args(["-smp", &self.cpus.to_string()]);
         command.args(["-m", &format!("{}M", self.memory_mib)]);
 
-        command.args(["-drive", &drive("firmware", &code, "pflash,unit=0,readonly=on")?]);
-        command.args(["-drive", &drive("variables", &own_variables, "pflash,unit=1")?]);
-        command.args(["-drive", &drive("system", &self.system, "none,discard=unmap")?]);
-        command.args(["-device", "nvme,drive=system,serial=SYNORDEL-SYSTEM,bootindex=0"]);
+        command.args([
+            "-drive",
+            &drive("firmware", &code, "pflash,unit=0,readonly=on")?,
+        ]);
+        command.args([
+            "-drive",
+            &drive("variables", &own_variables, "pflash,unit=1")?,
+        ]);
+        command.args([
+            "-drive",
+            &drive("system", &self.system, "none,discard=unmap")?,
+        ]);
+        command.args([
+            "-device",
+            "nvme,drive=system,serial=SYNORDEL-SYSTEM,bootindex=0",
+        ]);
         if let Some(data) = &self.data {
             command.args(["-drive", &drive("data", data, "none,discard=unmap")?]);
             command.args(["-device", "nvme,drive=data,serial=SYNORDEL-DATA"]);
         }
 
         command.args(["-device", "qemu-xhci,id=usb"]);
-        command.args(["-device", "usb-kbd,bus=usb.0", "-device", "usb-tablet,bus=usb.0"]);
+        command.args([
+            "-device",
+            "usb-kbd,bus=usb.0",
+            "-device",
+            "usb-tablet,bus=usb.0",
+        ]);
         let (width, height) = self.size;
         command.args([
             "-device",
@@ -124,7 +145,10 @@ impl Machine {
 
         let log = option_path(&self.serial_log())?;
         if self.terminal {
-            command.args(["-chardev", &format!("stdio,id=serial,signal=on,logfile={log}")]);
+            command.args([
+                "-chardev",
+                &format!("stdio,id=serial,signal=on,logfile={log}"),
+            ]);
         } else {
             command.args(["-chardev", &format!("file,id=serial,path={log}")]);
             command.stdin(Stdio::null());
@@ -180,6 +204,12 @@ fn firmware() -> Result<(PathBuf, PathBuf)> {
         }
     }
     bail!("OVMF firmware not found; install it or set OVMF_CODE and OVMF_VARS")
+}
+
+/// Switched off (0), or the guest reported success through isa-debug-exit
+/// (2 * 0x10 + 1, see `core/README.md`).
+pub fn is_success(status: ExitStatus) -> bool {
+    matches!(status.code(), Some(0 | 33))
 }
 
 /// A machine that runs until this value is dropped.

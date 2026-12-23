@@ -5,9 +5,7 @@ use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 use synordel_boot::manifest::FileDigest;
-use uefi::proto::media::file::{
-    Directory, File, FileAttribute, FileInfo, FileMode, RegularFile,
-};
+use uefi::proto::media::file::{Directory, File, FileAttribute, FileInfo, FileMode, RegularFile};
 use uefi::{CString16, boot};
 
 /// Small enough for a smooth progress line, large enough for full speed.

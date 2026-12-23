@@ -1,0 +1,527 @@
+//! `cargo xtask test`: boots the system in several ways and checks what it
+//! does.
+//!
+//! - `loader`: generations, fallback, display modes, error screen
+//! - `core`: self test of the kernel (`core-selftest`)
+//! - `abi`: every system call, from a program in the place of `init`
+//! - `system`: one boot of the complete system for every script in
+//!   `tests/system/*.steps` (steps of `cargo xtask shot`)
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::ExitStatus;
+use std::time::{Duration, Instant};
+
+use anyhow::{Context, Result, bail, ensure};
+use clap::{Args, ValueEnum};
+use serde::Serialize;
+use synordel_abi::boot::KERNEL_BASE;
+use synordel_boot::config::{BootConfig, Tries};
+use synordel_boot::splash;
+
+use crate::image::{self, Generation};
+use crate::keyboard::{self, Layout};
+use crate::qemu::is_success;
+use crate::session::{MachineOptions, Picture, Session};
+use crate::{bundle, compile, paths, shot};
+
+/// Crate that takes the place of `init` in the suite `abi`.
+const ABI_TEST: &str = "synordel-abi-test";
+/// The loader's last words.
+const ENTERING: &str = "loader: entering core generation";
+
+#[derive(Args)]
+pub struct Options {
+    #[command(flatten)]
+    compile: compile::Options,
+    #[command(flatten)]
+    machine: MachineOptions,
+    /// Default: all.
+    suites: Vec<Suite>,
+    /// Time limit for one boot in seconds.
+    #[arg(long, default_value_t = 60)]
+    timeout: u64,
+    /// Summary for programs; default `<target>/synordel/test/summary.json`.
+    #[arg(long, value_name = "FILE")]
+    json: Option<PathBuf>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum, Serialize)]
+#[serde(rename_all = "lowercase")]
+enum Suite {
+    Loader,
+    Core,
+    Abi,
+    System,
+}
+
+#[derive(Serialize)]
+struct Summary {
+    passed: bool,
+    boots: Vec<Boot>,
+}
+
+/// Result of one start of the machine (or a short series of them).
+#[derive(Serialize)]
+struct Boot {
+    suite: Suite,
+    name: String,
+    passed: bool,
+    error: Option<String>,
+    seconds: f64,
+    /// Results that the guest has reported.
+    tests: Vec<Report>,
+    log: PathBuf,
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+struct Report {
+    name: String,
+    outcome: Outcome,
+    detail: String,
+}
+
+#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+enum Outcome {
+    Ok,
+    Failed,
+    Skipped,
+}
+
+pub fn test(options: &Options) -> Result<()> {
+    let image = options.machine.image(&options.compile)?;
+    let directory = paths::output().join("test");
+    fs::create_dir_all(&directory)?;
+    let mut runner = Runner {
+        options,
+        image,
+        directory,
+        boots: Vec::new(),
+    };
+    let suites = match options.suites.as_slice() {
+        [] => Suite::value_variants(),
+        chosen => chosen,
+    };
+    for suite in suites {
+        match suite {
+            Suite::Loader => runner.loader(),
+            Suite::Core => runner.core(),
+            Suite::Abi => runner.abi(),
+            Suite::System => runner.system()?,
+        }
+    }
+
+    let summary = Summary {
+        passed: runner.boots.iter().all(|boot| boot.passed),
+        boots: runner.boots,
+    };
+    let file = options
+        .json
+        .clone()
+        .unwrap_or_else(|| runner.directory.join("summary.json"));
+    fs::write(&file, serde_json::to_string_pretty(&summary)?)
+        .with_context(|| format!("cannot write {}", file.display()))?;
+    let failed = summary.boots.iter().filter(|boot| !boot.passed).count();
+    println!(
+        "{} of {} boots passed, summary: {}",
+        summary.boots.len() - failed,
+        summary.boots.len(),
+        file.display()
+    );
+    ensure!(failed == 0, "{failed} boots failed");
+    Ok(())
+}
+
+struct Runner<'a> {
+    options: &'a Options,
+    image: PathBuf,
+    directory: PathBuf,
+    boots: Vec<Boot>,
+}
+
+impl Runner<'_> {
+    fn timeout(&self) -> Duration {
+        Duration::from_secs(self.options.timeout) * self.options.machine.patience()
+    }
+
+    /// Runs one test. `run` appends everything the machine says to its last
+    /// argument, also if it fails.
+    fn boot(
+        &mut self,
+        suite: Suite,
+        name: &str,
+        run: impl FnOnce(&Self, &mut String) -> Result<()>,
+    ) {
+        let start = Instant::now();
+        let mut log = String::new();
+        let mut result = run(self, &mut log);
+        let tests: Vec<Report> = log.lines().filter_map(parse_report).collect();
+        let failed = tests
+            .iter()
+            .filter(|test| test.outcome == Outcome::Failed)
+            .count();
+        if result.is_ok() && failed > 0 {
+            result = Err(anyhow::anyhow!("{failed} tests failed"));
+        }
+        let title = format!("{suite:?}").to_lowercase();
+        let path = self.directory.join(format!("{title}-{name}.log"));
+        if let Err(error) = fs::write(&path, &log) {
+            eprintln!("cannot write {}: {error}", path.display());
+        }
+        let boot = Boot {
+            suite,
+            name: name.to_owned(),
+            passed: result.is_ok(),
+            error: result.err().map(|error| format!("{error:#}")),
+            seconds: (start.elapsed().as_secs_f64() * 100.0).round() / 100.0,
+            tests,
+            log: path,
+        };
+        print(&boot, &title, &log);
+        self.boots.push(boot);
+    }
+
+    fn session(&self, name: &str, image: &Path, command_line: Option<&str>) -> Result<Session> {
+        let mut options = self.options.machine.session(name, image);
+        options.command_line = command_line.map(str::to_owned);
+        Session::start(&options)
+    }
+
+    /// Starts the machine, runs `check`, keeps the log in any case.
+    fn with_session<T>(
+        &self,
+        image: &Path,
+        command_line: Option<&str>,
+        log: &mut String,
+        check: impl FnOnce(&mut Session) -> Result<T>,
+    ) -> Result<T> {
+        let mut session = self.session("test", image, command_line)?;
+        let result = check(&mut session);
+        log.push_str(session.log()?);
+        result
+    }
+
+    /// Boots and expects the guest to leave with success.
+    fn until_exit(&self, image: &Path, command_line: &str, log: &mut String) -> Result<()> {
+        self.with_session(image, Some(command_line), log, |session| {
+            let status = session.wait_exit(self.timeout())?;
+            check_status(status)
+        })?;
+        ensure!(
+            log.lines().any(|line| parse_report(line).is_some()),
+            "the guest has reported no tests"
+        );
+        Ok(())
+    }
+
+    fn core(&mut self) {
+        self.boot(Suite::Core, "selftest", |runner, log| {
+            runner.until_exit(&runner.image, "core-selftest", log)
+        });
+    }
+
+    fn abi(&mut self) {
+        self.boot(Suite::Abi, "syscalls", |runner, log| {
+            let program = compile::component(&runner.options.compile, ABI_TEST)?;
+            let (loader, mut system) = image::read_system(&runner.image)?;
+            let contents = bundle::Contents::from([(
+                "component/init".to_owned(),
+                fs::read(&program).with_context(|| format!("cannot read {}", program.display()))?,
+            )]);
+            system.bundle = bundle::write(system.number, &contents)?;
+            let image = runner.variant("abi.img", &loader, &[system], None)?;
+            runner.until_exit(&image, "test", log)
+        });
+    }
+
+    fn system(&mut self) -> Result<()> {
+        let directory = paths::root().join("tests/system");
+        let mut scripts: Vec<PathBuf> = match fs::read_dir(&directory) {
+            Ok(entries) => entries
+                .filter_map(|entry| Some(entry.ok()?.path()))
+                .filter(|path| {
+                    path.extension()
+                        .is_some_and(|extension| extension == "steps")
+                })
+                .collect(),
+            Err(_) => Vec::new(),
+        };
+        scripts.sort();
+        ensure!(!scripts.is_empty(), "no scripts in {}", directory.display());
+        for path in scripts {
+            let name = path
+                .file_stem()
+                .and_then(|name| name.to_str())
+                .context("script name is not UTF-8")?
+                .to_owned();
+            let script = fs::read_to_string(&path)?;
+            self.boot(Suite::System, &name, |runner, log| {
+                let pictures = runner.directory.join(&name);
+                runner.with_session(&runner.image, None, log, |session| {
+                    let patience = runner.options.machine.patience();
+                    shot::play(session, &script, Layout::De, patience, &pictures)
+                })
+            });
+        }
+        Ok(())
+    }
+
+    // ---- loader -----------------------------------------------------------
+
+    /// Writes an image for one test.
+    fn variant(
+        &self,
+        name: &str,
+        loader: &[u8],
+        generations: &[Generation],
+        tries: Option<u32>,
+    ) -> Result<PathBuf> {
+        let path = self.directory.join(name);
+        let config = BootConfig {
+            default: generations.first().context("no generation")?.number,
+            fallback: generations.get(1).map(|generation| generation.number),
+            tries: tries.map_or(Tries::Confirmed, Tries::Left),
+            command_line: "",
+        };
+        image::write_system(&path, loader, generations, &config)?;
+        Ok(path)
+    }
+
+    /// The loader of the image and generations 2 and 1 with a kernel that
+    /// only halts: these tests must not depend on what the real one does.
+    fn two_generations(&self) -> Result<(Vec<u8>, [Generation; 2])> {
+        let (loader, system) = image::read_system(&self.image)?;
+        let numbered = |number| Generation {
+            number,
+            core: halting_core(),
+            bundle: system.bundle.clone(),
+        };
+        Ok((loader, [numbered(2), numbered(1)]))
+    }
+
+    fn loader(&mut self) {
+        self.boot(Suite::Loader, "splash", |runner, log| {
+            let (loader, generations) = runner.two_generations()?;
+            let image = runner.variant("splash.img", &loader, &generations[..1], None)?;
+            runner.with_session(&image, None, log, |session| {
+                session.wait_line(ENTERING, runner.timeout())?;
+                session.screenshot(&runner.directory.join("loader-splash.png"))?;
+                check_splash(&session.picture()?, runner.options.machine.size)
+            })
+        });
+
+        self.boot(Suite::Loader, "video-option", |runner, log| {
+            let (loader, generations) = runner.two_generations()?;
+            let image = runner.variant("video.img", &loader, &generations[..1], None)?;
+            runner.with_session(&image, Some("video=1024x768"), log, |session| {
+                session.wait_line(ENTERING, runner.timeout())?;
+                check_splash(&session.picture()?, (1024, 768))
+            })
+        });
+
+        self.boot(Suite::Loader, "damaged-generation", |runner, log| {
+            let (loader, generations) = runner.two_generations()?;
+            let image = runner.variant("damaged.img", &loader, &generations, None)?;
+            image::damage(&image, "synordel/gen-2/system.bundle")?;
+            runner.with_session(&image, None, log, |session| {
+                session.wait_line("gen-2/system.bundle: damaged", runner.timeout())?;
+                session.wait_line("entering core generation 1", runner.timeout())?;
+                Ok(())
+            })
+        });
+
+        self.boot(Suite::Loader, "unconfirmed-generation", |runner, log| {
+            let (loader, generations) = runner.two_generations()?;
+            let image = runner.variant("unconfirmed.img", &loader, &generations, Some(2))?;
+            for expected in [2, 2, 1, 1] {
+                let line = format!("{ENTERING} {expected}");
+                let next = runner.directory.join("unconfirmed-next.img");
+                runner.with_session(&image, None, log, |session| {
+                    session.wait_line(ENTERING, runner.timeout())?;
+                    // The machine is cut off here, as by a power failure.
+                    fs::copy(session.system_image(), &next)?;
+                    let started = session.log()?.contains(&line);
+                    ensure!(started, "generation {expected} was not started");
+                    Ok(())
+                })?;
+                fs::rename(&next, &image)?;
+            }
+            Ok(())
+        });
+
+        self.boot(Suite::Loader, "error-screen", |runner, log| {
+            let (loader, generations) = runner.two_generations()?;
+            let image = runner.variant("error.img", &loader, &generations[..1], None)?;
+            image::damage(&image, "synordel/gen-2/core.elf")?;
+            runner.with_session(&image, None, log, |session| {
+                session.wait_line("loader: error: ", runner.timeout())?;
+                session.wait_line("Press a key to restart", runner.timeout())?;
+                let pictures = runner.directory.join("loader-error-screen.png");
+                session.screenshot(&pictures)?;
+                ensure!(session.exited()?.is_none(), "restarted without a key");
+                for down in [true, false] {
+                    let key = keyboard::chord("enter")?;
+                    session.input(keyboard::events(&key, down))?;
+                }
+                let status = session.wait_exit(runner.timeout())?;
+                ensure!(status.is_some(), "a key does not restart");
+                Ok(())
+            })
+        });
+    }
+}
+
+fn check_splash(picture: &Picture, size: (u32, u32)) -> Result<()> {
+    let (width, height) = (picture.width, picture.height);
+    ensure!((width, height) == size, "display is {width}x{height}");
+    let layout = splash::Layout::new(width, height);
+    let line = |percent: u32| layout.center_x - layout.width / 2 + layout.width * percent / 100;
+    for (x, y, color) in [
+        (0, 0, splash::INK),
+        (width - 1, height - 1, splash::INK),
+        // Middle of the lower part of the mark
+        (
+            layout.center_x,
+            layout.mark_y + layout.mark * 3 / 4,
+            splash::BLUE,
+        ),
+        // Just before and after the end of the loader's progress
+        (line(28), layout.line_y, splash::BLUE),
+        (line(32), layout.line_y + 1, splash::LINE),
+    ] {
+        let found = picture.pixel(x, y).context("outside of the picture")?;
+        ensure!(
+            found == color,
+            "pixel {x} {y} is {found:06x}, not {color:06x}"
+        );
+    }
+    Ok(())
+}
+
+/// Smallest kernel: one executable segment with `cli; hlt; jmp`.
+fn halting_core() -> Vec<u8> {
+    const CODE: [u8; 4] = [0xfa, 0xf4, 0xeb, 0xfc];
+    const OFFSET: u64 = 4096;
+    let mut file = Vec::new();
+    file.extend_from_slice(b"\x7fELF\x02\x01\x01");
+    file.resize(16, 0);
+    // Executable for x86-64, version 1
+    file.extend_from_slice(&[2, 0, 62, 0, 1, 0, 0, 0]);
+    for value in [KERNEL_BASE, 64, 0] {
+        file.extend_from_slice(&value.to_le_bytes());
+    }
+    // Flags; sizes of header, program header; one program header
+    file.extend_from_slice(&[0, 0, 0, 0, 64, 0, 56, 0, 1, 0, 0, 0, 0, 0, 0, 0]);
+    // PT_LOAD, readable and executable
+    file.extend_from_slice(&[1, 0, 0, 0, 5, 0, 0, 0]);
+    let size = CODE.len() as u64;
+    for value in [OFFSET, KERNEL_BASE, KERNEL_BASE, size, size, 4096] {
+        file.extend_from_slice(&value.to_le_bytes());
+    }
+    file.resize(OFFSET as usize, 0);
+    file.extend_from_slice(&CODE);
+    file
+}
+
+fn check_status(status: Option<ExitStatus>) -> Result<()> {
+    match status {
+        None => bail!("time limit reached"),
+        Some(status) if is_success(status) => Ok(()),
+        Some(status) if status.code() == Some(35) => bail!("the guest reported a failure"),
+        Some(status) => bail!("the machine ended with {status}"),
+    }
+}
+
+fn print(boot: &Boot, title: &str, log: &str) {
+    let result = if boot.passed { "ok" } else { "FAILED" };
+    let count = |outcome| {
+        boot.tests
+            .iter()
+            .filter(|test| test.outcome == outcome)
+            .count()
+    };
+    let mut details = String::new();
+    if !boot.tests.is_empty() {
+        details = format!(", {} tests", count(Outcome::Ok));
+        for (outcome, word) in [(Outcome::Failed, "failed"), (Outcome::Skipped, "skipped")] {
+            if count(outcome) > 0 {
+                details += &format!(", {} {word}", count(outcome));
+            }
+        }
+    }
+    println!(
+        "{title}/{} ... {result} ({:.1} s{details})",
+        boot.name, boot.seconds
+    );
+    let Some(error) = &boot.error else {
+        return;
+    };
+    println!("  {error}");
+    for test in boot
+        .tests
+        .iter()
+        .filter(|test| test.outcome == Outcome::Failed)
+    {
+        println!("  {}: {}", test.name, test.detail);
+    }
+    println!("  --- end of {}", boot.log.display());
+    let lines: Vec<&str> = log.lines().collect();
+    for line in &lines[lines.len().saturating_sub(25)..] {
+        println!("  {line}");
+    }
+}
+
+/// `… test <name> ... ok | FAILED: <reason> | skipped: <reason>`
+fn parse_report(line: &str) -> Option<Report> {
+    let (head, result) = line.split_once(" ... ")?;
+    let (prefix, name) = head.rsplit_once("test ")?;
+    if name.is_empty() || !(prefix.is_empty() || prefix.ends_with([' ', ':', ']'])) {
+        return None;
+    }
+    let (word, detail) = result.split_once(':').unwrap_or((result, ""));
+    let outcome = match word.trim() {
+        "ok" => Outcome::Ok,
+        "FAILED" => Outcome::Failed,
+        "skipped" => Outcome::Skipped,
+        _ => return None,
+    };
+    Some(Report {
+        name: name.trim().to_owned(),
+        outcome,
+        detail: detail.trim().to_owned(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn halting_core_is_a_valid_image() {
+        let file = halting_core();
+        let image = synordel_boot::elf::Image::parse(&file, KERNEL_BASE).unwrap();
+        assert_eq!(image.entry, KERNEL_BASE);
+        assert_eq!(image.segments().count(), 1);
+    }
+
+    #[test]
+    fn reports() {
+        let report = |line| parse_report(line).map(|r| (r.name, r.outcome, r.detail));
+        assert_eq!(
+            report("[0.12] core: test mm::frames ... ok"),
+            Some(("mm::frames".into(), Outcome::Ok, String::new()))
+        );
+        assert_eq!(
+            report("test ipc call ... FAILED: got 3: expected 4"),
+            Some((
+                "ipc call".into(),
+                Outcome::Failed,
+                "got 3: expected 4".into()
+            ))
+        );
+        assert_eq!(report("starting the latest thing ... ok"), None);
+        assert_eq!(report("test x ... running"), None);
+        assert_eq!(report("loader: display 1280x800"), None);
+    }
+}

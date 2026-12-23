@@ -73,7 +73,11 @@ impl<'a> BootConfig<'a> {
             }
             let (key, value) = line.split_once('=').ok_or(ConfigError::Syntax(number))?;
             let value = value.trim();
-            let parse = || value.parse::<u32>().map_err(|_| ConfigError::Syntax(number));
+            let parse = || {
+                value
+                    .parse::<u32>()
+                    .map_err(|_| ConfigError::Syntax(number))
+            };
             match key.trim() {
                 "default" => default = Some(parse()?),
                 "fallback" => fallback = Some(parse()?),
@@ -151,7 +155,7 @@ pub fn option<'a>(command_line: &'a str, key: &str) -> Option<&'a str> {
         .filter_map(|word| word.split_once('='))
         .filter(|(name, _)| *name == key)
         .map(|(_, value)| value)
-        .last()
+        .next_back()
 }
 
 struct Sector {

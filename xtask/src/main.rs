@@ -1,13 +1,18 @@
 //! `cargo xtask`: everything around building and running Synordel.
 
+mod bench;
 mod bundle;
 mod compile;
 mod gpt;
 mod image;
+mod keyboard;
 mod paths;
 mod qemu;
 mod qmp;
 mod run;
+mod session;
+mod shot;
+mod test;
 
 use anyhow::Result;
 use clap::{Parser, Subcommand};
@@ -30,6 +35,12 @@ enum Command {
     Data(image::DataOptions),
     /// Start Synordel in a window (QEMU, KVM).
     Run(run::Options),
+    /// Run the system tests in QEMU.
+    Test(test::Options),
+    /// Boot without a window, act like a user, take screenshots.
+    Shot(shot::Options),
+    /// Measure the system start and the measurements of the guest.
+    Bench(bench::Options),
 }
 
 fn main() -> Result<()> {
@@ -43,6 +54,9 @@ fn main() -> Result<()> {
         }
         Command::Data(options) => image::create_data(&options)?,
         Command::Run(options) => run::run(&options)?,
+        Command::Test(options) => test::test(&options)?,
+        Command::Shot(options) => shot::shot(&options)?,
+        Command::Bench(options) => bench::bench(&options)?,
     }
     Ok(())
 }

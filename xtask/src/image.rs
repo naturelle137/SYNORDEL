@@ -52,6 +52,7 @@ impl Default for Options {
 }
 
 /// Files of one generation.
+#[derive(Clone)]
 pub struct Generation {
     pub number: u32,
     pub core: Vec<u8>,
@@ -77,11 +78,15 @@ pub fn build(options: &Options) -> Result<PathBuf> {
         command_line: &options.cmdline,
     };
     if let Some(previous) = &options.previous {
-        let previous = read_default_generation(previous)?;
+        let (_, previous) = read_system(previous)?;
         ensure!(
             previous.number != options.generation,
             "{} already contains generation {}; choose another with --generation",
-            options.previous.as_ref().unwrap_or(&PathBuf::new()).display(),
+            options
+                .previous
+                .as_ref()
+                .unwrap_or(&PathBuf::new())
+                .display(),
             previous.number
         );
         config.fallback = Some(previous.number);
@@ -268,16 +273,29 @@ fn parse_config(file: &[u8]) -> Result<BootConfig<'_>> {
     BootConfig::parse(file).map_err(|error| anyhow::anyhow!("boot.conf: {error}"))
 }
 
-fn read_default_generation(image: &Path) -> Result<Generation> {
+/// Loader and default generation of an existing image.
+pub fn read_system(image: &Path) -> Result<(Vec<u8>, Generation)> {
     with_partition(image, |volume| {
         let config = read_file(volume, CONFIG)?;
         let number = parse_config(&config)?.default;
         let directory = format!("synordel/gen-{number}");
-        Ok(Generation {
+        let generation = Generation {
             number,
             core: read_file(volume, &format!("{directory}/{CORE}"))?,
             bundle: read_file(volume, &format!("{directory}/{BUNDLE}"))?,
-        })
+        };
+        Ok((read_file(volume, LOADER)?, generation))
+    })
+}
+
+/// Flips one bit in the middle of a file, for tests.
+pub fn damage(image: &Path, name: &str) -> Result<()> {
+    with_partition(image, |volume| {
+        let mut data = read_file(volume, name)?;
+        let middle = data.len() / 2;
+        *data.get_mut(middle).context("empty file")? ^= 1;
+        volume.root_dir().open_file(name)?.write_all(&data)?;
+        Ok(())
     })
 }
 

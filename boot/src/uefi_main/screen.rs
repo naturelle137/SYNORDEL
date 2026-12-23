@@ -47,8 +47,7 @@ impl Screen {
     pub fn open(command_line: &str) -> Option<Screen> {
         let handles = boot::find_handles::<GraphicsOutput>().ok()?;
         let native = |handle: &Handle| {
-            open::<EdidActive>(*handle)
-                .and_then(|edid| edid.edid().and_then(video::native_size))
+            open::<EdidActive>(*handle).and_then(|edid| edid.edid().and_then(video::native_size))
         };
         // The console's combined output has no EDID, the real display has.
         let (handle, native) = handles
@@ -57,11 +56,14 @@ impl Screen {
             .or_else(|| handles.first().map(|handle| (*handle, None)))?;
         let mut gop = open::<GraphicsOutput>(handle)?;
 
-        let modes: Vec<Mode> = gop.modes().filter(|mode| format_of(mode).is_some()).collect();
+        let modes: Vec<Mode> = gop
+            .modes()
+            .filter(|mode| format_of(mode).is_some())
+            .collect();
         let sizes: Vec<video::Size> = modes.iter().map(size_of).collect();
         let (width, height) = gop.current_mode_info().resolution();
-        let requested = synordel_boot::config::option(command_line, "video")
-            .and_then(video::parse_size);
+        let requested =
+            synordel_boot::config::option(command_line, "video").and_then(video::parse_size);
         if let Some(size) = requested
             && !sizes.contains(&size)
         {
