@@ -10,7 +10,7 @@ use synordel_contracts::block::block::{self, BlockError};
 use synordel_contracts::common::Origin;
 use synordel_contracts::components::components;
 use synordel_contracts::storage::object_store::{self, Place};
-use synordel_contracts::storage::{ObjectStore, Query};
+use synordel_contracts::storage::{ObjectStore, Query, StoreError};
 use synordel_rt::exec::{join, join_all};
 use synordel_rt::time::{Instant, sleep, timeout};
 use synordel_rt::{Access, Mapping, Memory, Startup, info};
@@ -176,6 +176,23 @@ pub async fn objects(startup: &Startup) -> Outcome {
     info!("bench store read 16 MiB {} MB/s", megabytes(LARGE, start));
     let content = content.data.map(Access::Read).map_err(text)?;
     check!(content.as_slice() == data, "the content has changed");
+
+    // Clients cannot take the memory the store needs for itself.
+    let mut held = Vec::new();
+    let refused = loop {
+        match object.content(None).await {
+            Ok(content) => held.push(content.data),
+            Err(error) => break error,
+        }
+        check!(held.len() < 100, "there is no limit");
+    };
+    check!(
+        refused == CallError::Service(StoreError::Invalid),
+        "{refused:?}"
+    );
+    check!(held.len() > 4, "only {} times", held.len());
+    held.clear();
+    object.content(None).await.map_err(text)?;
 
     // A note of a page in which one word changes, as while somebody types.
     let words = "Der Balkon soll von Mai bis Oktober blühen. ".repeat(60);
