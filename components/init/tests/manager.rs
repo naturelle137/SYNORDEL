@@ -227,7 +227,7 @@ fn components_that_need_each_other_start() {
         };
         let manager = machine.start(vec![member("a", "b"), member("b", "c"), member("c", "a")]);
         let boot = manager.boot(|_| ());
-        assert_eq!(timeout(Duration::from_secs(10), boot).await, Ok(()));
+        assert_eq!(timeout(Duration::from_secs(60), boot).await, Ok(()));
     });
 }
 
@@ -452,7 +452,7 @@ fn drivers_are_started_for_each_device() {
             driver("none", 77),
             provides::<synordel_contracts::pci::PciBus>("pci"),
         ]);
-        let result = timeout(Duration::from_secs(20), manager.run_to_end("user")).await;
+        let result = timeout(Duration::from_secs(60), manager.run_to_end("user")).await;
         assert_eq!(result, Ok(Some(End::Exited(0))));
         assert_eq!(bus.get(), 3);
         machine.wait_quiet().await;

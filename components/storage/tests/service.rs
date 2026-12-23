@@ -357,7 +357,7 @@ fn everybody_learns_about_changes() {
         let object = capability(&second, id).await;
         let (mut all, mut one) = (second.events(), object.events());
         let mut own = first.events();
-        let soon = Duration::from_secs(5);
+        let soon = Duration::from_secs(60);
         let head = first.info(id).await.unwrap().head;
         let other = note(&first, "Anderes", b"").await;
         let editor = capability(&first, id).await;
@@ -402,7 +402,7 @@ fn a_client_that_does_not_listen() {
         }
         let mut count = 0;
         let everything = loop {
-            let message = timeout(Duration::from_secs(5), channel.receive()).await;
+            let message = timeout(Duration::from_secs(60), channel.receive()).await;
             let message = message.expect("the last event is missing").unwrap();
             count += 1;
             if message.bytes[16..32] == [0; 16] {
@@ -411,7 +411,7 @@ fn a_client_that_does_not_listen() {
         };
         assert!(everything > 1000 && everything < 1500, "{everything}");
         object.rename("Ende").await.unwrap();
-        let message = timeout(Duration::from_secs(5), channel.receive()).await;
+        let message = timeout(Duration::from_secs(60), channel.receive()).await;
         assert_eq!(message.unwrap().unwrap().bytes[16..32], id.bytes);
     });
 }

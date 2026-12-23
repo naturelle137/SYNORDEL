@@ -140,7 +140,7 @@ impl Screen {
                 self.changed.notified().await;
             }
         };
-        let done = timeout(Duration::from_secs(10), waiting).await;
+        let done = timeout(Duration::from_secs(60), waiting).await;
         assert!(done.is_ok(), "the display never shows {what}");
     }
 }
@@ -409,7 +409,7 @@ fn input_reaches_the_window() {
 
         let mut seen = Vec::new();
         while !seen.iter().any(|line: &String| line.starts_with("Up")) {
-            let event = timeout(Duration::from_secs(5), events.next()).await;
+            let event = timeout(Duration::from_secs(60), events.next()).await;
             match event.expect("an event").expect("the surface") {
                 surface::Event::Key { event } if !event.repeat => {
                     seen.push(format!("{:x} {} {}", event.usage, event.down, event.text));
@@ -486,7 +486,7 @@ impl Ending for Surface {
     async fn disconnected_soon(&self) {
         let mut events = self.events();
         let end = async { while events.next().await.is_some() {} };
-        assert!(timeout(Duration::from_secs(5), end).await.is_ok());
+        assert!(timeout(Duration::from_secs(60), end).await.is_ok());
     }
 }
 

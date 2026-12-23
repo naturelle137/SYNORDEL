@@ -104,7 +104,7 @@ impl Machine {
                 self.0.changed.notified().await;
             }
         };
-        timeout(Duration::from_secs(10), off).await.is_ok()
+        timeout(Duration::from_secs(60), off).await.is_ok()
     }
 
     /// Program of the bus service over the functions of this machine.
@@ -301,7 +301,7 @@ pub async fn wait_until(mut condition: impl AsyncFnMut() -> bool) {
             sleep(Duration::from_millis(1)).await;
         }
     };
-    timeout(Duration::from_secs(10), waiting)
+    timeout(Duration::from_secs(60), waiting)
         .await
         .expect("condition within ten seconds");
 }

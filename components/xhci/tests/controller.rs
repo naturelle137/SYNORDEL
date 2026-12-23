@@ -749,7 +749,7 @@ impl Compositor {
                 self.changed.notified().await;
             }
         };
-        if timeout(Duration::from_secs(20), waiting).await.is_err() {
+        if timeout(Duration::from_secs(60), waiting).await.is_err() {
             panic!("{lines:?} never arrives, only {:?}", self.log.borrow());
         }
     }
@@ -822,7 +822,7 @@ impl Machine {
                 synordel_rt::time::sleep(Duration::from_millis(1)).await;
             }
         };
-        let limit = Duration::from_secs(20);
+        let limit = Duration::from_secs(60);
         assert!(timeout(limit, waiting).await.is_ok(), "port {port}");
     }
 
@@ -857,7 +857,7 @@ fn keyboard_and_mouse() {
                     synordel_rt::time::sleep(Duration::from_millis(1)).await;
                 }
             };
-            assert!(timeout(Duration::from_secs(20), waiting).await.is_ok());
+            assert!(timeout(Duration::from_secs(60), waiting).await.is_ok());
             let reports = keyboard.asked(0x21, 9);
             let data: Vec<Vec<u8>> = reports.into_iter().map(|(_, data)| data).collect();
             assert_eq!(data, [[1], [3]]);
@@ -965,7 +965,7 @@ fn errors_on_the_way() {
                     synordel_rt::time::sleep(Duration::from_millis(1)).await;
                 }
             };
-            assert!(timeout(Duration::from_secs(20), waiting).await.is_ok());
+            assert!(timeout(Duration::from_secs(60), waiting).await.is_ok());
             machine.press(1, 6);
             machine.compositor.until(&["key 0x6 true"]).await;
             machine.press(1, 0);

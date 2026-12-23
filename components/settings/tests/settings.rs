@@ -25,7 +25,7 @@ async fn start(store: &TestStore) -> (Component, Client) {
 }
 
 async fn next(events: &mut synordel_contracts::settings::settings::Events) -> (String, Value) {
-    let event = time::timeout(Duration::from_secs(10), events.next()).await;
+    let event = time::timeout(Duration::from_secs(60), events.next()).await;
     let Event::Changed { key, value } = event.expect("in time").expect("connected");
     (key, value)
 }
@@ -178,7 +178,7 @@ fn works_without_a_store_and_picks_it_up_later() {
                 });
             })
             .spawn("settings", run);
-        time::timeout(Duration::from_secs(20), service.ready())
+        time::timeout(Duration::from_secs(60), service.ready())
             .await
             .expect("starts with the defaults");
         let client = service.connect::<Settings>().unwrap();

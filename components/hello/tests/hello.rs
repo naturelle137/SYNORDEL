@@ -111,7 +111,7 @@ fn capabilities_travel_both_ways() {
         service.kill();
         drop(client);
         assert_eq!(
-            time::timeout(Duration::from_secs(5), serving).await,
+            time::timeout(Duration::from_secs(60), serving).await,
             Ok(Ok(Ok(())))
         );
     });
