@@ -18,6 +18,7 @@ use crate::state::Preferences;
 
 /// The desktop starts without them if they do not come.
 const PATIENCE: Duration = Duration::from_millis(1500);
+const LOCALE: &str = "general.locale";
 /// Tells components of another time zone, see `synordel_appkit::locale`.
 const UTC: &str = "-u-tz-utc";
 
@@ -30,7 +31,7 @@ impl Preferences {
                 self.scale = u32::try_from(*scale).unwrap_or(100).clamp(100, 300);
             }
             ("appearance.motion", Value::Bool(motion)) => self.motion = *motion,
-            ("general.locale", Value::Text(language)) => {
+            (LOCALE, Value::Text(language)) => {
                 let zone = if self.is_utc() { UTC } else { "" };
                 self.language = String::from(language) + zone;
             }
@@ -83,6 +84,25 @@ impl Shell {
         }
         self.take_preferences(preferences);
         Ok(())
+    }
+
+    /// A new system speaks the language it was started with from then on.
+    pub(crate) async fn choose_language(&self) {
+        let mut preferences = self.state.borrow().preferences.clone();
+        let is_untouched = preferences.language == Preferences::default().language;
+        if !self.starts_english || !is_untouched {
+            return;
+        }
+        let english = Value::Text("en-US".into());
+        preferences.apply(LOCALE, &english);
+        self.take_preferences(preferences);
+        let set = |settings: Settings| {
+            let english = english.clone();
+            async move { settings.set(LOCALE, &english).await }
+        };
+        if self.links.settings.call(set).await.is_err() {
+            warn!("the language is not kept");
+        }
     }
 
     /// Returns whether something is different now.

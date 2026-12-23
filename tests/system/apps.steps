@@ -23,7 +23,7 @@ wait 2s
 screenshot monitor
 
 # ---- the driver of the display ends and comes back while its picture is used
-type "bild"
+type "bildschirm"
 wait 300ms
 key ctrl+e
 wait-line "display is ended on request"

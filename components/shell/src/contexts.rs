@@ -204,6 +204,7 @@ impl Shell {
         }
         let mut contexts = self.load(&store).await?;
         if contexts.is_empty() {
+            self.choose_language().await;
             self.create_first(&store).await?;
             contexts = self.load(&store).await?;
             self.change(|state| state.greeting = true);
@@ -232,15 +233,12 @@ impl Shell {
                 collection: Some(collection.id),
                 ..Query::default()
             };
-            let mut objects: Vec<ObjectId> = store
-                .query(&query)
-                .await?
-                .iter()
-                .map(|member| member.id)
-                .collect();
+            // Objects made together have no order but that of their names.
+            let mut members = store.query(&query).await?;
+            members.sort_by(|a, b| a.name.cmp(&b.name));
+            let mut objects: Vec<ObjectId> = members.iter().map(|member| member.id).collect();
             let links = links_between(store, &objects).await?;
-            // Objects made together have no order; one that leads on to another
-            // collection is where to begin.
+            // One that leads on to another collection is where to begin.
             let mut first = Vec::new();
             for id in &objects {
                 let relations = store.relations(*id).await?;

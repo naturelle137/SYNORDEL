@@ -26,7 +26,8 @@ Its properties are written by this component only:
 - The number of a context for the compositor is made from its identity, so
   windows keep their context when the shell restarts.
 - A store without contexts gets one for each of the two newest collections, and
-  the user is greeted.
+  the user is greeted, in the language chosen at boot (`lang=en`), which becomes
+  the setting.
 - Closing a context moves it to Recovery; its views close and come back with it.
 - An object created through the desktop appears in the current context.
 

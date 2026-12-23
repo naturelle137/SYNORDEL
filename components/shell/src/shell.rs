@@ -78,6 +78,8 @@ pub struct Shell {
     /// Views are opened again only when the desktop is there.
     pub(crate) complete: Cell<bool>,
     pub(crate) previewing: Cell<bool>,
+    /// The user has chosen English when the system was started.
+    pub(crate) starts_english: bool,
     /// When the user has last done something that can be taken back.
     pub(crate) acted: Cell<i64>,
     next: Cell<u64>,
@@ -101,6 +103,10 @@ impl Shell {
             settling: Cell::new(false),
             complete: Cell::new(false),
             previewing: Cell::new(false),
+            starts_english: matches!(
+                kit.startup().argument("locale"),
+                Some(Value::Text(language)) if language == "en"
+            ),
             acted: Cell::new(0),
             next: Cell::new(1),
         })

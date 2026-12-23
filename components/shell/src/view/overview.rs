@@ -382,11 +382,17 @@ impl Overview {
             show,
             row![
                 spacer(),
-                icon_button("close", t.menu_close())
-                    .compact()
-                    .on_press(wrap(Message::Close(id)))
+                // On a plate: any picture may be below it.
+                row![
+                    icon_button("close", t.menu_close())
+                        .compact()
+                        .on_press(wrap(Message::Close(id)))
+                ]
+                .background(Tone::Raised)
+                .border(Tone::Line)
+                .cut(Cut::Control)
             ]
-            .padding(6)
+            .padding(8)
             .width(width + 16)
             .align(Align::Start),
         ]

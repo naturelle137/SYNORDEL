@@ -858,6 +858,14 @@ pub async fn fill(store: &TestStore) {
         "Synordel kennt keine Dateien, Ordner und Pfade. Alles, womit du arbeitest, ist ein Objekt.",
     )
     .await;
+    let relation = synordel_contracts::storage::Relation {
+        source: welcome,
+        target: project,
+        kind: "about".into(),
+        confidence: 100,
+        ..Default::default()
+    };
+    client.relate(&relation).await.unwrap();
     let first = store.add("system/collection", "Erste Schritte", "").await;
     for member in [welcome, keyboard, symbol] {
         store.contain(first, member).await;

@@ -284,6 +284,9 @@ impl Runner<'_> {
             let (loader, mut system) = image::read_system(&runner.image)?;
             let mut contents = runner.test_contents(&system)?;
             system::add_tests(&mut contents, "system/test.toml")?;
+            // One test draws on the display itself; the desktop would paint
+            // over it. The shell has scripts of its own.
+            system::retain(&mut contents, |id| id != "shell")?;
             system.bundle = bundle::write(system.number, &contents)?;
             let image = runner.variant("system.img", &loader, &[system], None)?;
 

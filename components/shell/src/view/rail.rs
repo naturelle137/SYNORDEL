@@ -60,11 +60,12 @@ fn presence(state: &State, info: &Info) -> Presence {
     }
 }
 
-/// Applications from the top to the bottom, and the one at the end.
+/// Applications from the top to the bottom, and the one at the end: those for
+/// objects before those for the system, each in the order of the manifest.
 pub fn order(components: &[Info]) -> (Vec<&Info>, Option<&Info>) {
     let applications = || components.iter().filter(|info| info.application);
-    let mut list: Vec<&Info> = applications().filter(|info| info.id == FIRST).collect();
-    list.extend(applications().filter(|info| info.id != FIRST && info.id != LAST));
+    let mut list: Vec<&Info> = applications().filter(|info| info.id != LAST).collect();
+    list.sort_by_key(|info| (info.id != FIRST, info.opens.is_empty()));
     (list, applications().find(|info| info.id == LAST))
 }
 
@@ -205,10 +206,14 @@ mod tests {
             info("configuration", true),
             info("console", true),
             info("object-space", true),
+            Info {
+                opens: ["text/*".into()].into(),
+                ..info("note", true)
+            },
         ];
         let (list, last) = order(&all);
         let ids: Vec<&str> = list.iter().map(|info| info.id.as_str()).collect();
-        assert_eq!(ids, ["object-space", "monitor", "console"]);
+        assert_eq!(ids, ["object-space", "note", "monitor", "console"]);
         assert_eq!(last.map(|info| info.id.as_str()), Some("configuration"));
     }
 

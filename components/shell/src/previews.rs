@@ -13,8 +13,8 @@ use crate::contexts::AUTHOR;
 use crate::shell::Shell;
 
 /// Logical size of the picture in a tile.
-pub const WIDTH: i32 = 56;
-pub const HEIGHT: i32 = 40;
+pub const WIDTH: i32 = 48;
+pub const HEIGHT: i32 = 36;
 
 /// What is known about the picture of an object, for one version of it.
 pub type Preview = (VersionId, Option<Picture>);

@@ -55,27 +55,47 @@ antialiasing, kerning on, tabular figures in tables and the clock.
   below it a 2 px line that grows with real start progress. No spinner. The
   desktop replaces it without a mode change or flash.
 - **Top bar (36):** mark (opens overview) · contexts as text tabs, the active
-  one with a 45° marker · centre: title of the focused view · right: running
-  tasks/agents, keyboard layout, clock with date.
-- **Rail (left, 56):** Object Space, applications, running ones marked with a
-  bar; Configuration at the bottom. Label on hover.
+  one with a 45° marker on the lower edge; drag changes the order, right button
+  renames and closes, `+` creates; too many become narrower, then `+n` ·
+  centre: title of the focused view, or "What would you like to do?"; a click
+  opens the intent overlay · right: running tasks and waiting requests with the
+  log of actions, keyboard layout, clock with calendar.
+- **Rail (left, 56):** Object Space, applications for objects, then those for
+  the system; Configuration and power at the bottom. A bar at the edge marks
+  what runs: long and blue = focused, short and blue = in this context, short
+  and grey = elsewhere. A press starts, focuses, goes through several views,
+  minimises the only one. Label beside it on hover.
 - **Desktop plane = object field of the context:** the objects of the current
-  context as tiles (type glyph, name, relative time) on an 8 px grid over a
-  sparse point raster. Open with a double click, move by dragging. An empty
-  context says in one sentence what to do and shows the intent shortcut.
+  context as tiles (240 x 56: type glyph, or for images a small picture; name;
+  relative time) on an 8 px grid over a sparse point raster. Open with a double
+  click, move by dragging. Relations of the selected objects are lines with
+  their name. What is created on the desktop appears here. An empty context
+  says in one sentence what to do and shows the intent shortcut.
+- **Beside the bars** things open with a gap of 4, one at a time; a press
+  elsewhere or Esc closes them.
 - **Windows** are views of objects: title bar with type icon, object name,
   secondary text (state such as "Version 7 · saved"), buttons minimise,
   maximise, close as 12 px 45°/90° glyphs. Move, resize at all edges, snap to
   halves and quarters, double click maximises.
-- **Intent (Ctrl+Space, also click in the bar):** overlay at one third height,
-  640 wide. One input line; below it suggestions while typing; Enter shows the
-  plan: understanding, numbered steps with icon and effect (observe,
-  reversible, irreversible), who proposed it. Enter runs it, Esc goes back.
-  Reversible one-step plans run at once. Afterwards a line with the result
-  and "Undo".
-- **Undo everywhere:** every reversible action reports for 8 s at the bottom
-  with an undo button; Ctrl+Z works in the object space.
-- **Overview (mark or Ctrl+Tab held / Super):** all views of all contexts.
+- **Intent (Ctrl+Space, also click in the bar):** overlay with its top at 22 %
+  of the height, so that it grows downwards without moving; 640 wide, above a
+  light veil. One input line; below it suggestions while typing (Down chooses,
+  Tab takes over, Up brings back earlier goals); Enter shows the plan: numbered
+  steps with effect (observe, reversible, irreversible), who proposed it. Enter
+  runs it, Esc goes back. Reversible one-step plans run at once. A plan that
+  cannot be undone runs with Ctrl+Enter or its button only. Answers stay in the
+  overlay, value first and large; everything else closes it and is reported.
+- **Reports** at the bottom, 520 wide, for 8 s (longer while the pointer is on
+  them): every reversible action with "Undo", one at a time, earlier ones are in
+  the log; parts of the system that have restarted; problems with what to do.
+  Ctrl+Z on the plane takes back the last movement or action.
+- **Overview (mark, Super, Ctrl+Tab held):** a lane for each context with live
+  pictures of its views; arrows choose, Enter shows. After Ctrl+Tab letting go
+  of Ctrl shows the chosen one.
+- **Consent:** somebody else wants something irreversible: a dialog with who and
+  what; the first button and Enter refuse.
+- **First start:** one card with three points, gone with Enter or Esc.
+- **Start:** what was open is back in its context and place.
 - **Keyboard:** everything reachable without pointer; visible focus: 2 px
   accent outline with 2 px gap.
 

@@ -9,7 +9,7 @@ use synordel_appkit::contracts::common::{Rect, Size};
 use synordel_appkit::ui::*;
 use synordel_appkit::{Kit, LayerHandle, run_popup};
 use synordel_rt::exec::select;
-use synordel_rt::time::{Instant, sleep};
+use synordel_rt::time::{Instant, sleep, timeout};
 
 use crate::shell::Shell;
 use crate::state::Hint;
@@ -18,6 +18,8 @@ use crate::state::Hint;
 const REST: Duration = Duration::from_millis(350);
 /// After one the next ones come at once.
 const NEXT: Duration = Duration::from_millis(400);
+/// The pointer may rest there for another reason.
+const LONGEST: Duration = Duration::from_secs(4);
 const HEIGHT: u32 = 28;
 
 struct Label {
@@ -81,8 +83,9 @@ impl Shell {
                 let label = Label {
                     text: hint.text.clone(),
                 };
-                let _ = run_popup(kit, layer, anchor, size, label).await;
-                // Its surface is gone; nothing more until the pointer moves.
+                let label = run_popup(kit, layer, anchor, size, label);
+                let _ = timeout(LONGEST, label).await;
+                // Nothing more until the pointer is somewhere else.
                 core::future::pending::<()>().await;
             };
             let start = Instant::now();

@@ -210,8 +210,8 @@ fn picture_tile(picture: &Picture, name: &str, detail: String) -> Element<Messag
             .element()
             .grow(1),
     ]
-    .gap(12)
-    .padding_each(8, 0, 12, 0)
+    .gap(10)
+    .padding_each(8, 0, 8, 0)
 }
 
 /// What an empty context says: one sentence, and how to begin.
