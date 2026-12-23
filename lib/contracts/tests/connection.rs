@@ -237,6 +237,28 @@ fn nobody_reading_events_costs_no_memory_without_bound() {
     });
 }
 
+/// Whoever only calls and never takes the events still has to notice that the
+/// connection is dead, or would never look for a new one.
+#[test]
+fn unread_events_do_not_hide_a_dead_server() {
+    block_on(async {
+        let (client, server) = synordel_contracts::pair::<Counter>().unwrap();
+        let connection: Connection<Counter> = server.into();
+        let client = client.into_client();
+        connection.events().changed(1).unwrap();
+        drop(connection);
+        // The event is still worth reading.
+        assert!(!client.is_disconnected());
+        assert!(client.as_ref().is_abandoned());
+        assert_eq!(client.add(1).await, Err(CallError::Disconnected));
+        assert!(client.is_disconnected());
+        assert!(matches!(
+            client.events().next().await,
+            Some(Event::Changed { value: 1 })
+        ));
+    });
+}
+
 #[test]
 fn repeated_waiting_does_not_pile_up() {
     block_on(async {

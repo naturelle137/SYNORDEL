@@ -123,6 +123,16 @@ impl ClientCore {
         )
     }
 
+    /// Whether nothing can be asked any more, although there may be messages
+    /// left to read.
+    pub fn is_abandoned(&self) -> bool {
+        self.inner.closed.get()
+            || matches!(
+                self.inner.channel.observe(),
+                Ok(observed) if observed & signals::PEER_CLOSED != 0
+            )
+    }
+
     pub fn lost_events(&self) -> u64 {
         self.inner.events.borrow().lost
     }
@@ -167,7 +177,8 @@ impl ClientCore {
         let mut message = self.request(ordinal, 0, encode)?;
         self.inner
             .channel
-            .write(&message.bytes, &mut message.handles)?;
+            .write(&message.bytes, &mut message.handles)
+            .inspect_err(|&error| self.inner.not_sent(error))?;
         Ok(())
     }
 
@@ -195,7 +206,8 @@ impl ClientCore {
         let reply = self
             .inner
             .channel
-            .call(&request.bytes, &mut request.handles, FOREVER)?;
+            .call(&request.bytes, &mut request.handles, FOREVER)
+            .inspect_err(|&error| self.inner.not_sent(error))?;
         self.inner.read_reply(ordinal, reply)
     }
 
@@ -215,7 +227,11 @@ impl ClientCore {
             .borrow_mut()
             .insert(transaction, Reply::Waiting(None));
         let _entry = Entry(inner, transaction);
-        inner.channel.send(&mut request).await?;
+        inner
+            .channel
+            .send(&mut request)
+            .await
+            .inspect_err(|&error| inner.not_sent(error))?;
         poll_fn(|context| {
             if let Some(reply) = inner.poll_reply(transaction, context) {
                 return Poll::Ready(Ok(reply));
@@ -351,6 +367,22 @@ impl Inner {
         match exec::watch(self.channel.raw(), INCOMING, source) {
             Ok(key) => self.watch.key.set(Some(key)),
             Err(_) => self.disconnect(),
+        }
+    }
+
+    /// After a message could not be sent. If the server is gone, everything it
+    /// has said is still delivered, but the connection counts as closed from
+    /// now on, even if nobody ever takes its events.
+    fn not_sent(&self, error: Error) {
+        if !matches!(error, Error::PeerClosed | Error::Revoked) {
+            return;
+        }
+        while !self.closed.get() {
+            match self.channel.read() {
+                Ok(message) => self.sort(message),
+                Err(Error::Empty) => return,
+                Err(_) => self.disconnect(),
+            }
         }
     }
 

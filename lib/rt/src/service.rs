@@ -46,7 +46,7 @@ impl<C: Contract> Service<C> {
         self.client
             .borrow()
             .clone()
-            .filter(|client| !client.as_ref().is_disconnected())
+            .filter(|client| !client.as_ref().is_abandoned())
     }
 
     /// The current connection, or a new one if there is none.
