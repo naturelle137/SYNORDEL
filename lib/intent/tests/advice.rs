@@ -162,6 +162,21 @@ fn reasons_are_told() {
         "{reason}"
     );
     assert!(!more.is_empty());
+    for (question, language) in [
+        ("Was kannst du?", "de-DE"),
+        ("hilfe", "de-DE"),
+        ("What can you do?", "en-US"),
+    ] {
+        let (reason, more) = advice(question, language);
+        assert!(reason.starts_with("Sa"), "{question}: {reason}");
+        assert!(more.len() >= 6, "{question}: {more:?}");
+        assert!(
+            more.iter()
+                .all(|s| s.icon != "discovery" || !s.title.contains(question))
+        );
+        let typing = suggestions(&fixture, question, language);
+        assert_eq!(typing, more, "{question}");
+    }
     let (reason, _) = advice("Verschiebe Einkauf in den Garten nicht", "de-DE");
     assert!(!reason.is_empty());
     assert_eq!(

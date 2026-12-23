@@ -157,6 +157,7 @@ texts = "texts"
 videos = "videos"
 audio = "recordings"
 done = { zero = "Nothing found.", one = "{count} object found.", other = "{count} objects found." }
+nothing = "Nothing found for {text}."
 [snapshot]
 label = "Take snapshot"
 description = "Keeps the state of all objects under a name."

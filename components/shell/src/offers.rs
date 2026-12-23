@@ -11,6 +11,7 @@ use core::cell::RefCell;
 use synordel_action_kit::{Call, Describe, Done, Failure, Provider, object, text};
 use synordel_appkit::contracts::actions::{ActionDescriptor, ActionError, Effect, Parameter};
 use synordel_appkit::contracts::common::{ObjectId, Property, Value, ValueType};
+use synordel_appkit::contracts::compositor::shell_control::Window;
 use synordel_appkit::contracts::storage::StoreError;
 use synordel_appkit::{Explain, Kit};
 use synordel_i18n::Locale;
@@ -28,6 +29,9 @@ pub const CLOSE: &str = "context.close";
 pub const SHOW: &str = "context.show";
 pub const HIDE: &str = "context.hide";
 pub const OVERVIEW: &str = "desktop.overview";
+pub const WINDOW_CLOSE: &str = "window.close";
+pub const WINDOW_MAXIMIZE: &str = "window.maximize";
+pub const WINDOW_MINIMIZE: &str = "window.minimize";
 
 /// Changes that can be taken back.
 const STEPS: usize = 64;
@@ -72,6 +76,16 @@ impl Contexts {
         let state = self.shell.state.borrow();
         let name = state.context(id).map_or("", |context| &context.name);
         quoted(name, locale.language)
+    }
+
+    /// The window in front, which a goal calls "the window".
+    fn window(&self, call: &Call) -> Result<Window, Failure> {
+        let state = self.shell.state.borrow();
+        let context = state.current().map(|context| context.number());
+        let mut windows = state.windows.iter();
+        let front = windows.find(|w| Some(w.context) == context && !w.minimized);
+        let none = || Failure::failed(Texts::new(call.locale).window_none());
+        front.cloned().ok_or_else(none)
     }
 
     fn remember(&self, step: Step) -> u64 {
@@ -246,6 +260,40 @@ impl Provider for Contexts {
                     "en: overview",
                 ])
                 .build(),
+            Describe::new(WINDOW_CLOSE, t.window_close_label(), Effect::Observe)
+                .description(t.window_close_description())
+                .sentence(t.window_close_sentence())
+                .icon("close")
+                .phrases(&[
+                    "de: (schließe|schließ|mach|mache) (das|dieses) Fenster [zu]",
+                    "de: Fenster (schließen|zumachen|zu)",
+                    "en: close [the|this] window",
+                ])
+                .build(),
+            Describe::new(WINDOW_MAXIMIZE, t.window_maximize_label(), Effect::Observe)
+                .description(t.window_maximize_description())
+                .sentence(t.window_maximize_sentence())
+                .icon("maximize")
+                .phrases(&[
+                    "de: (mach|mache|zeig|zeige) (das|dieses) Fenster (groß|so groß wie möglich|ganz groß|im Vollbild)",
+                    "de: (maximiere|maximier) [das|dieses] Fenster",
+                    "de: Fenster maximieren",
+                    "de: Vollbild",
+                    "en: (maximize|maximise) [the|this] window",
+                    "en: make (the|this) window (big|full screen)",
+                    "en: full screen",
+                ])
+                .build(),
+            Describe::new(WINDOW_MINIMIZE, t.window_minimize_label(), Effect::Observe)
+                .description(t.window_minimize_description())
+                .sentence(t.window_minimize_sentence())
+                .icon("minimize")
+                .phrases(&[
+                    "de: (minimiere|minimier|verstecke|versteck) [das|dieses] Fenster",
+                    "de: Fenster (minimieren|verstecken)",
+                    "en: (minimize|minimise|hide) [the|this] window",
+                ])
+                .build(),
         ])
     }
 
@@ -262,6 +310,18 @@ impl Provider for Contexts {
             HIDE => self.move_objects(&call, false).await,
             OVERVIEW => {
                 self.shell.open(Opening::Overview);
+                Ok(Done::new(""))
+            }
+            WINDOW_CLOSE => {
+                self.shell.close_window(self.window(&call)?.id);
+                Ok(Done::new(""))
+            }
+            WINDOW_MAXIMIZE => {
+                self.shell.maximize_window(self.window(&call)?.id);
+                Ok(Done::new(""))
+            }
+            WINDOW_MINIMIZE => {
+                self.shell.minimize_window(self.window(&call)?.id);
                 Ok(Done::new(""))
             }
             _ => Err(Failure::new(ActionError::UnknownAction, "")),

@@ -34,6 +34,8 @@ enum Phase {
     Running(Rc<Vec<Plan>>, usize),
     /// Something to read, and the chosen object.
     Answer(Rc<Achieved>, usize),
+    /// A goal was not understood; the suggestions say what works.
+    Advice(String),
     Trouble(String),
 }
 
@@ -161,7 +163,7 @@ impl Goal {
 
     fn enter(&mut self) -> Task<Outer> {
         match self.phase.clone() {
-            Phase::Typing | Phase::Trouble(_) => {
+            Phase::Typing | Phase::Advice(_) | Phase::Trouble(_) => {
                 if let Some(at) = self.chosen {
                     return self.take(at, true);
                 }
@@ -205,7 +207,7 @@ impl Goal {
         match &mut self.phase {
             Phase::Plans(plans, at) => *at = next(*at, plans.len()),
             Phase::Answer(answer, at) => *at = next(*at, answer.objects.len()),
-            Phase::Typing | Phase::Trouble(_) => return self.step_line(down),
+            Phase::Typing | Phase::Advice(_) | Phase::Trouble(_) => return self.step_line(down),
             _ => {}
         }
         Task::none()
@@ -266,7 +268,10 @@ impl Goal {
             }
             Message::Enter => return self.enter(),
             Message::Accept => {
-                if matches!(self.phase, Phase::Typing | Phase::Trouble(_)) {
+                if matches!(
+                    self.phase,
+                    Phase::Typing | Phase::Advice(_) | Phase::Trouble(_)
+                ) {
                     return self.take(self.chosen.unwrap_or(0), false);
                 }
             }
@@ -293,7 +298,7 @@ impl Goal {
                         self.phase = Phase::Plans(plans, 0);
                     }
                     Understanding::Advice(reason, suggestions) => {
-                        self.phase = Phase::Trouble(reason);
+                        self.phase = Phase::Advice(reason);
                         self.suggestions = Rc::new(suggestions);
                     }
                 }
@@ -396,14 +401,15 @@ impl Goal {
                 };
                 (Some(view_answer(answer, *at, cx)), Some(foot))
             }
-            Phase::Trouble(reason) => {
-                let line = row![
-                    icon("warning").tone(Tone::Warning),
-                    text(reason.as_str()).wrap().element().grow(1),
-                ]
-                .gap(16)
-                .align_items(Align::Start)
-                .padding_each(24, 14, 20, 14);
+            Phase::Advice(reason) | Phase::Trouble(reason) => {
+                let sign = match self.phase {
+                    Phase::Advice(_) => icon("info").tone(Tone::AccentText),
+                    _ => icon("warning").tone(Tone::Warning),
+                };
+                let line = row![sign, text(reason.as_str()).wrap().element().grow(1),]
+                    .gap(16)
+                    .align_items(Align::Start)
+                    .padding_each(24, 14, 20, 14);
                 let more = self.view_suggestions().map(|list| {
                     let heading = text(t.goal_instead())
                         .role(TextRole::SmallLabel)

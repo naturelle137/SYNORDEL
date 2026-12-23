@@ -244,6 +244,35 @@ fn contexts_and_the_overview_in_words() {
 }
 
 #[test]
+fn the_window_in_front_in_words() {
+    block_on(async {
+        let world = World::new().await;
+        world.open(TILE.0, TILE.1).await;
+        world.key("ctrl+space").await;
+        world.write("mach das fenster groß").await;
+        world.key("enter").await;
+        world
+            .until("the whole plane", async || {
+                world.windows().await[0].maximized
+            })
+            .await;
+        world.settle().await;
+        world.key("ctrl+space").await;
+        world.write("schließ das fenster").await;
+        world.shot("goal-window").await;
+        world.key("enter").await;
+        world
+            .until("no window", async || world.windows().await.is_empty())
+            .await;
+        // Without one the reason is said.
+        world.key("ctrl+space").await;
+        world.write("fenster minimieren").await;
+        world.key("enter").await;
+        world.shot("goal-no-window").await;
+    });
+}
+
+#[test]
 fn contexts_come_and_go() {
     block_on(async {
         let world = World::new().await;
@@ -342,10 +371,8 @@ fn the_overview() {
             .until("the console", async || world.windows().await.len() == 1)
             .await;
         world.key("ctrl+alt+2").await;
-        world.double_click(560, 136).await;
-        world
-            .until("two windows", async || world.windows().await.len() == 2)
-            .await;
+        world.settle().await;
+        world.open(560, 136).await;
         world.settle().await;
         world.key("super").await;
         world.shot("overview").await;

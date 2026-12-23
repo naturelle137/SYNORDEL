@@ -20,6 +20,7 @@ video = "Video"
 object = "Objekt"
 
 [why]
+help = "Sag in eigenen Worten, was du erreichen willst."
 empty = "Sag, was du tun möchtest."
 unknown = "Das habe ich nicht verstanden. Ohne Sprachmodell verstehe ich nur bekannte Aktionen."
 too_long = "Das ist zu lang. Langer Text geht nur als Diktat: „Notiz: …“."

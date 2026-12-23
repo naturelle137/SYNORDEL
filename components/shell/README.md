@@ -56,8 +56,9 @@ that is open already. The last 50 goals are in an object of kind
 
 ## Actions for others
 
-`context.create`, `.open`, `.close`, `.show`, `.hide` and `desktop.overview`
-(`src/offers.rs`), with phrases. The bar uses them as well, so everything is in
+`context.create`, `.open`, `.close`, `.show`, `.hide`, `desktop.overview` and
+`window.close`, `.maximize`, `.minimize` for the
+window in front (`src/offers.rs`), with phrases. The bar uses them as well, so everything is in
 the same log. The parameter `context` is an object of kind `system/context`,
 the current one if it is missing.
 

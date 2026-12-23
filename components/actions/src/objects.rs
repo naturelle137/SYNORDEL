@@ -782,8 +782,16 @@ impl Objects {
             }
         }
         found.truncate(limit);
+        let texts = call.texts();
+        let summary = match arguments.text("text").map(str::trim) {
+            // Says what was looked for, as it may not be what was meant.
+            Some(text) if found.is_empty() && !text.is_empty() => {
+                texts.find_nothing(call.quote(&shortened(text)))
+            }
+            _ => texts.find_done(found.len() as i64),
+        };
         Ok(Done {
-            summary: call.texts().find_done(found.len() as i64),
+            summary,
             value: Value::List(found.into_iter().map(Value::Object).collect()),
             undo: None,
         })

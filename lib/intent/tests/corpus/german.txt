@@ -142,6 +142,7 @@ Lege Ideen in die Sammlung Arbeit => collection.add(object=Ideen, collection=Arb
 Füge Ideen zu Arbeit hinzu => collection.add(object=Ideen, collection=Arbeit)
 Füge Ideen zur Sammlung Arbeit hinzu => collection.add(object=Ideen, collection=Arbeit)
 Ideen zu Arbeit hinzufügen => collection.add(object=Ideen, collection=Arbeit)
+Leg die Ideen zu den Rezepten => collection.add(object=Ideen, collection=Rezepte)
 Pack Ideen in Arbeit rein => collection.add(object=Ideen, collection=Arbeit)
 Steck die Notiz Ideen bitte in Arbeit => collection.add(object=Ideen, collection=Arbeit)
 Ordne Ideen unter Arbeit ein => collection.add(object=Ideen, collection=Arbeit)
@@ -282,6 +283,8 @@ Erstelle einen Schnappschuss Vor dem Umbau => store.snapshot(name="Vor dem Umbau
 Rückgängig => system.undo()
 Mach das rückgängig => system.undo()
 Mach die letzte Aktion rückgängig => system.undo()
+Nimm das wieder zurück => system.undo()
+Mach das wieder rückgängig => system.undo()
 # --- numbers
 Was ist 12 mal 7? => system.calculate(expression="Was ist 12 mal 7?")
 15 % von 240 => system.calculate(expression="15 % von 240")

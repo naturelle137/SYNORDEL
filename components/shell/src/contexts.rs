@@ -10,6 +10,7 @@ use synordel_appkit::Explain;
 use synordel_appkit::contracts::common::{ObjectId, Origin, Property, Value};
 use synordel_appkit::contracts::storage::object_store::Client as Store;
 use synordel_appkit::contracts::storage::{ObjectInfo, Query, Relation, StoreError};
+use synordel_i18n::Locale;
 use synordel_idl::CallError;
 use synordel_rt::exec::select;
 use synordel_rt::time::{sleep, timeout, unix_time};
@@ -23,7 +24,6 @@ use crate::state::{Context, Opening};
 pub const KIND: &str = "system/context";
 pub const COLLECTION: &str = "system/collection";
 pub const CONTAINS: &str = "contains";
-const DERIVED: &str = "derived-from";
 /// Component in the versions this one writes.
 pub(crate) const AUTHOR: &str = "shell";
 
@@ -688,14 +688,12 @@ fn first_properties(index: usize, now: i64, tiles: &[Tile]) -> Vec<Property> {
     ])
 }
 
-/// Name of a relation for people.
-pub fn relation_name(kind: &str, texts: &crate::texts::Texts) -> String {
+/// What a line says from where it comes from. That two things are related says
+/// the line itself.
+pub fn relation_name(kind: &str, locale: Locale) -> String {
     match kind {
-        CONTAINS => texts.relation_contains().into(),
-        DERIVED => texts.relation_derived().into(),
-        "about" => texts.relation_about().into(),
         "related" | "related-to" => String::new(),
-        other => other.into(),
+        kind => synordel_appkit::relation_name(kind, kind == CONTAINS, locale),
     }
 }
 

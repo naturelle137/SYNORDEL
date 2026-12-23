@@ -230,6 +230,10 @@ impl Shell {
         self.command(move |compositor| async move { compositor.minimize(id, true).await });
     }
 
+    pub fn maximize_window(self: &Rc<Self>, id: u64) {
+        self.command(move |compositor| async move { compositor.maximize(id, true).await });
+    }
+
     pub fn close_window(self: &Rc<Self>, id: u64) {
         self.command(move |compositor| async move { compositor.close(id).await });
     }

@@ -255,6 +255,17 @@ impl<'a> Question<'a> {
         if length.contains(&name.len()) && name.replace(' ', "") == *joined {
             return 97;
         }
+        // `in den ersten Schritten` for `Erste Schritte`; what is shorter than
+        // the name may be a word of a better one.
+        if query.len() >= name.len()
+            && name.split(' ').count() == self.words.len()
+            && name
+                .split(' ')
+                .zip(&self.words)
+                .all(|(own, word)| inflected(own, word.0))
+        {
+            return 95;
+        }
         if name.len().abs_diff(query.len()) <= 2 {
             let genitive = |a: &str, b: &str| {
                 a.strip_suffix('s') == Some(b) || a.strip_suffix("es") == Some(b)
@@ -308,6 +319,14 @@ impl<'a> Question<'a> {
         }
         score
     }
+}
+
+/// Whether two words are the same but for their ending.
+fn inflected(a: &str, b: &str) -> bool {
+    const ENDINGS: [&str; 8] = ["", "e", "en", "er", "em", "es", "n", "s"];
+    let same = a.bytes().zip(b.bytes()).take_while(|(a, b)| a == b).count();
+    let ending = |word: &str| word.get(same..).is_some_and(|end| ENDINGS.contains(&end));
+    a == b || (same >= 4 && ending(a) && ending(b))
 }
 
 fn tags(info: &ObjectInfo) -> Vec<String> {

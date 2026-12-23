@@ -5,6 +5,7 @@
 #![allow(dead_code)]
 
 use std::cell::{Cell, RefCell};
+use std::collections::BTreeSet;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -30,7 +31,8 @@ use synordel_rt::time::{Instant, sleep, timeout};
 use synordel_rt::{Access, Channel, Mapping, Memory, Startup};
 use synordel_teststore::TestStore;
 
-const PATIENCE: Duration = Duration::from_secs(20);
+const PATIENCE: Duration = Duration::from_secs(120);
+const PACE: Duration = Duration::from_millis(70);
 
 // ---- the display ------------------------------------------------------------
 
@@ -105,6 +107,16 @@ impl display::Server for Shown {
 impl Screen {
     pub fn at(&self, x: u32, y: u32) -> u32 {
         self.pixels.borrow()[(y * self.mode.width + x) as usize] & 0xff_ffff
+    }
+
+    /// Whether the applications are at the left edge: the desktop is there.
+    fn has_rail(&self) -> bool {
+        if self.pixels.borrow().is_empty() {
+            return false;
+        }
+        let area = (44..260).flat_map(|y| (8..48).map(move |x| (x, y)));
+        let colors: BTreeSet<u32> = area.map(|(x, y)| self.at(x, y)).collect();
+        colors.len() > 4
     }
 
     pub fn image(&self) -> Image {
@@ -458,6 +470,9 @@ pub struct World {
     input: sink::Client,
     numbers: Rc<Cell<u64>>,
     pointer: Cell<(i32, i32)>,
+    /// How long nothing may change before the picture counts as calm, a third
+    /// of it: more on a computer that is busy with other things.
+    pace: Cell<Duration>,
 }
 
 fn fonts(mut builder: Builder) -> Builder {
@@ -516,6 +531,7 @@ impl World {
             presented: Cell::new(0),
             changed: Notify::new(),
         });
+        let start = Instant::now();
         let compositor = start_compositor(&screen);
         compositor.ready().await;
         let numbers = Rc::new(Cell::new(0));
@@ -616,7 +632,13 @@ impl World {
             input,
             numbers,
             pointer: Cell::new((0, 0)),
+            pace: Cell::new(PACE),
         };
+        world
+            .until("the desktop", async || world.screen.has_rail())
+            .await;
+        let pace = start.elapsed() / 3;
+        world.pace.set(pace.clamp(PACE, PACE * 20));
         world.settle().await;
         if world.setup.greeted {
             world.key("esc").await;
@@ -663,7 +685,7 @@ impl World {
         let mut calm = 0;
         while calm < 3 {
             assert!(start.elapsed() < PATIENCE, "the picture never rests");
-            sleep(Duration::from_millis(70)).await;
+            sleep(self.pace.get()).await;
             let now = Some(self.screen.pixels.borrow().clone());
             calm = if now == before { calm + 1 } else { 0 };
             before = now;
@@ -762,13 +784,17 @@ impl World {
         self.button(sink::Button::Right, false).await;
     }
 
+    /// At once, as a busy computer must not get between the two clicks.
     pub async fn double_click(&self, x: i32, y: i32) {
-        self.click(x, y).await;
-        self.click(x, y).await;
+        self.move_to(x, y).await;
+        for down in [true, false, true, false] {
+            self.input.button(sink::Button::Left, down).unwrap();
+        }
+        sleep(Duration::from_millis(25)).await;
     }
 
-    /// Opens what lies there. On a busy computer the two clicks may be too far
-    /// apart to be one.
+    /// Opens what lies there; again if a very busy computer has torn the clicks
+    /// apart.
     pub async fn open(&self, x: i32, y: i32) {
         let before = self.windows().await.len();
         for _ in 0..8 {

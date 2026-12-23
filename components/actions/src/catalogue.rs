@@ -356,7 +356,7 @@ pub fn describe(locale: Locale, components: &[Info]) -> Vec<ActionDescriptor> {
             .sentence(t.undo_sentence())
             .icon("undo")
             .phrases(&[
-                "de: [mach|mache|mach das|mache das|nimm das] (rückgängig|zurück)",
+                "de: [mach|mache|mach das|mache das|nimm das] [wieder] (rückgängig|zurück)",
                 "de: [das|letzte Aktion|die letzte Aktion|das letzte] rückgängig [machen]",
                 "de: (mach|mache|nimm) (die letzte Aktion|den letzten Schritt|das letzte) (rückgängig|zurück)",
                 "en: undo [that|this|it|the last action|the last step]",

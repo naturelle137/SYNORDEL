@@ -23,6 +23,43 @@ const OPEN: &str = "object.open";
 const START: &str = "component.open";
 const FIND: &str = "object.find";
 const CONTEXT: &str = "system/context";
+/// What to begin with, the most useful first.
+const BASICS: [&str; MOST] = [
+    "object.create_note",
+    FIND,
+    "collection.create",
+    "object.rename",
+    "system.theme",
+    "collection.add",
+    "object.discard",
+    "system.undo",
+];
+/// Questions about what can be said here, as `fold` writes them.
+const HELP: &[&str] = &[
+    "hilfe",
+    "hilf mir",
+    "was kannst du",
+    "was kannst du alles",
+    "was kannst du denn",
+    "was kann ich sagen",
+    "was kann ich tun",
+    "was kann ich machen",
+    "was kann ich hier tun",
+    "was kann ich hier machen",
+    "was geht",
+    "was geht hier",
+    "wie geht das",
+    "wie geht das hier",
+    "wie funktioniert das",
+    "wie funktioniert das hier",
+    "help",
+    "help me",
+    "what can you do",
+    "what can i do",
+    "what can i do here",
+    "what can i say",
+    "how does this work",
+];
 
 struct Ranked {
     rank: i32,
@@ -522,16 +559,13 @@ impl Advice<'_> {
         for (place, entry) in recent.into_iter().enumerate() {
             self.open(entry, 100 - place as i32);
         }
-        for (place, id) in [
-            "object.create_note",
-            FIND,
-            "collection.create",
-            "object.rename",
-            "system.theme",
-        ]
-        .iter()
-        .enumerate()
-        {
+        self.examples(&BASICS[..5]);
+    }
+
+    /// How to say what these actions do.
+    fn examples(&mut self, actions: &[&str]) {
+        let world = self.world;
+        for (place, id) in actions.iter().enumerate() {
             let action = world
                 .catalogue
                 .actions
@@ -586,6 +620,13 @@ fn quote_name(name: &str, goal: &Goal<'_>) -> String {
     alloc::format!("{open}{line}{close}")
 }
 
+fn asks_for_help(words: &[Token]) -> bool {
+    let words = words.iter().filter(|token| token.kind == Kind::Word);
+    let words: Vec<&str> = words.map(|word| word.norm.as_str()).collect();
+    let said = words.join(" ");
+    HELP.contains(&said.as_str())
+}
+
 fn advice<'a>(goal: &'a Goal<'a>, world: &'a World<'a>) -> Advice<'a> {
     Advice {
         goal,
@@ -615,6 +656,10 @@ pub fn suggest(goal: &Goal<'_>, world: &World<'_>) -> Vec<Suggestion> {
         return advice.finish();
     }
     advice.complete();
+    if advice.out.is_empty() && asks_for_help(&words) {
+        advice.examples(&BASICS);
+        return advice.finish();
+    }
     advice.actions(&words);
     advice.labels(text);
     advice.values(text);
@@ -664,6 +709,10 @@ pub fn advise(
         return (reason, advice.finish());
     }
     let (words, _) = tokens(goal.text);
+    if asks_for_help(&words) {
+        advice.examples(&BASICS);
+        return (texts.why_help().into(), advice.finish());
+    }
     advice.actions(&words);
     // Actions that share words with the goal.
     let reading = world.catalogue.vocabulary.read(&words);

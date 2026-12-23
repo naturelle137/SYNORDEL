@@ -106,7 +106,7 @@ impl Plane {
         Task::perform(read, |(ids, all)| Message::Relations(ids, all)).keyed("relations")
     }
 
-    fn edges(&self, state: &State, t: &Texts) -> Vec<Edge> {
+    fn edges(&self, state: &State) -> Vec<Edge> {
         let Some(context) = state.current() else {
             return Vec::new();
         };
@@ -116,7 +116,8 @@ impl Plane {
             if context.member(from).is_none() || context.member(to).is_none() {
                 continue;
             }
-            let edge = Edge::new(key(&from), key(&to)).label(relation_name(&relation.kind, t));
+            let edge =
+                Edge::new(key(&from), key(&to)).label(relation_name(&relation.kind, state.locale));
             if !edges.contains(&edge) {
                 edges.push(edge);
             }
@@ -365,7 +366,7 @@ impl App for Plane {
         let tiles: Vec<Tile<Message>> = context.tiles.iter().filter_map(tile).collect();
         let is_empty = tiles.is_empty();
         let plane = field(tiles)
-            .edges(self.edges(&state, &t))
+            .edges(self.edges(&state))
             .selected(&Plane::selected_keys(&state))
             .ground(Tone::Canvas)
             .label(context.name.as_str())

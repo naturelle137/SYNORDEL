@@ -157,6 +157,7 @@ texts = "Texte"
 videos = "Videos"
 audio = "Aufnahmen"
 done = { zero = "Nichts gefunden.", one = "{count} Objekt gefunden.", other = "{count} Objekte gefunden." }
+nothing = "Nichts gefunden zu {text}."
 [snapshot]
 label = "Schnappschuss anlegen"
 description = "Hält den Zustand aller Objekte unter einem Namen fest."

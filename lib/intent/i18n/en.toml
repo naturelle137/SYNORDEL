@@ -20,6 +20,7 @@ video = "Video"
 object = "Object"
 
 [why]
+help = "Say in your own words what you want to achieve."
 empty = "Say what you want to do."
 unknown = "I did not understand that. Without a language model I only know certain actions."
 too_long = "This is too long. Long text works only as dictation: “Note: …”."
