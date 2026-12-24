@@ -156,8 +156,9 @@ pub struct Note {
     pub(crate) phase: Phase,
     pub(crate) buffer: TextBuffer,
     pub(crate) saved: Saved,
-    /// Text that would survive the end of this component.
-    safe: Rc<str>,
+    /// Text that would survive the end of this component, `None` if a draft
+    /// for an older version is in the store.
+    safe: Option<Rc<str>>,
     pub(crate) name: String,
     /// The user has typed a name that is not stored yet.
     name_open: bool,
@@ -201,7 +202,7 @@ impl Note {
                 text: empty.clone(),
                 number: 0,
             },
-            safe: empty,
+            safe: Some(empty),
             name: String::new(),
             name_open: false,
             busy: Busy::No,
@@ -234,6 +235,13 @@ impl Note {
     /// Whether the text differs from the last version.
     fn is_changed(&self) -> bool {
         self.buffer.text() != *self.saved.text
+    }
+
+    /// Whether the next start would find this text.
+    fn is_safe(&self) -> bool {
+        self.safe
+            .as_deref()
+            .is_some_and(|safe| self.buffer.text() == *safe)
     }
 
     /// Runs `work` as the one change of the object that is on its way.
@@ -296,7 +304,7 @@ impl Note {
         let text = opened.draft.as_ref().unwrap_or(&self.saved.text).clone();
         self.buffer = TextBuffer::new(&text);
         self.length = text.len();
-        self.safe = text;
+        self.safe = Some(text);
         self.name = self.saved.info.name.clone();
         self.window
             .set_object(Some(self.saved.info.id), glyph(&self.saved.info.kind));
@@ -349,12 +357,11 @@ impl Note {
     }
 
     fn journal(&mut self) -> Task<Message> {
-        let text = self.text();
-        if !self.is_open() || self.busy != Busy::No || self.gone || *text == *self.safe {
+        if !self.is_open() || self.busy != Busy::No || self.gone || self.is_safe() {
             // When the store is free again it looks by itself.
             return Task::none();
         }
-        let base = self.saved.clone();
+        let (base, text) = (self.saved.clone(), self.text());
         let written = text.clone();
         self.work(
             Busy::Journal,
@@ -398,7 +405,7 @@ impl Note {
         if self.wanted {
             return self.commit(cx);
         }
-        if *self.text() != *self.safe {
+        if !self.is_safe() {
             return Task::after(JOURNAL_PAUSE, Message::Journal).keyed("journal");
         }
         Task::none()
@@ -413,15 +420,37 @@ impl Note {
         match result {
             Ok(true) => {
                 debug!("draft written");
-                self.safe = text;
+                self.safe = Some(text);
                 self.unsafe_since = None;
                 self.problem = None;
             }
             // Too much for a draft.
-            Ok(false) => self.wanted = true,
-            Err(problem) => return self.failed(problem),
+            Ok(false) => {
+                self.wanted = true;
+                self.ask_without_version();
+            }
+            Err(problem) => {
+                let failed = self.failed(problem);
+                self.ask_without_version();
+                return failed;
+            }
         }
         self.go_on(cx)
+    }
+
+    /// The draft was not written. If no version can follow, closing does not
+    /// try the same again but asks.
+    fn ask_without_version(&mut self) {
+        if self.conflict.is_some() || !self.is_changed() {
+            self.ask_to_close();
+        }
+    }
+
+    /// The text cannot be stored now: the user decides whether to close.
+    fn ask_to_close(&mut self) {
+        if !self.gone && core::mem::take(&mut self.closing) {
+            self.question = Some(Question::Close);
+        }
     }
 
     /// The text is only here. Says so and tries again.
@@ -442,9 +471,7 @@ impl Note {
             Err(problem) => {
                 self.changed_since.get_or_insert(cx.now);
                 let failed = self.failed(problem);
-                if !self.gone && core::mem::take(&mut self.closing) {
-                    self.question = Some(Question::Close);
-                }
+                self.ask_to_close();
                 return failed;
             }
             Ok(Kept::Elsewhere(theirs)) => {
@@ -456,7 +483,7 @@ impl Note {
                 info!("version {} saved", saved.number);
                 follows = self.is_named_by_text();
                 self.problem = None;
-                self.safe = saved.text.clone();
+                self.safe = Some(saved.text.clone());
                 self.take_info(&saved.info);
                 self.saved = saved;
                 self.unsafe_since = None;
@@ -533,18 +560,20 @@ impl Note {
             return Task::none();
         };
         self.conflict = None;
+        let has_draft = self.safe.as_deref() != Some(&*self.saved.text);
         self.saved = theirs;
         self.buffer.edit(|d| edit::replace_whole(d, &merged));
         self.length = merged.len();
         let versions = self.load_versions();
         if !is_changed || !self.is_changed() {
-            self.safe = merged.into();
+            self.safe = (!has_draft).then(|| merged.into());
             self.changed_since = None;
             self.unsafe_since = None;
-            return versions;
+            // A draft that is left takes itself away.
+            return versions.and(Task::message(Message::Journal));
         }
         // The draft is one of an old version now.
-        self.safe = "".into();
+        self.safe = None;
         self.changed_since = Some(cx.now);
         self.unsafe_since = Some(cx.now);
         let t = Texts::new(cx.locale);
@@ -644,19 +673,26 @@ impl Note {
         if !self.is_open() || self.conflict.is_some() {
             return Task::none();
         }
-        let kept = self.is_changed().then(|| {
-            let text = self.text();
-            let message = difference::summary(&self.saved.text, &text, cx.locale);
-            (self.saved.clone(), text, message)
-        });
+        let locale = cx.locale;
+        let is_kept = self.is_safe() && !self.is_changed();
+        let open = (!is_kept).then(|| (self.saved.clone(), self.text()));
         self.work(
             Busy::Other,
             |link| async move {
-                if let Some((base, text, message)) = kept
-                    && let Kept::Elsewhere(_) = keep::commit(&link, &base, text, &message).await?
-                {
-                    let conflict = CallError::Service(StoreError::Conflict);
-                    return Err(Problem::Store(conflict));
+                match open {
+                    // Taken back, but the draft is still there.
+                    Some((base, text)) if text == base.text => {
+                        keep::journal(&link, &base, &text).await?;
+                    }
+                    Some((base, text)) => {
+                        let message = difference::summary(&base.text, &text, locale);
+                        let kept = keep::commit(&link, &base, text, &message).await?;
+                        if let Kept::Elsewhere(_) = kept {
+                            let conflict = CallError::Service(StoreError::Conflict);
+                            return Err(Problem::Store(conflict));
+                        }
+                    }
+                    None => {}
                 }
                 let object = link.client().await;
                 let object = object.ok_or(Problem::Store(CallError::Disconnected))?;
@@ -686,7 +722,7 @@ impl Note {
         self.take_info(&saved.info);
         self.buffer.edit(|d| edit::replace_whole(d, &saved.text));
         self.length = saved.text.len();
-        self.safe = saved.text.clone();
+        self.safe = Some(saved.text.clone());
         self.saved = saved;
         self.look_again = false;
         self.changed_since = None;
@@ -725,38 +761,39 @@ impl Note {
 
     // ---- the end ------------------------------------------------------------
 
-    /// Everything is a version: goes. Otherwise makes one first.
+    /// Goes if the next start finds everything as it is now, otherwise writes
+    /// it first. Runs again after each answer of the store until it goes, asks
+    /// or something is in the way.
     fn close(&mut self, cx: &Cx) -> Task<Message> {
-        let is_safe = !self.is_changed() || self.gone || !self.is_open();
-        if is_safe && self.busy == Busy::Version {
-            self.busy = Busy::No;
+        let is_lost = self.gone || !self.is_open();
+        // In a conflict both sides are kept: the next start asks for the draft.
+        let is_kept = self.is_safe() && (self.conflict.is_some() || !self.is_changed());
+        if is_lost || is_kept && self.busy == Busy::No {
+            self.closing = false;
+            return self.close_with_name();
         }
-        if self.conflict.is_some() && self.busy == Busy::No {
-            // Both sides are kept: the draft is asked for at the next start.
-            if *self.text() == *self.safe {
-                return Task::close();
-            }
-            self.closing = true;
-            let journal = self.journal();
-            return journal.and(Task::after(LAST_CHANCE, Message::Closing).keyed("closing"));
+        let begins = !core::mem::replace(&mut self.closing, true);
+        let work = match self.conflict {
+            Some(_) => self.journal(),
+            None => self.commit(cx),
+        };
+        if !begins {
+            return work;
         }
-        if is_safe && self.busy == Busy::No {
-            let Some(link) = self.link.clone().filter(|_| self.name_open) else {
-                return Task::close();
-            };
-            let name = self.name.trim().to_string();
-            if name.is_empty() || name == self.saved.info.name {
-                return Task::close();
-            }
-            // The last letters of the name.
-            let stored = async move {
-                let _ = timeout(LAST_CHANCE, keep::rename(&link, &name)).await;
-            };
-            return Task::perform(stored, |()| Message::CloseAnyway);
-        }
-        self.closing = true;
-        let commit = self.commit(cx);
-        commit.and(Task::after(LAST_CHANCE, Message::Closing).keyed("closing"))
+        work.and(Task::after(LAST_CHANCE, Message::Closing).keyed("closing"))
+    }
+
+    /// Goes, after the last letters of the name.
+    fn close_with_name(&mut self) -> Task<Message> {
+        let name = self.name.trim().to_string();
+        let is_known = name.is_empty() || name == self.saved.info.name;
+        let Some(link) = self.link.clone().filter(|_| self.name_open && !is_known) else {
+            return Task::close();
+        };
+        let stored = async move {
+            let _ = timeout(LAST_CHANCE, keep::rename(&link, &name)).await;
+        };
+        Task::perform(stored, |()| Message::CloseAnyway)
     }
 
     /// Second line of the title bar.
@@ -774,7 +811,7 @@ impl Note {
             t.state_conflict(version)
         } else if *self.text() == *self.saved.text {
             t.state_saved(version)
-        } else if *self.text() == *self.safe {
+        } else if self.is_safe() {
             t.state_draft(version)
         } else {
             t.state_changed(version)
@@ -1009,7 +1046,7 @@ impl Note {
                     return Task::none();
                 };
                 self.saved = theirs;
-                self.safe = "".into();
+                self.safe = None;
                 return self.commit(cx);
             }
             Message::TakeTheirs => {
@@ -1063,7 +1100,6 @@ impl App for Note {
     fn update(&mut self, message: Message, cx: &Cx) -> Task<Message> {
         let mut task = self.react(message, cx);
         if self.closing && self.busy == Busy::No {
-            self.closing = false;
             task = task.and(self.close(cx));
         }
         task

@@ -219,6 +219,151 @@ fn closing_makes_a_version() {
     });
 }
 
+/// Starts the note again: what does the user see?
+async fn text_after_a_start(system: &System, note: ObjectId) -> String {
+    let text = Rc::new(RefCell::new(String::new()));
+    let seen = text.clone();
+    play(system, note, setup(), async move |app| {
+        *seen.borrow_mut() = app.app().text().to_string();
+    })
+    .await;
+    text.take()
+}
+
+#[test]
+fn what_was_taken_back_before_closing_does_not_return() {
+    block_on(async {
+        let system = Rc::new(System::new().await);
+        let note = system.store.add("text/note", "Idee", "Eins").await;
+        for typed_and_removed in [true, false] {
+            let inner = system.clone();
+            play(&system, note, setup(), async move |mut app| {
+                app.keys("Ctrl+End").await;
+                if typed_and_removed {
+                    app.enter("!").await;
+                } else {
+                    app.keys("Backspace").await;
+                }
+                app.advance(700);
+                app.settle().await;
+                assert!(has_draft(&inner, note).await);
+                // No pause before the end.
+                match typed_and_removed {
+                    true => app.keys_now("Backspace"),
+                    false => app.type_now("s"),
+                }
+                assert_eq!(app.app().text(), "Eins".into());
+                app.input(synordel_appkit::ui::Input::CloseRequested);
+                app.until("the end", |stage| stage.closed).await;
+                assert!(!has_draft(&inner, note).await);
+            })
+            .await;
+            assert_eq!(text_after_a_start(&system, note).await, "Eins");
+            assert_eq!(system.store.history(note).await.len(), 1);
+        }
+    });
+}
+
+#[test]
+fn what_was_taken_back_does_not_return_after_a_change_elsewhere() {
+    block_on(async {
+        let system = Rc::new(System::new().await);
+        let note = system.store.add("text/note", "Idee", "Eins\n").await;
+        let inner = system.clone();
+        play(&system, note, setup(), async move |mut app| {
+            app.keys("Ctrl+End").await;
+            app.enter("!").await;
+            app.advance(700);
+            app.settle().await;
+            assert!(has_draft(&inner, note).await);
+            app.keys_now("Backspace");
+            let other = object(&inner, note).await;
+            let head = other.info().await.unwrap().head;
+            other.commit(head, b"Zwei\n", "Anderswo").await.unwrap();
+            app.until("their text", |s| *s.app().text() == *"Zwei\n")
+                .await;
+            app.input(synordel_appkit::ui::Input::CloseRequested);
+            app.until("the end", |stage| stage.closed).await;
+            assert!(!has_draft(&inner, note).await);
+        })
+        .await;
+        assert_eq!(text_after_a_start(&system, note).await, "Zwei\n");
+    });
+}
+
+/// Brings the note into a conflict, with `more` as the own change.
+async fn conflict(system: &System, note: ObjectId, app: &mut Live<Note>, more: &str) {
+    app.keys("Ctrl+End").await;
+    app.clipboard = more.into();
+    app.keys_now("Ctrl+V");
+    let other = object(system, note).await;
+    let head = other.info().await.unwrap().head;
+    other.commit(head, b"Anders", "Anderswo").await.unwrap();
+    app.expect("Welche Fassung soll gelten?").await;
+}
+
+#[test]
+fn closing_in_a_conflict_keeps_both_sides() {
+    block_on(async {
+        let system = Rc::new(System::new().await);
+        let note = system.store.add("text/note", "Idee", "Eins").await;
+        let inner = system.clone();
+        play(&system, note, setup(), async move |mut app| {
+            conflict(&inner, note, &mut app, " und zwei").await;
+            app.input(synordel_appkit::ui::Input::CloseRequested);
+            app.until("the end", |stage| stage.closed).await;
+        })
+        .await;
+        assert_eq!(system.store.text(note).await, "Anders");
+        assert_eq!(text_after_a_start(&system, note).await, "Eins und zwei");
+    });
+}
+
+#[test]
+fn closing_in_a_conflict_asks_if_the_text_does_not_fit_into_a_draft() {
+    block_on(async {
+        let system = Rc::new(System::new().await);
+        let note = system.store.add("text/note", "Idee", "Eins").await;
+        let inner = system.clone();
+        play(&system, note, setup(), async move |mut app| {
+            let long = "Ein langer Text. ".repeat(1500);
+            conflict(&inner, note, &mut app, &long).await;
+            app.input(synordel_appkit::ui::Input::CloseRequested);
+            app.expect("Text ist nicht gesichert").await;
+            assert!(!app.closed);
+            app.press("Offen lassen").await;
+            app.settle().await;
+            assert!(!app.closed);
+            // After the choice it can be closed.
+            app.press("Meine behalten").await;
+            app.input(synordel_appkit::ui::Input::CloseRequested);
+            app.until("the end", |stage| stage.closed).await;
+            assert_eq!(inner.store.text(note).await, format!("Eins{long}"));
+        })
+        .await;
+    });
+}
+
+#[test]
+fn closing_in_a_conflict_asks_if_the_store_refuses() {
+    block_on(async {
+        let system = Rc::new(System::new().await);
+        let note = system.store.add("text/note", "Idee", "Eins").await;
+        let inner = system.clone();
+        play(&system, note, setup(), async move |mut app| {
+            conflict(&inner, note, &mut app, " und zwei").await;
+            app.advance(700);
+            app.settle().await;
+            inner.store.set_broken(true);
+            app.type_now("!");
+            app.input(synordel_appkit::ui::Input::CloseRequested);
+            app.expect("Text ist nicht gesichert").await;
+            assert!(!app.closed);
+        })
+        .await;
+    });
+}
+
 #[test]
 fn the_title_is_the_name_of_the_object() {
     block_on(async {

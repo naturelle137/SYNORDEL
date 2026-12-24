@@ -19,6 +19,12 @@ its content.
 
 If somebody else has changed the object, changes of different lines are joined.
 For the same lines the user decides; the other text stays as a version.
+Until then there is only the draft, also on closing.
+
+Closing goes only when the next start would find the text as it is: a draft of
+something that was taken back is removed first. If neither draft nor version can
+be written (a store that refuses, in a conflict also a difference over 20 KiB),
+or after 4 s, the user is asked.
 
 A note called "Neue Notiz" or "New note" is named after its first line with the
 first version, and goes on being called like it until somebody renames it. As
