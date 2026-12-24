@@ -176,7 +176,7 @@ fn a_mount_never_writes_over_the_only_good_superblock_first() {
     run(async {
         for changes in [4, 5] {
             let (image, generation, _) = sample(changes).await;
-            let pair = (generation % 2) as u64 * 16;
+            let pair = (generation % 2) * 16;
             for (bad, good) in [(pair, pair + 8), (pair + 8, pair)] {
                 let mut damaged = image.clone();
                 damaged.insert(bad, vec![0x5a; BLOCK_SIZE].into());
@@ -193,7 +193,7 @@ fn a_mount_never_writes_over_the_only_good_superblock_first() {
 fn a_damaged_slot_next_to_an_unreadable_copy_is_not_passed_over() {
     run(async {
         let (mut image, generation, _) = sample(4).await;
-        let slot = (generation % 2) as u64 * 16;
+        let slot = (generation % 2) * 16;
         image.insert(slot, vec![0x5a; BLOCK_SIZE].into());
         // As far as the magic goes, a superblock that was damaged.
         let mut torn = vec![0x5a; BLOCK_SIZE];
