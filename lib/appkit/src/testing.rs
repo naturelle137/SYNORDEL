@@ -421,16 +421,23 @@ impl TestWindow {
         assert!(result.is_ok(), "it never came to this: {what}");
     }
 
-    /// Waits until the component has not drawn anything for a moment.
+    /// Waits until the component has not drawn anything for a while. A title or
+    /// an answer is there before the picture that belongs to it, on a busy host
+    /// long before.
     pub async fn settle(&self) {
+        const ROUNDS: u32 = 4;
         let start = Instant::now();
-        let mut before = u32::MAX;
-        while core::mem::replace(&mut before, self.commits.get()) != self.commits.get() {
+        let mut before = self.commits.get();
+        let mut calm = 0;
+        while calm < ROUNDS {
             assert!(
                 start.elapsed() < PATIENCE,
                 "the picture never comes to rest"
             );
             sleep(Duration::from_millis(120)).await;
+            let now = self.commits.get();
+            calm = if now == before { calm + 1 } else { 0 };
+            before = now;
         }
     }
 
