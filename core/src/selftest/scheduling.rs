@@ -265,6 +265,19 @@ fn spin(shared: &Spinners) {
     shared.done.mark();
 }
 
+/// Computes like `spin`, but sleeps for a moment every 15 ms.
+fn spin_and_nap(shared: &Spinners) {
+    let mut since = time::now();
+    while !shared.stop.load(Ordering::Relaxed) {
+        cpu::pause();
+        if time::now() >= since + 15 * MS {
+            sched::sleep(20_000);
+            since = time::now();
+        }
+    }
+    shared.done.mark();
+}
+
 /// What competing threads got.
 struct Contest {
     /// Processor time of each thread.
@@ -343,12 +356,24 @@ impl Reading<'_> {
 /// Lets threads with these profiles compete for one processor until they had
 /// about `ms` of it: a busy host may give a virtual machine very little.
 fn compete(profiles: &[Effective], ms: u64) -> Result<Contest, &'static str> {
+    let threads: Vec<_> = profiles
+        .iter()
+        .map(|profile| (spin as fn(&Spinners), profile.clone()))
+        .collect();
+    compete_as(&threads, ms)
+}
+
+/// Same with threads that compute in their own way.
+fn compete_as(
+    competitors: &[(fn(&Spinners), Effective)],
+    ms: u64,
+) -> Result<Contest, &'static str> {
     let shared = Spinners::default();
     let bit = quiet_cpu();
     let cpu = ok!(percpu::get(bit.trailing_zeros() as usize).ok_or(()));
     let mut threads = Vec::new();
-    for profile in profiles {
-        threads.push(spawn(spin, &shared, profile.clone(), bit)?);
+    for (body, profile) in competitors {
+        threads.push(spawn(*body, &shared, profile.clone(), bit)?);
     }
     sched::sleep(5 * MS);
     let (before, start, since) = Reading::take(cpu, bit, &threads)?;
@@ -361,7 +386,7 @@ fn compete(profiles: &[Effective], ms: u64) -> Result<Contest, &'static str> {
         }
     };
     shared.stop.store(true, Ordering::Relaxed);
-    shared.done.wait(profiles.len() as u32)?;
+    shared.done.wait(competitors.len() as u32)?;
     Ok(Contest {
         used: after
             .iter()
@@ -398,6 +423,16 @@ pub fn minimum_share() -> Outcome {
     for _ in 0..5 {
         share = compete(&[NORMAL, hog.clone()], 400)?.shares();
         crate::log!("minimum share: {share:?} of 1000");
+        if (60..=160).contains(&share[0]) {
+            break;
+        }
+    }
+    check!((60..=160).contains(&share[0]));
+    // Being preempted again and again does not start the wait anew: here the
+    // higher rank leaves the processor for a moment before the share is due.
+    for _ in 0..5 {
+        share = compete_as(&[(spin, NORMAL), (spin_and_nap, hog.clone())], 400)?.shares();
+        crate::log!("minimum share beside a napping thread: {share:?} of 1000");
         if (60..=160).contains(&share[0]) {
             break;
         }

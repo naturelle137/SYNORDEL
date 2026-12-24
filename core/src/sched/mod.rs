@@ -61,8 +61,12 @@ pub struct SchedState {
     /// Runs on its minimum share, ahead of all but deadline threads, until the
     /// slice is used up or it sleeps.
     boosted: bool,
-    /// Since when it has been in a run queue.
-    queued_since: u64,
+    /// Since when it has been waiting for its turn, 0 = it is not. Being
+    /// preempted or moved does not end the wait; sleeping does, and so does
+    /// having had `SHARE_SLICE` of processor time.
+    waiting_since: u64,
+    /// Processor time it had since the wait began.
+    ran: u64,
     links: Links,
 }
 
@@ -74,7 +78,8 @@ impl SchedState {
             affinity: u64::MAX,
             slice: SLICE,
             boosted: false,
-            queued_since: 0,
+            waiting_since: 0,
+            ran: 0,
             links: Links::new(),
         }
     }
@@ -330,7 +335,9 @@ fn block(thread: &Arc<Thread>, token: WaitToken) {
             return false;
         }
         // SAFETY: the running thread is at home here, the queue is locked.
-        unsafe { (*thread.state.get()).state = State::Blocked };
+        let state = unsafe { &mut *thread.state.get() };
+        state.state = State::Blocked;
+        state.waiting_since = 0;
         true
     });
 }

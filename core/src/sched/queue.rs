@@ -130,7 +130,10 @@ impl RunQueue {
         let state = unsafe { &mut *thread.state.get() };
         debug_assert_eq!(state.links.list, NOWHERE);
         state.state = State::Ready;
-        state.queued_since = now;
+        if state.waiting_since == 0 {
+            state.waiting_since = now;
+            state.ran = 0;
+        }
         let rank = state.rank(now);
         let index = if rank == DEADLINE_RANK {
             DEADLINE
@@ -297,8 +300,8 @@ impl RunQueue {
                 // SAFETY: queued threads are alive and protected.
                 let state = unsafe { &*(*at).state.get() };
                 if state.effective.budget.is_none() {
-                    if longest.is_none_or(|(_, since)| state.queued_since < since) {
-                        longest = Some((at, state.queued_since));
+                    if longest.is_none_or(|(_, since)| state.waiting_since < since) {
+                        longest = Some((at, state.waiting_since));
                     }
                     break;
                 }
@@ -377,6 +380,10 @@ impl RunQueue {
         // SAFETY: protected by the lock we hold.
         let state = unsafe { &mut *current.state.get() };
         state.slice = state.slice.saturating_sub(time);
+        state.ran = state.ran.saturating_add(time);
+        if state.ran >= SHARE_SLICE {
+            state.waiting_since = 0;
+        }
         if let Some(budget) = &state.effective.budget {
             budget.consume(time);
         }
