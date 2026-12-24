@@ -617,6 +617,14 @@ fn pictures_of_all_variants() {
     });
 }
 
+/// Time this thread has had a processor. Other programs on the computer do not
+/// make it longer.
+fn processor_time() -> std::time::Duration {
+    let text = std::fs::read_to_string("/proc/thread-self/schedstat").unwrap();
+    let first = text.split_whitespace().next().unwrap();
+    std::time::Duration::from_nanos(first.parse().unwrap())
+}
+
 /// Thousands of objects: every step stays far below what a person notices.
 #[test]
 fn many_objects() {
@@ -637,9 +645,9 @@ fn many_objects() {
             app.expect("Notiz 0").await;
             let mut slowest = std::time::Duration::ZERO;
             let mut step = |app: &mut Live<ObjectSpace>, keys: &str| {
-                let start = std::time::Instant::now();
+                let start = processor_time();
                 app.keys_now(keys);
-                slowest = slowest.max(start.elapsed());
+                slowest = slowest.max(processor_time() - start);
             };
             for keys in [
                 "End", "Up", "Home", "Down", "Ctrl+3", "Ctrl+1", "Right", "Ctrl+2",
@@ -655,7 +663,7 @@ fn many_objects() {
             app.press("Alle Objekte").await;
             app.expect("3.002 Objekte").await;
             println!("slowest step {slowest:?}, a change {:?}", start.elapsed());
-            assert!(slowest < std::time::Duration::from_secs(2), "{slowest:?}");
+            assert!(slowest < std::time::Duration::from_millis(250), "{slowest:?}");
         })
         .await;
     });

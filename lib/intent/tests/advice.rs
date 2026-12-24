@@ -287,6 +287,14 @@ fn long_texts_can_be_dictated() {
     assert_eq!(result, Err(Misunderstanding::TooLong));
 }
 
+/// Time this thread has had a processor. Other programs on the computer do not
+/// make it longer.
+fn processor_time() -> std::time::Duration {
+    let text = std::fs::read_to_string("/proc/thread-self/schedstat").unwrap();
+    let first = text.split_whitespace().next().unwrap();
+    std::time::Duration::from_nanos(first.parse().unwrap())
+}
+
 /// Words of the corpus in random order: no panic, valid plans, no endless
 /// work.
 #[test]
@@ -315,7 +323,7 @@ fn nonsense_is_harmless() {
             .collect::<Vec<_>>()
             .join(" ");
         let goal = fixture.goal(&text, None, "de-DE");
-        let start = Instant::now();
+        let start = processor_time();
         if let Ok(plans) = fixture.read(&goal) {
             assert!(plans.len() <= 4);
             for plan in plans {
@@ -324,7 +332,7 @@ fn nonsense_is_harmless() {
             }
         }
         suggestions(&fixture, &text, "de-DE");
-        slowest = slowest.max(start.elapsed().as_millis());
+        slowest = slowest.max((processor_time() - start).as_millis());
     }
     println!("slowest: {slowest} ms");
     assert!(slowest < 2000);

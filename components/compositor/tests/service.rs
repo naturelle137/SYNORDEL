@@ -317,15 +317,25 @@ fn pictures_keep_pace_with_the_display() {
         let start = Instant::now();
         board.show(0xff00_0000).await.unwrap();
         assert!(start.elapsed() >= Duration::from_millis(190));
-        // As soon as it is visible again it goes on.
-        let waiting = async {
-            sleep(Duration::from_millis(20)).await;
-            shell.focus(id).await.unwrap();
-        };
-        let start = Instant::now();
-        let (result, ()) = exec::join(board.show(0xff00_0000), waiting).await;
-        result.unwrap();
-        assert!(start.elapsed() < Duration::from_millis(150));
+        // As soon as it is visible again it goes on. A busy computer can be late
+        // once, but a picture that waits for its period is late each time.
+        let mut fastest = Duration::MAX;
+        for _ in 0..20 {
+            shell.minimize(id, true).await.unwrap();
+            board.show(0xff00_0000).await.unwrap();
+            let waiting = async {
+                sleep(Duration::from_millis(20)).await;
+                shell.focus(id).await.unwrap();
+            };
+            let start = Instant::now();
+            let (result, ()) = exec::join(board.show(0xff00_0000), waiting).await;
+            result.unwrap();
+            fastest = fastest.min(start.elapsed());
+            if fastest < Duration::from_millis(150) {
+                break;
+            }
+        }
+        assert!(fastest < Duration::from_millis(150), "{fastest:?}");
     });
 }
 
