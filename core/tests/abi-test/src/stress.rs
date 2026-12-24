@@ -154,6 +154,47 @@ pub fn churn(env: &Env) -> Outcome {
     Ok(())
 }
 
+/// Domains whose threads end all at once, with threads around them that keep
+/// interrupting: a thread that is preempted on its way out goes on after the
+/// last one has given back the address space.
+pub fn crowds(env: &Env) -> Outcome {
+    extern "C" fn pester(address: u64, _: u64) -> ! {
+        // SAFETY: the test waits for the end of this thread.
+        let stop: &AtomicU32 = unsafe { shared(address) };
+        while stop.load(Ordering::SeqCst) == 0 {
+            let _ = sleep(now() + 40_000);
+            let end = now() + 40_000;
+            while now() < end {}
+        }
+        end_thread()
+    }
+    let stop = AtomicU32::new(0);
+    let threads: [Result<Thread>; 2] = core::array::from_fn(|index| {
+        let thread = Thread::new(env, "pester")?;
+        // The second processor may not exist.
+        let _ = thread.pin(1 << index);
+        thread.start(pester, at(&stop), 0)?;
+        Ok(thread)
+    });
+    let options = DomainOptions::default();
+    let mut result = Ok(());
+    for _ in 0..300 {
+        let crowds: [Result<Child>; 4] =
+            core::array::from_fn(|_| Child::start(env, "crowd", child::CROWD, &options));
+        for crowd in crowds {
+            let end = crowd.and_then(|crowd| crowd.end());
+            if end != Ok((domain_state::EXITED, 0)) {
+                result = Err("a crowd did not end in an orderly way");
+            }
+        }
+    }
+    stop.store(1, Ordering::SeqCst);
+    for thread in threads {
+        ok!(ok!(thread).join());
+    }
+    result
+}
+
 /// Producers and consumers around four channels, with capabilities on board.
 pub fn storm(env: &Env) -> Outcome {
     const MESSAGES: u64 = 5000;

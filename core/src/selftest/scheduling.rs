@@ -4,17 +4,21 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
-use synordel_abi::{Class, Error, FOREVER, Profile, Rights, signals};
+use synordel_abi::{Class, Error, FOREVER, Packet, Profile, Rights, Syscall, signals};
 
 use super::{Done, NORMAL, Outcome, check, ok, spawn};
 use crate::arch::{cpu, percpu, time};
+use crate::mm::PAGE;
+use crate::mm::aspace::{Placement, Protection};
+use crate::mm::memory::Memory;
 use crate::object::Handle;
 use crate::object::channel::{self, Message};
+use crate::object::domain::{Domain, Name};
 use crate::object::port::Port;
 use crate::object::timer::Timer;
 use crate::sched::budget::Effective;
 use crate::sched::wait::Wake;
-use crate::sched::{self, Thread};
+use crate::sched::{self, Entry, Thread};
 use crate::sync::{Mutex, SpinLock};
 
 const MS: u64 = 1_000_000;
@@ -28,7 +32,7 @@ pub fn timer() -> Outcome {
     let owner = Handle::new(timer.clone(), Rights::ALL, None);
     let port = ok!(Port::new());
     let _port_owner = Handle::new(port.clone(), Rights::ALL, None);
-    let mut out = [synordel_abi::Packet::default()];
+    let mut out = [Packet::default()];
     let mut expect = |after: u64| -> Outcome {
         ok!(port.watch(owner.object(), None, 1, signals::SIGNALED));
         ok!(port.wait(&mut out, time::now() + 2_000 * MS, None));
@@ -413,7 +417,7 @@ pub fn inheritance() -> Outcome {
             port.watch(shared.server.object(), None, 0, signals::READABLE)
                 .expect("watch");
             shared.ready.mark();
-            port.wait(&mut [synordel_abi::Packet::default()], FOREVER, None)
+            port.wait(&mut [Packet::default()], FOREVER, None)
                 .expect("packet");
             let request = end.read(64, 0).unwrap_or_else(|_| panic!("request"));
             // Some work with the caller's profile.
@@ -498,5 +502,67 @@ pub fn affinity() -> Outcome {
     }
     shared.done.wait(count)?;
     check!(shared.wrong.load(Ordering::Relaxed) == 0);
+    Ok(())
+}
+
+/// Threads of ring 3 that have ended must not load the tables of their domain
+/// again: they may be preempted on their way out while the last one of them
+/// frees these tables.
+pub fn exits() -> Outcome {
+    /// `1: pause; cmp dword ptr [rdi], 0; je 1b; mov eax, 26; syscall`: waits
+    /// for the word at rdi, then ends the thread.
+    const CODE: &[u8] = b"\xf3\x90\x83\x3f\x00\x74\xf9\xb8\x1a\x00\x00\x00\x0f\x05";
+    const _: () = assert!(Syscall::ThreadExit as u32 == 26);
+    let read = Protection {
+        read: true,
+        ..Protection::default()
+    };
+    let execute = Protection {
+        execute: true,
+        ..read
+    };
+    let domain = ok!(Domain::new(Name::new("exits"), 0, 0));
+    let memory = ok!(Memory::new(2 * PAGE, false, &domain.account));
+    ok!(memory.write(0, CODE));
+    let map = |page: u64, protection| {
+        let placement = Placement {
+            address: 0,
+            fixed: false,
+        };
+        let memory = memory.clone();
+        let space = &domain.space;
+        space.map(
+            memory,
+            page * PAGE,
+            PAGE,
+            placement,
+            protection,
+            protection,
+            None,
+        )
+    };
+    let (code, word) = (ok!(map(0, execute)), ok!(map(1, read)));
+    let entry = Entry {
+        address: code,
+        stack: code,
+        arguments: [word, 0],
+    };
+    let mut threads = Vec::new();
+    for _ in 0..4 {
+        threads.push(ok!(Thread::new_user(Name::new("exits"), &domain)));
+    }
+    ok!(domain.start(&threads[0], entry, None).map_err(|_| ()));
+    for thread in &threads[1..] {
+        ok!(domain.start_thread(thread, entry));
+    }
+    ok!(memory.write(PAGE, &[1]));
+    let port = ok!(Port::new());
+    let _owner = Handle::new(port.clone(), Rights::ALL, None);
+    let ended = Handle::new(domain.clone(), Rights::ALL, None);
+    ok!(port.watch(ended.object(), None, 0, signals::TERMINATED));
+    ok!(port.wait(&mut [Packet::default()], time::now() + 20_000 * MS, None));
+    check!(threads.iter().all(|t| t.detached.load(Ordering::Acquire)));
+    // Nor is there anything to unmap: the tables may be somebody else's now.
+    check!(domain.space.unmap(code, PAGE) == Err(Error::BadState));
     Ok(())
 }

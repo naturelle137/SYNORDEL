@@ -328,6 +328,7 @@ pub fn domain_errors(env: &Env) -> Outcome {
     check!(ok!(stats(doomed)).state == domain_state::KILLED);
     check!(thread_create(doomed, at("late"), 4) == Err(Error::BadState));
     check!(memory_map(doomed, env.bundle, 0, PAGE, 0, RO) == Err(Error::BadState));
+    check!(memory_unmap(doomed, 0x30_0000, PAGE) == Err(Error::BadState));
     for handle in [domain, thread, foreign, event, doomed] {
         ok!(handle_close(handle));
     }

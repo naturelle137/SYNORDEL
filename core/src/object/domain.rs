@@ -188,6 +188,10 @@ impl Domain {
                 // Kernel threads are not listed.
                 return;
             };
+            // From here on this thread uses the kernel's tables only: it may
+            // be preempted before it is gone, and the last thread, which may
+            // be faster, frees the tables of the domain.
+            thread.detached.store(true, Ordering::Release);
             life.threads.swap_remove(at);
             let last = life.threads.is_empty();
             if last && life.state == domain_state::RUNNING {
@@ -196,8 +200,6 @@ impl Domain {
             last
         };
         if last {
-            // From here on this thread uses the kernel's tables only.
-            thread.detached.store(true, Ordering::Release);
             self.clean_up();
         }
     }

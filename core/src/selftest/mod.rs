@@ -83,6 +83,7 @@ const TESTS: &[(&str, Test)] = &[
     ("inheritance", scheduling::inheritance),
     ("work-stealing", scheduling::stealing),
     ("affinity", scheduling::affinity),
+    ("exits", scheduling::exits),
 ];
 
 /// Runs all tests; returns whether all passed.
@@ -149,9 +150,13 @@ impl Done {
         self.0.fetch_add(1, Ordering::Release);
     }
 
+    fn count(&self) -> u32 {
+        self.0.load(Ordering::Acquire)
+    }
+
     fn wait(&self, count: u32) -> Outcome {
         for _ in 0..10_000 {
-            if self.0.load(Ordering::Acquire) >= count {
+            if self.count() >= count {
                 return Ok(());
             }
             sched::sleep(1_000_000);

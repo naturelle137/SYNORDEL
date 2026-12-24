@@ -120,6 +120,7 @@ const TESTS: &[(&str, Test)] = &[
     ("power-errors", devices::power_errors),
     ("wakeups", stress::wakeups),
     ("domain-churn", stress::churn),
+    ("domain-crowds", stress::crowds),
     ("message-storm", stress::storm),
     ("mapping-storm", stress::mappings),
     ("random-calls", stress::random_calls),

@@ -355,6 +355,10 @@ impl AddressSpace {
     pub fn unmap(&self, address: u64, len: u64) -> Result<()> {
         let end = Self::check_range(address, len)?;
         let mut regions = self.regions.lock();
+        // `cut` looks into the tables, which are gone then.
+        if regions.closed {
+            return Err(Error::BadState);
+        }
         self.cut(&mut regions, address, end);
         if self.remove(&mut regions, address, end) {
             Ok(())
@@ -494,10 +498,10 @@ impl AddressSpace {
 
 impl Drop for AddressSpace {
     fn drop(&mut self) {
+        debug_assert_eq!(self.processors.load(Ordering::SeqCst), 0);
         // Domains that never ran are not closed explicitly.
         let mut regions = self.regions.lock();
         if !regions.closed {
-            debug_assert_eq!(self.processors.load(Ordering::SeqCst), 0);
             // SAFETY: no thread ever ran here, so no processor loaded it.
             let tables = unsafe { paging::free_user_root(self.root) };
             self.account.release(tables * PAGE);

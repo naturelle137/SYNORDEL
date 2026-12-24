@@ -55,7 +55,7 @@ pub struct Thread {
     /// See `wait.rs`.
     pub(super) wait: AtomicU64,
     pub killed: AtomicBool,
-    /// The thread tears down its own address space and must not load it.
+    /// The thread is on its way out and must not load its address space again.
     pub detached: AtomicBool,
     started: AtomicBool,
 

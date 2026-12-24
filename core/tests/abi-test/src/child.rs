@@ -33,6 +33,9 @@ pub const THREAD_EXIT: u64 = 10;
 /// Tries to get more handles than allowed; reports the number.
 pub const COLLECTOR: u64 = 11;
 
+/// Lets many threads end in the same moment and ends with the last of them.
+pub const CROWD: u64 = 12;
+
 pub mod fault {
     pub const NULL_READ: u8 = 0;
     pub const NULL_WRITE: u8 = 1;
@@ -69,6 +72,7 @@ pub fn run(channel: u64, part: u64) -> ! {
         RANDOM => random(channel),
         THREAD_EXIT => end_thread(),
         COLLECTOR => collector(channel),
+        CROWD => crowd(),
         _ => 99,
     };
     let _ = domain_exit(code);
@@ -278,6 +282,45 @@ fn blocked(channel: u64) -> u64 {
     let _ = send(channel, b"ready", &[]);
     let _ = sleep(FOREVER);
     96
+}
+
+extern "C" fn leave(address: u64, _: u64) -> ! {
+    // SAFETY: a static of this program.
+    let go: &AtomicU32 = unsafe { shared(address) };
+    while go.load(Ordering::SeqCst) == 0 {
+        let _ = futex_wait(address, 0, FOREVER);
+    }
+    end_thread()
+}
+
+fn crowd() -> u64 {
+    static GO: AtomicU32 = AtomicU32::new(0);
+    let Ok(own) = domain_self() else { return 1 };
+    let mut threads = [0; 16];
+    for (index, thread) in threads.iter_mut().enumerate() {
+        let stack = memory_create(PAGE, 0).unwrap_or(0);
+        let Ok(bottom) = memory_map(own, stack, 0, PAGE, 0, RW) else {
+            return 2;
+        };
+        let Ok(new) = thread_create(own, at("crowd"), 5) else {
+            return 3;
+        };
+        // Everybody else comes first, so they are preempted wherever they are.
+        // Without a second processor they stay as they are.
+        let profile = profile(Class::Background, 0, 1 << (index % 2));
+        let _ = thread_set_profile(new, 0, at(&profile));
+        let entry = leave as *const () as u64;
+        if thread_start(new, entry, bottom + PAGE, at(&GO), 0).is_err() {
+            return 4;
+        }
+        *thread = new;
+    }
+    GO.store(1, Ordering::SeqCst);
+    let _ = futex_wake(at(&GO), u32::MAX.into());
+    for thread in threads {
+        let _ = object_wait(thread, signals::TERMINATED.into(), FOREVER);
+    }
+    end_thread()
 }
 
 /// Random system calls with arguments that are sometimes right: handles that
