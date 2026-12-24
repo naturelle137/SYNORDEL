@@ -25,7 +25,7 @@ Synordel ist ein Desktop-Betriebssystem, das von Grund auf neu entsteht: mit eig
 
 ## Ausprobieren
 
-Du brauchst einen Linux-PC mit KVM, QEMU, Git und [Distrobox](https://distrobox.it) oder [Rust](https://rustup.rs). Der Prozessor sollte AVX2 beherrschen (Intel ab Haswell, AMD ab Ryzen).
+Du brauchst einen Linux-PC mit KVM, QEMU, Git und [Distrobox](https://distrobox.it) oder [Rust](https://rustup.rs). Der Prozessor sollte AVX2 und SMAP beherrschen (Intel ab Broadwell, AMD ab Ryzen).
 
 ```sh
 git clone https://github.com/naturelle137/SYNORDEL.git
@@ -63,7 +63,7 @@ Synordel is a desktop operating system written from scratch, with its own kernel
 
 ## Try it
 
-You need a Linux PC with KVM, QEMU, Git, and [Distrobox](https://distrobox.it) or [Rust](https://rustup.rs). The processor should support AVX2 (Intel Haswell or AMD Ryzen and later).
+You need a Linux PC with KVM, QEMU, Git, and [Distrobox](https://distrobox.it) or [Rust](https://rustup.rs). The processor should support AVX2 and SMAP (Intel Broadwell or AMD Ryzen and later).
 
 ```sh
 git clone https://github.com/naturelle137/SYNORDEL.git

@@ -20,6 +20,8 @@ run() {
 for step in "${steps[@]}"; do
     case $step in
         lint)
+            # A stale lock file would change under the hands of others.
+            run cargo metadata --quiet --locked --format-version 1 >/dev/null
             run cargo fmt --all --check
             run cargo clippy --quiet --all-targets -- --deny warnings
             # Loader, kernel and components for their own targets

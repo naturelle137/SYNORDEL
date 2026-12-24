@@ -9,8 +9,9 @@
 #   synordel-vm uninstall  removes command, menu entry and timer, keeps data
 #
 # A new version replaces the old one only after it has started a copy of the
-# user's data disk up to the desktop. The data disk is never replaced; before
-# the first start of a new version a copy is kept (the last three).
+# user's data disk up to the desktop, with the objects in it. The data disk is
+# never replaced; before the first start of a new version a copy is kept (the
+# last ten).
 set -euo pipefail
 
 home=${SYNORDEL_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/synordel-vm}
@@ -45,7 +46,8 @@ wake_box() {
 
 build_and_test() { # commit
     local commit=$1 target=$home/target new=$images/.new
-    git -C "$source" checkout --quiet --detach "$commit"
+    # Nobody works in this clone: whatever a build has changed may go.
+    git -C "$source" checkout --quiet --force --detach "$commit"
     CARGO_TARGET_DIR=$target CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-6} \
         "$source/scripts/dev" cargo xtask image
     rm -rf "$new" && mkdir -p "$new"
@@ -58,16 +60,45 @@ build_and_test() { # commit
     if [[ -f $machine/data.img ]]; then
         cp --reflink=auto --sparse=always "$machine/data.img" "$trial"
     fi
+    # Without its disk the store works in memory, and the desktop comes up all
+    # the same.
     CARGO_TARGET_DIR=$target "$source/scripts/dev" cargo xtask shot \
         --image "$new/system.img" --data "$trial" --size "$size" --out "$new" \
-        -c 'wait-line "synordel: desktop ready" 120s; settle 20s; screenshot desktop'
+        -c 'wait-line "synordel: desktop ready" 120s; wait-seen "store Disk:" 60s; count "objects are kept in memory only" 0; settle 20s; screenshot desktop'
     rm -f "$trial"
 }
 
-update() {
+# Whether a version that has failed is due again: a missing network or a full
+# disk passes. After one hour, then four, then once a day.
+is_due() { # commit
+    local commit attempts last
+    read -r commit attempts last 2>/dev/null <"$home/failed" || return 0
+    [[ $commit == "$1" && ${last:-} =~ ^[0-9]+$ ]] || return 0
+    local hours=24
+    case $attempts in 1) hours=1 ;; 2) hours=4 ;; esac
+    (($(date +%s) >= last + hours * 3600))
+}
+
+has_failed() { # commit
+    local commit='' attempts=0 last=''
+    read -r commit attempts last 2>/dev/null <"$home/failed" || true
+    [[ $commit == "$1" && $last =~ ^[0-9]+$ ]] || attempts=0
+    attempts=$((attempts + 1))
+    printf '%s %s %s\n' "$1" "$attempts" "$(date +%s)" >"$home/failed"
+    cp "$home/update.log" "$home/failed.log"
+    record "failed ${1:0:9} (attempt $attempts), still using $(current | cut -c1-9), see $home/failed.log"
+    if ((attempts == 2)); then
+        notify "Synordel" "Die neue Version lässt sich nicht bauen, die bisherige bleibt. Protokoll: $home/failed.log"
+    fi
+}
+
+# Runs in a subshell: the lock ends with it, and a machine does not inherit it.
+update() ( # --force: at once, after an update that is running
     mkdir -p "$images" "$machine"
     exec 9>"$home/update.lock"
-    if ! flock --nonblock 9; then
+    if [[ ${1:-} == --force ]]; then
+        flock 9
+    elif ! flock --nonblock 9; then
         say "an update is already running"
         return
     fi
@@ -78,16 +109,13 @@ update() {
         say "up to date: ${commit:0:9}"
         return
     fi
-    # A version that failed is not tried again until there is a newer one.
-    if [[ ${1:-} != --force && -f $home/failed && $(<"$home/failed") == "$commit" ]]; then
-        say "${commit:0:9} failed before, waiting for a newer version"
+    if [[ ${1:-} != --force ]] && ! is_due "$commit"; then
+        say "${commit:0:9} has failed, waiting for a newer version or the next attempt"
         return
     fi
-    local log=$home/update.log
     # A process of its own: inside of a condition `set -e` has no effect.
-    if ! "$BASH_SOURCE" _build "$commit" >"$log" 2>&1 9>&-; then
-        printf '%s' "$commit" >"$home/failed"
-        record "failed ${commit:0:9}, still using $(current | cut -c1-9), see $log"
+    if ! "${BASH_SOURCE[0]}" _build "$commit" >"$home/update.log" 2>&1 9>&-; then
+        has_failed "$commit"
         return 1
     fi
     rm -rf "${images:?}/$commit" "$home/failed"
@@ -99,15 +127,28 @@ update() {
     # Keep this version and the one before.
     find "$images" -mindepth 1 -maxdepth 1 -type d -printf '%T@ %p\n' |
         sort -rn | tail -n +3 | cut -d' ' -f2- | xargs -r rm -rf
+    renew_command
+)
+
+# The command of the version in use belongs to its `xtask`. Moved into place:
+# the shell that runs the old file goes on reading that.
+renew_command() {
+    local from=$source/scripts/synordel-vm
+    [[ -f $from ]] || from=$0
+    if [[ ! $from -ef $bin/synordel-vm ]]; then
+        install -m 755 "$from" "$bin/.synordel-vm.new"
+        mv "$bin/.synordel-vm.new" "$bin/synordel-vm"
+    fi
 }
 
 keep_data() { # commit
     [[ -f $machine/data.img ]] || return 0
     [[ -f $machine/version && $(<"$machine/version") == "$1" ]] && return 0
     mkdir -p "$home/backup"
-    cp --reflink=auto --sparse=always "$machine/data.img" \
-        "$home/backup/$(date +%Y%m%d-%H%M%S).img"
-    find "$home/backup" -name '*.img' | sort -r | tail -n +4 | xargs -r rm -f
+    # A copy counts when it is complete; the next one replaces a broken one.
+    cp --reflink=auto --sparse=always "$machine/data.img" "$home/backup/new.part" || return 1
+    mv "$home/backup/new.part" "$home/backup/$(date +%Y%m%d-%H%M%S).img" || return 1
+    find "$home/backup" -name '*.img' | sort -r | tail -n +11 | xargs -r rm -f
 }
 
 start() { # further arguments of `xtask run`
@@ -121,8 +162,8 @@ start() { # further arguments of `xtask run`
     fi
     if [[ -z $(current) ]]; then
         notify "Synordel" "Wird zum ersten Mal gebaut, das dauert einige Minuten."
-        if ! update --force; then
-            notify "Synordel" "Der Bau ist fehlgeschlagen: $home/update.log"
+        if ! "${BASH_SOURCE[0]}" update --force 8>&- || [[ -z $(current) ]]; then
+            notify "Synordel" "Der Bau ist fehlgeschlagen: $home/failed.log"
             return 1
         fi
     fi
@@ -130,7 +171,10 @@ start() { # further arguments of `xtask run`
     commit=$(current)
     version=$images/$commit
     if [[ $directory == "$machine" ]]; then
-        keep_data "$commit"
+        if ! keep_data "$commit"; then
+            notify "Synordel" "Deine Daten ließen sich nicht sichern, deshalb startet die neue Version nicht. Ist der Datenträger voll?"
+            return 1
+        fi
         printf '%s' "$commit" >"$machine/version"
     fi
     if ! SYNORDEL_VM_DIR=$directory "$version/xtask" run --image "$version/system.img" \
@@ -159,7 +203,10 @@ install_all() {
     if [[ ! -d $source/.git ]]; then
         git clone --quiet "$repository" "$source"
     fi
-    install -m 755 "$0" "$bin/synordel-vm"
+    git -C "$source" remote set-url origin "$repository"
+    git -C "$source" fetch --quiet origin "$branch"
+    git -C "$source" checkout --quiet --force --detach FETCH_HEAD
+    renew_command
     cp "$source/brand/logo/mark-blue.svg" "$home/icon.svg" 2>/dev/null ||
         cp "$(dirname "$0")/../brand/logo/mark-blue.svg" "$home/icon.svg"
     cat >"$applications/synordel.desktop" <<EOF
@@ -183,6 +230,7 @@ Description=Synordel: build and test the current main for the virtual machine
 
 [Service]
 Type=oneshot
+Environment=SYNORDEL_REPOSITORY=$repository SYNORDEL_BRANCH=$branch
 ExecStart=$bin/synordel-vm update
 Nice=15
 CPUWeight=20

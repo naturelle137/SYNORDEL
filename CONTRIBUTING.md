@@ -15,7 +15,7 @@ You need a Linux PC with KVM. The easiest way is a [Distrobox](https://distrobox
 ```sh
 distrobox create -n synordel-dev -i registry.fedoraproject.org/fedora-toolbox:44
 distrobox enter synordel-dev
-sudo dnf install gcc clang lld qemu-system-x86-core qemu-img edk2-ovmf git
+sudo dnf install gcc clang lld qemu-system-x86-core qemu-ui-gtk qemu-img edk2-ovmf git
 curl -sSf https://sh.rustup.rs | sh -s -- --profile minimal --default-toolchain none
 ```
 
