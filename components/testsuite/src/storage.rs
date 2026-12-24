@@ -13,7 +13,7 @@ use synordel_contracts::storage::object_store::{self, Place};
 use synordel_contracts::storage::{ObjectStore, Query, StoreError};
 use synordel_rt::exec::{join, join_all};
 use synordel_rt::time::{Instant, sleep, timeout};
-use synordel_rt::{Access, Mapping, Memory, Startup, info};
+use synordel_rt::{Access, Mapping, Memory, Rights, Startup, info};
 
 use crate::load::{ALL, WORKERS, Worker, sample};
 use crate::{Outcome, check, text};
@@ -191,6 +191,23 @@ pub async fn objects(startup: &Startup) -> Outcome {
         "{refused:?}"
     );
     check!(held.len() > 4, "only {} times", held.len());
+    // Nor with as many copies at once as a connection can ask for.
+    let memory = Memory::create(MIB).map_err(text)?;
+    memory.write(0, &sample(MIB, 9)).map_err(text)?;
+    let copies = (0..64).map(|_| async {
+        let memory = memory.duplicate(Rights::SAME).map_err(text)?;
+        let result = object.commit_memory(version.id, memory, MIB as u64, "");
+        Ok::<_, alloc::string::String>(result.await)
+    });
+    let mut committed = 0;
+    for result in join_all(copies).await {
+        match result? {
+            Ok(_) => committed += 1,
+            Err(CallError::Service(StoreError::Conflict)) => {}
+            Err(error) => return Err(text(error)),
+        }
+    }
+    check!(committed == 1, "{committed} of the same base");
     held.clear();
     object.content(None).await.map_err(text)?;
 
@@ -255,17 +272,29 @@ async fn workers(store: &object_store::Client) -> Outcome<Vec<Worker>> {
     Ok(workers)
 }
 
-/// The driver ends under load; clients of the store do not notice.
+async fn restarts(control: &components::Client, id: &str) -> Outcome<u32> {
+    let list = control.list().await.map_err(text)?;
+    let info = list.into_iter().find(|info| info.id == id);
+    Ok(info.ok_or("no such component")?.restarts)
+}
+
+/// The driver ends under load, by force and in order; clients of the store do
+/// not notice.
 pub async fn driver_ends(startup: &Startup, control: &components::Client) -> Outcome {
     const ROUNDS: usize = 10;
     let store = connect(startup).await?;
     let mut workers = workers(&store).await?;
+    let before = restarts(control, "storage").await?;
     let done = core::cell::Cell::new(false);
     let ends = async {
         for round in 0..ROUNDS {
             // In the middle of something, at different places
             sleep(Duration::from_micros(3000 + 1700 * round as u64)).await;
-            control.terminate("nvme").await.map_err(text)?;
+            let end = match round % 2 {
+                0 => control.terminate("nvme").await,
+                _ => control.restart("nvme").await,
+            };
+            end.map_err(text)?;
         }
         done.set(true);
         Ok::<(), alloc::string::String>(())
@@ -290,9 +319,17 @@ pub async fn driver_ends(startup: &Startup, control: &components::Client) -> Out
         "bench store slowest change while the driver ends {} us",
         slowest.as_micros()
     );
+    // Without a request under way: the first one after the end is a write, as
+    // all that has to be read is in memory.
+    for _ in 0..3 {
+        control.restart("nvme").await.map_err(text)?;
+        workers[0].step(store).await.map_err(text)?;
+    }
     for worker in &workers {
         check!(worker.check(store).await? == worker.number);
     }
+    let after = restarts(control, "storage").await?;
+    check!(after == before, "the store ended {} times", after - before);
     let damaged = store.verify().await.map_err(text)?;
     check!(damaged == 0, "{damaged} chunks are damaged");
     Ok(())
