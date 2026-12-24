@@ -52,15 +52,32 @@ it that concerns the user: a plan below 90 rests on a guess, so the desktop
 should show it even if it could run at once.
 
 Names that several objects have, also in a list, give several plans, and the
-sentence says where each one is and when it was changed. If there are more than
-four combinations, nothing is chosen.
+sentence says where each one is and when it was changed; objects that share
+this too are numbered by creation. Of one name the first four are offered,
+`Plan.others` counts the rest. A list of names with more than four combinations
+is refused.
 
 A description of a set is taken literally if the action changes something: the
 name of the collection fits but for its form (no typing errors), names have the
 whole word, and what was found by content makes the plan a guess. What stands
 behind a name counts, too: `Einkauf zu Weihnachten` is not any `Einkauf`. A
 sentence counts what it does not name; only irreversible actions name up to 20
-objects.
+objects. `Intent.items` lists all objects of a step (at most 200).
+
+Content counts for a change only with whole words but for their endings
+(`Query.whole_words`): `über Rom` is not `Stromrechnung`. Names also count if a
+word begins them (`Romreise`).
+
+Collections:
+
+- `alle Notizen in A und B` takes the notes of both. Once the goal says where
+  from (`aus A`, `out of A`), with any verb, a further part is a collection to
+  change only if it is called one (`und die Sammlung B`). A misspelled or
+  ambiguous further collection is refused.
+- `Entferne die Notiz aus X` takes the note out of X: the one in view if it is
+  in X, else one of those in X.
+- With two collections of one name, each plan takes out of one what is in it.
+- `Leere den Papierkorb` erases what the button does, closed contexts too.
 
 `neue Notiz` is what the goal itself makes or an object of that name, never the
 one in view.
@@ -74,7 +91,8 @@ and execution needs a mandate from the action service like everything else.
 ## Measured
 
 `tests/corpus/`: 320 German and 178 English goals, 189 mixed ones in
-`fresh.txt`; all have to be read as expected. Accuracy on goals the rules had
+`fresh.txt`, 32 about collections in `collections-*.txt`; all have to be read as
+expected. Accuracy on goals the rules had
 never seen: 93 % (123 goals), 82 % (67 goals in freer words); of the 20 misses
 11 were refused, 6 would have made a wrong reversible change. Measure a new
 claim with new goals.

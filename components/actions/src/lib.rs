@@ -15,6 +15,7 @@
 
 extern crate alloc;
 
+mod alike;
 mod audit;
 mod call;
 pub mod catalogue;

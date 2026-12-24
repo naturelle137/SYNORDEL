@@ -33,6 +33,10 @@ works once, for this call, for two minutes. Everybody else calls
 `NeedsConsent` instead, and repeated after the answer. If erasing several
 objects stops halfway, the call succeeds and its summary says what is left.
 
+The preview the user is asked with tells objects of one name apart (place,
+time, order of creation); the reason given to the caller does not.
+`Consent.items` lists the objects of an open request.
+
 ## Undo and log
 
 Each reversible action is one transaction of the store; its token is part of

@@ -14,7 +14,7 @@ use synordel_appkit::{effect_badge, glyph};
 
 use super::stage::Message as Outer;
 use super::widgets::solid;
-use crate::goal::{Achieved, Understanding, runs_at_once};
+use crate::goal::{Achieved, Understanding, is_abridged, runs_at_once};
 use crate::shell::Shell;
 use crate::texts::Texts;
 
@@ -55,6 +55,9 @@ pub enum Message {
     Achieved(Result<Rc<Achieved>, String>),
     Open(usize),
     History(Vec<String>),
+    /// Shows or hides the objects of a step.
+    List(usize),
+    Listed(u64, usize, Vec<String>),
 }
 
 pub struct Goal {
@@ -69,6 +72,8 @@ pub struct Goal {
     history: Vec<String>,
     at: Option<usize>,
     draft: String,
+    /// The objects of one step of the plan shown, by plan and step.
+    listed: Option<(u64, usize, Rc<Vec<String>>)>,
 }
 
 fn wrap(message: Message) -> Outer {
@@ -87,6 +92,7 @@ impl Goal {
             history: Vec::new(),
             at: None,
             draft: String::new(),
+            listed: None,
         }
     }
 
@@ -108,6 +114,7 @@ impl Goal {
 
     /// Nothing of it is left on the hidden layer.
     pub fn close(&mut self) -> Task<Outer> {
+        self.listed = None;
         self.text.clear();
         self.suggestions = Rc::default();
         self.phase = Phase::Typing;
@@ -140,6 +147,35 @@ impl Goal {
         };
         Task::perform(ask, |(text, found)| wrap(Message::Understood(text, found)))
             .keyed("understand")
+    }
+
+    /// Asks for the objects of a step of the chosen plan, or hides them.
+    fn list(&mut self, step: usize) -> Task<Outer> {
+        let Phase::Plans(plans, at) = &self.phase else {
+            return Task::none();
+        };
+        let Some(plan) = plans.get(*at) else {
+            return Task::none();
+        };
+        let id = plan.id;
+        if let Some((shown, open, _)) = &self.listed
+            && (*shown, *open) == (id, step)
+        {
+            self.listed = None;
+            return Task::focus(INPUT);
+        }
+        self.listed = Some((id, step, Rc::default()));
+        let shell = self.shell.clone();
+        let ask = async move { shell.step_items(id, step as u32).await };
+        let done = move |lines| wrap(Message::Listed(id, step, lines));
+        Task::perform(ask, done).and(Task::focus(INPUT))
+    }
+
+    /// The first step with objects that the sentence does not name.
+    fn abridged(plan: &Plan) -> Option<usize> {
+        plan.steps
+            .iter()
+            .position(|step| is_abridged(&step.arguments))
     }
 
     fn run(&mut self, plans: Rc<Vec<Plan>>, at: usize) -> Task<Outer> {
@@ -267,6 +303,14 @@ impl Goal {
                 }
             }
             Message::Enter => return self.enter(),
+            Message::List(step) => return self.list(step),
+            Message::Listed(plan, step, lines) => {
+                if let Some((shown, at, listed)) = &mut self.listed
+                    && (*shown, *at) == (plan, step)
+                {
+                    *listed = Rc::new(lines);
+                }
+            }
             Message::Accept => {
                 if matches!(
                     self.phase,
@@ -386,9 +430,10 @@ impl Goal {
             Phase::Typing | Phase::Thinking => (self.view_suggestions(), self.keys_typing(&t)),
             Phase::Plans(plans, at) => {
                 let foot = self.view_buttons(&plans[*at], &t);
-                (Some(view_plans(plans, *at, cx, &t)), Some(foot))
+                let listed = self.listed.as_ref();
+                (Some(view_plans(plans, *at, listed, cx, &t)), Some(foot))
             }
-            Phase::Running(plans, at) => (Some(view_plans(plans, *at, cx, &t)), None),
+            Phase::Running(plans, at) => (Some(view_plans(plans, *at, None, cx, &t)), None),
             Phase::Answer(answer, at) => {
                 let close = (t.key_escape(), t.keys_close());
                 let foot = match answer.objects.is_empty() {
@@ -424,7 +469,11 @@ impl Goal {
         };
         let body = body.map(|body| col![divider(), body]);
         let foot = foot.map(|foot| col![divider(), foot]);
-        let card = col![head]
+        let list = match &self.phase {
+            Phase::Plans(plans, at) => Self::abridged(&plans[*at]),
+            _ => None,
+        };
+        let mut card = col![head]
             .push_some(body)
             .push_some(foot)
             .width(WIDTH)
@@ -436,6 +485,10 @@ impl Goal {
             .shortcut(Shortcut::key(Key::Tab), wrap(Message::Accept))
             .shortcut(Shortcut::key(Key::Enter).with_control(), wrap(Message::Run))
             .shortcut(Shortcut::key(Key::Escape), wrap(Message::Back));
+        if let Some(step) = list {
+            let keys = Shortcut::key(Key::Down).with_control();
+            card = card.shortcut(keys, wrap(Message::List(step)));
+        }
         solid(card)
     }
 
@@ -528,7 +581,7 @@ fn choice(content: Element<Outer>, chosen: bool, at: usize) -> Element<Outer> {
         mark.natural_size(8, ROW),
         content.grow(1).padding_each(16, 0, 20, 0)
     ]
-    .height(ROW)
+    .min_height(ROW)
     .background(plane);
     pressable(row, "", wrap(Message::Take(at)))
 }
@@ -546,14 +599,25 @@ pub(super) fn keys(list: &[(&str, &str)]) -> Element<Outer> {
     row(pairs).gap(16).padding_xy(20, 0).height(36)
 }
 
-fn view_plans(plans: &[Plan], at: usize, cx: &Cx, t: &Texts) -> Element<Outer> {
+type Listed = (u64, usize, Rc<Vec<String>>);
+
+fn view_plans(
+    plans: &[Plan],
+    at: usize,
+    listed: Option<&Listed>,
+    cx: &Cx,
+    t: &Texts,
+) -> Element<Outer> {
     if plans.len() > 1 {
         let rows = plans.iter().enumerate().map(|(index, plan)| {
             let content = row![
+                // What tells twins apart is at the end of the line.
                 text(plan.understanding.as_str())
                     .role(TextRole::Label)
+                    .wrap()
                     .element()
-                    .grow(1),
+                    .grow(1)
+                    .padding_xy(0, 8),
                 effect_badge(plan.max_effect, cx.locale),
             ]
             .gap(12);
@@ -562,15 +626,32 @@ fn view_plans(plans: &[Plan], at: usize, cx: &Cx, t: &Texts) -> Element<Outer> {
         let heading = text(t.goal_which())
             .role(TextRole::SmallLabel)
             .tone(Tone::TextSecondary);
-        return col![heading.padding_each(24, 10, 20, 4), column(rows)].padding_each(0, 0, 0, 6);
+        let others = plans.iter().map(|plan| plan.others).max().unwrap_or(0);
+        let more = (others > 0).then(|| {
+            text(t.goal_others(i64::from(others)))
+                .role(TextRole::Small)
+                .tone(Tone::TextSecondary)
+                .wrap()
+                .element()
+                .padding_each(24, 6, 20, 2)
+        });
+        // The plan chosen may stand for more objects than it names.
+        let steps = plans[at].steps.iter().enumerate();
+        let details = steps
+            .filter(|(_, step)| is_abridged(&step.arguments))
+            .map(|(index, _)| view_listed(plans[at].id, index, listed, t));
+        return col![heading.padding_each(24, 10, 20, 4), column(rows)]
+            .push_some(more)
+            .push(column(details))
+            .padding_each(0, 0, 0, 6);
     }
     let plan = &plans[at];
     let one = plan.steps.len() == 1;
-    let steps = plan
-        .steps
-        .iter()
-        .enumerate()
-        .map(|(index, step)| view_step(index + 1, step, one, cx));
+    let steps = plan.steps.iter().enumerate().map(|(index, step)| {
+        let line = view_step(index + 1, step, one, cx);
+        let more = is_abridged(&step.arguments).then(|| view_listed(plan.id, index, listed, t));
+        col![line].push_some(more).into()
+    });
     // The understanding of several steps is only all of them in one sentence.
     let heading = (!one).then(|| {
         text(t.goal_steps(plan.steps.len() as i64))
@@ -601,6 +682,39 @@ fn view_step(number: usize, step: &Step, one: bool, cx: &Cx) -> Element<Outer> {
     ]
     .gap(18)
     .padding_xy(22, 7)
+}
+
+/// The button under a step that names not all of its objects, and the list.
+fn view_listed(plan: u64, step: usize, listed: Option<&Listed>, t: &Texts) -> Element<Outer> {
+    let lines = listed
+        .filter(|(shown, at, _)| (*shown, *at) == (plan, step))
+        .map(|(_, _, lines)| lines);
+    let label = match lines {
+        Some(_) => t.goal_hide_objects(),
+        None => t.goal_show_objects(),
+    };
+    let toggle = row![
+        button(label)
+            .quiet()
+            .compact()
+            .on_press(wrap(Message::List(step))),
+        spacer(),
+    ]
+    .padding_each(46, 0, 20, 0);
+    let list = lines.filter(|lines| !lines.is_empty()).map(|lines| {
+        let rows = lines.iter().map(|line| {
+            text(line.as_str())
+                .role(TextRole::Small)
+                .wrap()
+                .element()
+                .padding_xy(0, 3)
+        });
+        scroll(column(rows))
+            .element()
+            .max_height(ROW * 5)
+            .padding_each(56, 4, 20, 4)
+    });
+    col![toggle].push_some(list).into()
 }
 
 fn view_answer(answer: &Achieved, at: usize, cx: &Cx) -> Element<Outer> {

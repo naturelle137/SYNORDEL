@@ -1,0 +1,42 @@
+# Goals about collections change exactly what they say (issue 9). The world
+# of the corpus with the objects of `MORE` in `corpus.rs`.
+# --- several collections: their notes, never one of them
+Lösche alle Notizen in Arbeit und Rezepte => object.discard(object=[Tragflächen, Strömungslehre, Meeting Protokoll, Flight Plan, Apfelkuchen Rezept])
+Lösche alle Notizen aus Arbeit und aus Rezepte => object.discard(object=[Tragflächen, Strömungslehre, Meeting Protokoll, Flight Plan, Apfelkuchen Rezept])
+Lösche alle Notizen in den Sammlungen Reisen, Rezepte => object.discard(object=[Einkauf, Urlaubsplan, Apfelkuchen Rezept])
+Lösche alle Notizen in der Sammlung Reisen und der Sammlung Rezepte => object.discard(object=[Einkauf, Urlaubsplan, Apfelkuchen Rezept])
+Lösche alle Notizen in Reisen, Rezepte und Werkbank => object.discard(object=[Einkauf, Urlaubsplan, Apfelkuchen Rezept, Hobel])
+Verschiebe alle Notizen aus Reisen und Rezepte nach Archiv => collection.move(object=[Einkauf, Urlaubsplan], from=Reisen, collection=Archiv); collection.move(object=Apfelkuchen Rezept, from=Rezepte, collection=Archiv)
+Entferne alle Notizen aus Reisen und Rezepte => collection.remove(object=[Einkauf, Urlaubsplan], collection=Reisen); collection.remove(object=Apfelkuchen Rezept, collection=Rezepte)
+Lösche alle Notizen in Arbeit und Nirgendwo => -
+Lösche alle Notizen in Arbeit und Rezpte => -
+Lösche alle Notizen in Arbeit und Doppelt => -
+Lösche alle Notizen in Rezepte und die Sammlung Reisen => object.discard(object=[Apfelkuchen Rezept, Reisen])
+# --- out of a collection is not away
+Entferne die Notiz aus Rezepte => collection.remove(object=Apfelkuchen Rezept, collection=Rezepte)
+Nimm die Notiz aus Werkbank heraus => collection.remove(object=Hobel, collection=Werkbank)
+[Ideen] Entferne die Notiz aus Rezepte => collection.remove(object=Apfelkuchen Rezept, collection=Rezepte)
+[Urlaubsplan] Entferne die Notiz aus Reisen => collection.remove(object=Urlaubsplan, collection=Reisen)
+Entferne die Notiz Einkauf aus Reisen => collection.remove(object=Einkauf, collection=Reisen)
+Lösche die Notiz aus Rezepte => object.discard(object=Apfelkuchen Rezept)
+Entferne die Notiz aus Archiv => -
+# --- a second name after `aus X` never takes a collection away
+Entferne alle Notizen aus Reisen und Rezpte => -
+Entferne Einkauf aus Reisen und Rezpte => collection.remove(object=Einkauf, collection=Reisen); collection.remove(object=Einkauf, collection=Rezepte)
+Entferne Einkauf von Reisen und Rezpte => collection.remove(object=Einkauf, collection=Reisen); collection.remove(object=Einkauf, collection=Rezepte)
+Entferne alle Notizen aus Reisen und auch Rezepte => -
+Entferne alle Notizen aus Reisen und also Rezepte => -
+Entferne alle Notizen aus Reisen und Doppelt => -
+Entferne alle Notizen aus Doppelt und Werkbank => -
+Entferne die Notiz aus Reisen und Rezpte => -
+Entferne alle Notizen aus Reisen und Ideen und Rezpte => -
+Lösche alle Notizen in Arbeit und Ideen und Rezpte => -
+Nimm die Notiz aus Werkbank und Rezpte heraus => -
+Alle Notizen aus Reisen und Rezpte entfernen => -
+Entferne alle Notizen aus Reisen und die Sammlung Rezepte => object.discard(object=[Einkauf, Urlaubsplan, Rezepte])
+# --- two of one name
+Entferne alle Notizen aus Doppelt => collection.remove(object=Erste, collection=Doppelt)
+# --- whole words
+Lösche alles über Rom => object.discard(object=[Urlaubsplan, Romreise, Packliste])
+# --- as the button: closed contexts, too
+Leere den Papierkorb => object.erase(object=[Alte Liste, Entwurf, Old Draft, Altes Projekt])

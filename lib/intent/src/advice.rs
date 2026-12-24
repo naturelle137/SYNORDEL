@@ -9,7 +9,7 @@ use synordel_contracts::common::{Property, Value, ValueType};
 use synordel_contracts::intent::intent::{Step, Suggestion};
 use synordel_i18n::Language;
 
-use crate::index::Entry;
+use crate::index::{CONTEXT, Entry};
 use crate::phrase::{Element, Mode, Pattern, Progress};
 use crate::reference::Missing;
 use crate::rules::{Reading, read};
@@ -22,7 +22,6 @@ const MOST: usize = 8;
 const OPEN: &str = "object.open";
 const START: &str = "component.open";
 const FIND: &str = "object.find";
-const CONTEXT: &str = "system/context";
 /// What to begin with, the most useful first.
 const BASICS: [&str; MOST] = [
     "object.create_note",

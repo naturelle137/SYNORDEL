@@ -82,7 +82,10 @@ antialiasing, kerning on, tabular figures in tables and the clock.
   of the height, so that it grows downwards without moving; 640 wide, above a
   light veil. One input line; below it suggestions while typing (Down chooses,
   Tab takes over, Up brings back earlier goals); Enter shows the plan: numbered
-  steps with effect (observe, reversible, irreversible), who proposed it. Enter
+  steps with effect (observe, reversible, irreversible), who proposed it. A
+  step that names not all of its objects, here and in the consent dialog, has
+  "Show all" (Ctrl+Down in the overlay): one line each with place and time,
+  scrolling. More than four meanings of a name are counted below the four. Enter
   runs it, Esc goes back. Reversible one-step plans for at most three objects
   run at once. A plan that cannot be undone runs with Ctrl+Enter or its button
   only. Answers stay in the overlay, value first and large; everything else

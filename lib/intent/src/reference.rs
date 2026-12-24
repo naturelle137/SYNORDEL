@@ -377,6 +377,8 @@ pub struct Filter {
     pub collection: Option<ObjectId>,
     /// Others that have the same name.
     pub twins: Vec<ObjectId>,
+    /// Further collections of `aus A und B`.
+    pub also: Vec<ObjectId>,
     /// How well the name of the collection fits, 0 without one.
     pub fit: u32,
     pub loose: bool,
@@ -434,11 +436,12 @@ impl Filter {
                 return false;
             }
         }
-        if let Some(collection) = self.collection {
-            let mut places = self.twins.iter().chain([&collection]);
-            if !places.any(|place| scope.index.contains(*place, entry.id)) {
-                return false;
-            }
+        if self.collection.is_some()
+            && !self
+                .places()
+                .any(|place| scope.index.contains(place, entry.id))
+        {
+            return false;
         }
         if self.loose && (entry.is_collection() || scope.index.in_any_collection(entry.id)) {
             return false;
@@ -458,6 +461,12 @@ impl Filter {
             return false;
         }
         true
+    }
+
+    /// The collections the objects have to be in one of.
+    pub fn places(&self) -> impl Iterator<Item = ObjectId> + '_ {
+        let all = self.collection.iter().chain(&self.twins).chain(&self.also);
+        all.copied()
     }
 
     /// All objects that fit, the newest first. `Err` if somebody has to look
@@ -696,6 +705,8 @@ fn list(
         return None;
     }
     let mut meanings = alloc::vec![Found::new(Vec::new(), 100)];
+    // A part said `in …`, `aus …`: what follows is easily meant as one more.
+    let mut scoped = false;
     for part in parts {
         let found = match single(text, part, want, scope) {
             Ok(found) => found,
@@ -703,6 +714,20 @@ fn list(
         };
         if found.is_empty() {
             return None;
+        }
+        let collection = |found: &Found| match &found.target {
+            Target::Objects(all) => all.iter().any(|id| {
+                let entry = scope.index.get(*id);
+                entry.is_some_and(Entry::is_collection)
+            }),
+            Target::Step(..) => false,
+        };
+        let called = part
+            .iter()
+            .any(|token| kind_word(token).is_some_and(|k| k.0 == COLLECTION));
+        // `aus A und Resien` with a typing error is not the collection `Reisen`.
+        if scoped && !called && scope.changes && found.iter().any(collection) {
+            return Some(Err(Missing::Collection(raw(text, part)).into()));
         }
         let mut more: Vec<Found> = Vec::new();
         for before in &meanings {
@@ -717,7 +742,8 @@ fn list(
                 let mut seen = BTreeSet::new();
                 all.retain(|id| seen.insert(*id));
                 more.push(Found {
-                    guess: before.guess || own.guess,
+                    // `Notizen in A und Ideen` is shown before it runs.
+                    guess: before.guess || own.guess || scoped,
                     ..Found::new(all, before.score.min(own.score))
                 });
             }
@@ -727,6 +753,8 @@ fn list(
             return Some(Err(Missing::Several(raw(text, part)).into()));
         }
         meanings = more;
+        scoped |= says_where(part)
+            || describe(text, part, scope).is_ok_and(|filter| filter.collection.is_some());
     }
     Some(Ok(meanings))
 }
@@ -864,7 +892,7 @@ fn described(
             0 => {}
             count if count > MAX_OBJECTS => return Err(Missing::TooMany.into()),
             count if count > 1 && filter.one => {
-                let each = objects.into_iter().take(MAX_MEANINGS);
+                let each = objects.into_iter();
                 out.extend(each.map(|id| Found {
                     guess,
                     ..Found::new(alloc::vec![id], score.min(90))
@@ -923,7 +951,6 @@ fn ambiguous(found: &[crate::index::Match], scope: &Scope<'_>) -> Vec<Found> {
     found
         .iter()
         .take_while(|found| found.score >= least)
-        .take(5)
         .map(|found| {
             let id = scope.index.entries()[found.entry].id;
             Found::new(alloc::vec![id], found.score)
@@ -1065,6 +1092,60 @@ const LINKS: &[&str] = &[
 ];
 const IN: &[&str] = &["in", "im", "aus", "from", "inside", "innerhalb"];
 
+/// `Einkauf aus Reisen`: whether or not the place is one, a name after it is
+/// easily meant as another.
+pub fn says_where(tokens: &[Token]) -> bool {
+    tokens
+        .iter()
+        .any(|token| token.is_any(IN) || token.is_any(&["von", "of", "out"]))
+}
+
+const AND: &[&str] = &["und", "and", ",", "sowie", "&"];
+
+/// `und B`, `, aus B`, `und der Sammlung B`: the next collection and how many
+/// words it takes. `und die Sammlung B` is the collection itself.
+fn further_collection(
+    text: &str,
+    tokens: &[Token],
+    scope: &Scope<'_>,
+) -> Result<Option<(ObjectId, usize)>, Option<String>> {
+    if !any(tokens.first(), AND) {
+        return Ok(None);
+    }
+    let mut at = 1;
+    while any(tokens.get(at), IN) || any(tokens.get(at), &["der", "dem", "of"]) {
+        at += 1;
+    }
+    if tokens
+        .get(at)
+        .and_then(kind_word)
+        .is_some_and(|k| k.0 == COLLECTION)
+        && tokens.len() > at + 1
+    {
+        at += 1;
+    }
+    let name = &tokens[at..];
+    let least = if scope.changes { SAME } else { SIMILAR };
+    for length in (1..=name.len()).rev() {
+        if name[length - 1].kind == Kind::Mark {
+            continue;
+        }
+        let found = scope.index.find(&raw(text, &name[..length]), |entry| {
+            entry.is_collection() && !entry.recovery
+        });
+        let Some(best) = found.first().filter(|best| best.score >= least) else {
+            continue;
+        };
+        // Several of that name: nobody knows which.
+        if found.get(1).is_some_and(|other| other.score == best.score) {
+            return Err(Some(raw(text, &name[..length])));
+        }
+        let id = scope.index.entries()[best.entry].id;
+        return Ok(Some((id, at + length)));
+    }
+    Ok(None)
+}
+
 /// Reads what follows the noun. An error if there is something left, with its
 /// name if it should be a collection.
 fn qualifiers(
@@ -1183,6 +1264,15 @@ fn qualifiers(
             }
             // The longest name of a collection; more may follow.
             let mut name = inner;
+            while let [first, more @ ..] = name
+                && first.is_any(ARTICLES)
+                && more
+                    .first()
+                    .and_then(kind_word)
+                    .is_some_and(|k| k.0 == COLLECTION)
+            {
+                name = more;
+            }
             if name
                 .first()
                 .and_then(kind_word)
@@ -1193,6 +1283,10 @@ fn qualifiers(
             }
             let least = if scope.changes { SAME } else { SIMILAR };
             let found = (1..=name.len()).rev().find_map(|length| {
+                // `Reisen,` is no name: the comma says that more follow.
+                if name[length - 1].kind == Kind::Mark {
+                    return None;
+                }
                 let found = scope.index.find(&raw(text, &name[..length]), |entry| {
                     entry.is_collection() && !entry.recovery
                 });
@@ -1205,9 +1299,17 @@ fn qualifiers(
             let same = found.iter().take_while(|other| other.score == best);
             let mut ids = same.map(|other| scope.index.entries()[other.entry].id);
             filter.collection = ids.next();
-            filter.twins = ids.take(MAX_MEANINGS - 1).collect();
+            filter.twins = ids.collect();
             filter.fit = best;
             rest = &name[length..];
+            // `aus A und B`: more collections, never things to change.
+            while let Some((id, length)) = further_collection(text, rest, scope)? {
+                if !filter.twins.is_empty() {
+                    return Err(Some(raw(text, name)));
+                }
+                filter.also.push(id);
+                rest = &rest[length..];
+            }
             continue;
         }
         if first.is_any(ABOUT) && !inner.is_empty() {

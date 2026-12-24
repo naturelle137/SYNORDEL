@@ -203,6 +203,8 @@ pub struct Query {
     /// Related to this object in any direction.
     pub related_to: Option<ObjectId>,
     pub recovery: RecoveryFilter,
+    /// Words of `text` are whole words but for their endings.
+    pub whole_words: bool,
     /// 0 = no limit.
     pub limit: u32,
 }

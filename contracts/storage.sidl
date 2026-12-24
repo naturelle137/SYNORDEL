@@ -55,6 +55,9 @@ struct Query {
     include_recovery: bool,
     /// 0 = no limit.
     limit: u32,
+    /// Words of `text` are whole words but for their endings, never parts of
+    /// longer ones.
+    whole_words: bool,
 }
 
 error StoreError { NotFound, Conflict, Denied, NoSpace, Corrupt, Invalid, Device }

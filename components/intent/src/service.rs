@@ -153,6 +153,7 @@ impl Client {
             steps: plan.steps,
             confidence: plan.confidence,
             interpreter: interpreter.into(),
+            others: plan.others,
         }
     }
 
@@ -429,6 +430,15 @@ impl intent::Server for Client {
             reason,
             suggestions,
         }
+    }
+
+    async fn items(&self, _: &Context, plan: u64, step: u32) -> Result<Vec<String>, IntentError> {
+        let plans = self.plans.borrow();
+        let found = plans.iter().find(|known| known.id == plan);
+        let step = found.and_then(|known| known.steps.get(step as usize));
+        let step = step.ok_or(IntentError::Expired)?;
+        let index = self.hub.world.index();
+        Ok(synordel_interpreter::items(step, &index, self.locale()))
     }
 
     async fn set_locale(&self, _: &Context, locale: String) {

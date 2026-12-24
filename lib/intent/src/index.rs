@@ -13,6 +13,7 @@ use synordel_contracts::storage::ObjectInfo;
 use crate::words::{Matcher, key, letters, tolerance};
 
 pub const COLLECTION: &str = "system/collection";
+pub const CONTEXT: &str = "system/context";
 /// Property with the tags of an object, a list of texts.
 pub const TAGS: &str = "tags";
 /// Matches of one name that are looked at further.
@@ -192,6 +193,14 @@ impl Index {
             other.id != entry.id && !other.is_internal()
         });
         !same.is_empty()
+    }
+
+    /// Other objects with the same name that a goal can mean.
+    pub fn twins<'a>(&'a self, entry: &'a Entry) -> impl Iterator<Item = &'a Entry> {
+        let same = self.same(&entry.key, &|other| {
+            other.id != entry.id && !other.is_internal()
+        });
+        same.into_iter().map(|found| &self.entries[found.entry])
     }
 
     /// Collections with the object.

@@ -78,7 +78,7 @@ impl<B: BlockIo> Tree<'_, B> {
             hits = Some(intersect(hits, related));
         }
         for word in &words {
-            let found = self.find_word(word).await?;
+            let found = self.find_word(word, query.whole_words).await?;
             hits = Some(intersect(hits, found));
         }
         if hits.is_none() && !query.kinds.is_empty() {
@@ -146,7 +146,7 @@ impl<B: BlockIo> Tree<'_, B> {
         Ok(out)
     }
 
-    async fn find_word(&self, word: &Word) -> Result<Hits> {
+    async fn find_word(&self, word: &Word, whole: bool) -> Result<Hits> {
         let mut hits = Vec::new();
         for text in [Some(&word.plain), word.spelled.as_ref()]
             .into_iter()
@@ -154,6 +154,15 @@ impl<B: BlockIo> Tree<'_, B> {
         {
             let short = text.chars().count() < ANYWHERE;
             let text = text.as_bytes();
+            if whole {
+                for term in endings(text) {
+                    for in_name in [true, false] {
+                        let prefix = keys::postings(in_name, &term);
+                        self.add_postings(&prefix, text, &mut hits).await?;
+                    }
+                }
+                continue;
+            }
             if short {
                 // Beginnings in names, but only the whole word elsewhere.
                 let mut names = keys::postings(true, text);
@@ -209,6 +218,27 @@ impl<B: BlockIo> Tree<'_, B> {
         }
         Ok(out)
     }
+}
+
+/// Endings a word may gain or lose and still be the word.
+const ENDINGS: [&[u8]; 8] = [b"", b"e", b"en", b"er", b"em", b"es", b"n", b"s"];
+
+/// The word with its other endings: `rezept`, `rezepte`, but not `rezeption`.
+/// Words of less than four characters stay as they are.
+fn endings(word: &[u8]) -> Vec<Vec<u8>> {
+    let mut out = alloc::vec![word.to_vec()];
+    for ending in ENDINGS {
+        let Some(stem) = word.strip_suffix(ending).filter(|stem| stem.len() >= 4) else {
+            continue;
+        };
+        for other in ENDINGS {
+            let term = [stem, other].concat();
+            if !out.contains(&term) {
+                out.push(term);
+            }
+        }
+    }
+    out
 }
 
 fn wanted(filter: RecoveryFilter, recovery: bool) -> bool {

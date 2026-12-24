@@ -151,6 +151,9 @@ views = { one = "{count} view", other = "{count} views" }
 objects = { zero = "empty", one = "{count} object", other = "{count} objects" }
 
 [goal]
+others = { one = "One more match: say which one you mean, for instance with its collection.", other = "{count} more matches: say which one you mean, for instance with its collection." }
+show_objects = "Show all"
+hide_objects = "Hide the list"
 label = "What would you like to do?"
 placeholder = "What would you like to do?"
 placeholder_named = "What would you like to do, {name}?"
