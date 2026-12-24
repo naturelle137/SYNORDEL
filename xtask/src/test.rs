@@ -259,7 +259,14 @@ impl Runner<'_> {
     fn until_exit(&self, image: &Path, command_line: &str, log: &mut String) -> Result<()> {
         self.with_session(image, Some(command_line), log, |session| {
             let status = session.wait_exit(self.timeout())?;
-            check_status(status)
+            check_status(status)?;
+            // Status 0 is not only a machine that was switched off, but also
+            // one whose processor gave up after a triple fault.
+            ensure!(
+                status.and_then(|status| status.code()) == Some(33),
+                "the machine stopped before the guest was done"
+            );
+            Ok(())
         })?;
         ensure!(
             log.lines().any(|line| parse_report(line).is_some()),
