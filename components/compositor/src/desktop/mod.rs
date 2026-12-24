@@ -61,6 +61,8 @@ const PICTURES: (usize, usize) = (160 << 20, 384 << 20);
 const PATIENCE: Duration = Duration::from_millis(100);
 /// How long the desktop waits for its bars when the background is there.
 const COMPLETE: Duration = Duration::from_millis(400);
+/// How long after the start of the compositor windows from before return.
+const RETURNING: Duration = Duration::from_secs(10);
 /// Then windows are shown without any background.
 const NO_SHELL: Duration = Duration::from_secs(8);
 
@@ -511,16 +513,22 @@ impl Desktop {
         };
         surface.mapped = true;
         if let Some(window) = surface.window() {
-            let behind = window.returns == contract::Returns::Behind;
+            let returns = window.returns;
+            // Everybody can say so, but only then it can be true.
+            let returning = now.saturating_sub(self.begin) <= RETURNING;
             surface.appear(now, motion);
             self.windows_changed = true;
             if self.is_shown(id) {
-                if let Some(active) = self.typing_beside(id) {
-                    // Words that are being typed do not end up in it.
-                    self.put_below(id, active);
-                } else if !(behind && self.active().is_some()) {
+                match returns {
                     // The one the user had in front may be there already.
-                    self.raise(id);
+                    contract::Returns::Behind if self.active().is_some() => {}
+                    // What is being typed was meant for this one.
+                    contract::Returns::InFront if returning => self.raise(id),
+                    _ => match self.typing_beside(id) {
+                        // Words that are being typed do not end up in it.
+                        Some(active) => self.put_below(id, active),
+                        None => self.raise(id),
+                    },
                 }
             }
             let size = self.surfaces[&id].picture.size();

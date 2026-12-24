@@ -781,6 +781,63 @@ fn a_new_window_does_not_take_the_words_of_the_user() {
     assert_eq!(stage.focused(), Some(clicked));
 }
 
+/// Space on a button is no text: what it opens comes to the front.
+#[test]
+fn a_window_opened_with_space_comes_to_the_front() {
+    let mut stage = Stage::with_shell();
+    let window = |stage: &mut Stage, connection| {
+        stage.window_of(connection, "Neu", 300, 200, SurfaceRole::Window)
+    };
+    window(&mut stage, 2);
+    stage.chord(&[A]);
+    stage.chord(&[TAB]);
+    stage.chord(&[SPACE]);
+    let opened = window(&mut stage, 3);
+    assert_eq!(stage.focused(), Some(opened));
+    // Between two words it is.
+    stage.chord(&[A]);
+    stage.chord(&[SPACE]);
+    window(&mut stage, 4);
+    assert_eq!(stage.focused(), Some(opened));
+}
+
+/// The compositor has restarted while the user was typing. The first window
+/// that is back gets some of the keys.
+#[test]
+fn typing_goes_on_in_the_window_that_returns_in_front() {
+    use synordel_contracts::compositor::Returns::{Behind, InFront};
+    let mut stage = Stage::with_shell();
+    let back = |stage: &mut Stage, connection, returns| {
+        let options = synordel_contracts::compositor::compositor::Options {
+            size: Size {
+                width: 300,
+                height: 200,
+            },
+            returns,
+            ..Default::default()
+        };
+        let owner = Stage::owner(connection);
+        let id = stage.act(|d| d.create_window(owner, options)).unwrap();
+        stage.admit(id);
+        stage.draw(id);
+        stage.settle();
+        stage.chord(&[A]);
+        id
+    };
+    let first = back(&mut stage, 2, Behind);
+    let front = back(&mut stage, 3, InFront);
+    assert_eq!(stage.focused(), Some(front));
+    let last = back(&mut stage, 4, Behind);
+    assert_eq!(stage.focused(), Some(front));
+    let listed: Vec<u64> = stage.desktop.windows().iter().map(|w| w.id).collect();
+    assert_eq!(listed, [front, first, last].map(u64::from));
+    // Later nobody returns.
+    stage.wait(10_000);
+    stage.chord(&[A]);
+    back(&mut stage, 5, InFront);
+    assert_eq!(stage.focused(), Some(front));
+}
+
 #[test]
 fn a_component_that_does_not_answer() {
     let mut stage = Stage::with_shell();

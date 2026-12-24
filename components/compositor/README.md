@@ -31,7 +31,9 @@ Looks: `docs/design.md`.
 - **Keyboard:** the visible overlay, else the surface the user has chosen, else
   the topmost window, else the background. A new window gets it, but one of
   another component stays directly below the active window if that got text
-  within the last second (Enter, a click and shortcuts of the desktop end it).
+  within the last second (Enter, a click, shortcuts of the desktop and Space
+  without text before it end it). After a restart of the compositor the window
+  that had the keyboard gets it back in any case.
   Who loses it gets releases for all held keys, who gets it presses for held
   modifiers. Panels take it only with Ctrl+Alt+Tab.
 - **Shortcut for an overlay** (`intent`, `overview`): following keys wait up to

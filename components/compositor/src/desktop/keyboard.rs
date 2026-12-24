@@ -149,7 +149,8 @@ impl Desktop {
             if means_paste(&stroke, modifiers, gesture.turned) {
                 gesture.paste = Some(now);
             }
-            self.keys.typing = is_typing(&stroke, modifiers).then_some((id, now));
+            let goes_on = self.keys.typing.is_some_and(|(window, _)| window == id);
+            self.keys.typing = is_typing(&stroke, modifiers, goes_on).then_some((id, now));
         }
         if !repeat {
             self.keys.delivered.push((usage, stroke.usage, id));
@@ -524,10 +525,13 @@ impl Desktop {
     }
 }
 
-/// Text and its correction. Enter ends a line, often a command.
-fn is_typing(stroke: &Stroke, modifiers: Modifiers) -> bool {
+/// Text and its correction. Enter ends a line, often a command. Space is one
+/// only after other text: otherwise it presses a button, which may well open
+/// the new window.
+fn is_typing(stroke: &Stroke, modifiers: Modifiers, goes_on: bool) -> bool {
     match stroke.usage {
         usage::ENTER | usage::PAD_ENTER => false,
+        usage::SPACE if !goes_on => false,
         usage::BACKSPACE | usage::DELETE => true,
         _ => !stroke.text.is_empty() && !modifiers.control && !modifiers.super_key,
     }
