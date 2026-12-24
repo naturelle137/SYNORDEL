@@ -1,7 +1,7 @@
 //! Signal bits of an object and those who wait for them.
 
+use alloc::collections::VecDeque;
 use alloc::sync::{Arc, Weak};
-use alloc::vec::Vec;
 use core::sync::atomic::{AtomicU32, Ordering};
 
 use synordel_abi::{Error, Result, signals};
@@ -12,6 +12,10 @@ use super::port::Port;
 use crate::sched::Thread;
 use crate::sched::wait::{WaitToken, Wake};
 use crate::sync::{Once, SpinLock};
+
+/// Those who wait for one object, together. They are searched with interrupts
+/// off.
+const OBSERVER_LIMIT: usize = 1024;
 
 /// Somebody interested in signals of one object.
 pub struct Observer {
@@ -82,14 +86,14 @@ impl Observer {
 
 pub struct Signals {
     bits: AtomicU32,
-    observers: SpinLock<Vec<Arc<Observer>>>,
+    observers: SpinLock<VecDeque<Arc<Observer>>>,
 }
 
 impl Signals {
     pub fn new() -> Self {
         Signals {
             bits: AtomicU32::new(0),
-            observers: SpinLock::new(Vec::new()),
+            observers: SpinLock::new(VecDeque::new()),
         }
     }
 
@@ -115,15 +119,26 @@ impl Signals {
     /// Fires observers of the current bits. Signals are levels: a bit that
     /// was cleared again in between is not reported.
     pub fn notify(&self) {
+        let mut all = usize::MAX;
+        self.notify_some(&mut all);
+    }
+
+    /// Fires up to `left` observers and counts them off; returns whether
+    /// that were all.
+    pub fn notify_some(&self, left: &mut usize) -> bool {
         loop {
             let (observer, bits) = {
                 let mut observers = self.observers.lock();
                 let bits = self.bits();
                 let Some(at) = observers.iter().position(|o| o.mask & bits != 0) else {
-                    return;
+                    return true;
                 };
-                (observers.remove(at), bits)
+                if *left == 0 {
+                    return false;
+                }
+                (observers.remove(at).expect("just found"), bits)
             };
+            *left -= 1;
             observer.fire(bits);
         }
     }
@@ -144,8 +159,11 @@ impl Signals {
             // so either it finds the observer or we find the bits.
             let bits = self.bits();
             if observer.mask & bits == 0 {
+                if observers.len() >= OBSERVER_LIMIT {
+                    return Err(Error::Full);
+                }
                 observers.try_reserve(1).map_err(|_| Error::NoMemory)?;
-                observers.push(observer.clone());
+                observers.push_back(observer.clone());
                 return Ok(());
             }
             bits
@@ -159,7 +177,7 @@ impl Signals {
         let mut observers = self.observers.lock();
         let found = observers.iter().position(|o| Arc::ptr_eq(o, observer));
         // Drop outside of the lock.
-        let removed = found.map(|at| observers.swap_remove(at));
+        let removed = found.and_then(|at| observers.swap_remove_back(at));
         drop(observers);
         drop(removed);
     }

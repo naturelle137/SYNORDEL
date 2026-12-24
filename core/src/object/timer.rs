@@ -6,11 +6,13 @@ use synordel_abi::{Deadline, Error, FOREVER, Result, signals};
 
 use super::Header;
 use crate::arch::time;
+use crate::mm::memory::Account;
 use crate::sched::timerq::{self, Expiry, TimerKey};
 use crate::sync::SpinLock;
 
 /// Shorter periods would only keep a processor busy with interrupts.
 const MIN_PERIOD: u64 = 50_000;
+const SECOND: u64 = 1_000_000_000;
 
 struct State {
     /// Entry in a timer queue while armed.
@@ -19,35 +21,58 @@ struct State {
     setting: u64,
     deadline: Deadline,
     period: u64,
+    /// Expiries per second reserved for this period.
+    rate: u64,
 }
 
 pub struct Timer {
     pub header: Header,
     this: Weak<Timer>,
+    /// Of the domain that created the timer.
+    account: Arc<Account>,
     state: SpinLock<State>,
 }
 
+impl Drop for Timer {
+    fn drop(&mut self) {
+        self.account.release_expiries(self.state.lock().rate);
+    }
+}
+
 impl Timer {
-    pub fn new() -> Result<Arc<Timer>> {
+    pub fn new(account: &Arc<Account>) -> Result<Arc<Timer>> {
         Ok(Arc::new_cyclic(|this| Timer {
             header: Header::new(),
             this: this.clone(),
+            account: account.clone(),
             state: SpinLock::new(State {
                 key: None,
                 setting: 0,
                 deadline: 0,
                 period: 0,
+                rate: 0,
             }),
         }))
     }
 
-    /// Replaces the previous setting. `period` 0 = once.
+    /// Replaces the previous setting. `period` 0 = once. `Full` if the
+    /// periodic timers of the domain would expire too often.
     pub fn set(&self, deadline: Deadline, period: u64) -> Result<()> {
         if period != 0 && period < MIN_PERIOD {
             return Err(Error::Invalid);
         }
+        let rate = match period {
+            0 => 0,
+            period => SECOND.div_ceil(period),
+        };
         let old = {
             let mut state = self.state.lock();
+            if rate > state.rate {
+                self.account.reserve_expiries(rate - state.rate)?;
+            } else {
+                self.account.release_expiries(state.rate - rate);
+            }
+            state.rate = rate;
             state.setting += 1;
             state.deadline = deadline;
             state.period = period;
@@ -69,6 +94,8 @@ impl Timer {
     pub fn cancel(&self) {
         let old = {
             let mut state = self.state.lock();
+            self.account
+                .release_expiries(core::mem::take(&mut state.rate));
             state.setting += 1;
             state.key.take()
         };
@@ -77,8 +104,9 @@ impl Timer {
         }
     }
 
-    /// Called by the timer interrupt.
-    pub fn expired(&self, setting: u64) {
+    /// Called by the timer interrupt. Tells up to `left` observers and leaves
+    /// others to a later interrupt.
+    pub fn expired(&self, setting: u64, left: &mut usize) {
         {
             let mut state = self.state.lock();
             if state.setting != setting {
@@ -97,6 +125,14 @@ impl Timer {
             }
             self.header.signals.assign(0, signals::SIGNALED);
         }
-        self.header.signals.notify();
+        self.tell(left);
+    }
+
+    /// Second part of `expired`, repeated until everybody has been told.
+    pub fn tell(&self, left: &mut usize) {
+        if !self.header.signals.notify_some(left) {
+            // Behind everything that is due already.
+            timerq::add(time::now(), Expiry::Tell(self.this.clone()));
+        }
     }
 }

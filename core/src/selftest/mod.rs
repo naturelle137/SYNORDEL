@@ -79,6 +79,7 @@ const TESTS: &[(&str, Test)] = &[
     ("port-budget", ipc::port_budget),
     ("call", ipc::call),
     ("timer", scheduling::timer),
+    ("timer-batches", scheduling::timer_batches),
     ("sleep-accuracy", scheduling::accuracy),
     ("mutex", scheduling::mutex),
     ("wakeup", scheduling::wakeup),

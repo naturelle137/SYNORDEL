@@ -105,7 +105,8 @@ pub enum Syscall {
     EventCreate = 67,
     /// () -> timer
     TimerCreate = 68,
-    /// (timer, deadline, period ns | 0). Clears SIGNALED.
+    /// (timer, deadline, period ns | 0). Clears SIGNALED. `Full` if the
+    /// periodic timers of the domain would expire too often together.
     TimerSet = 69,
     TimerCancel = 70,
     /// (*const AtomicU32, expected, deadline). `BadState` if the word differs.

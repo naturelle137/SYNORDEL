@@ -16,6 +16,9 @@ use crate::sync::SpinLock;
 /// Largest memory object: 1 TiB.
 const MAX_SIZE: u64 = 1 << 40;
 const CHUNK: usize = 512;
+/// How often per second the periodic timers of a domain may expire, all
+/// together: a few percent of one processor.
+const EXPIRY_LIMIT: u64 = 50_000;
 
 /// Memory budget of a domain. Everything a domain makes the kernel allocate
 /// on its behalf is charged here until it is freed, no matter who holds it by
@@ -23,6 +26,9 @@ const CHUNK: usize = 512;
 pub struct Account {
     used: AtomicU64,
     limit: u64,
+    /// Expiries per second that periodic timers have reserved. They are the
+    /// one thing that uses processors without a thread to account it to.
+    expiries: AtomicU64,
 }
 
 impl Account {
@@ -31,6 +37,7 @@ impl Account {
         Account {
             used: AtomicU64::new(0),
             limit: if limit == 0 { u64::MAX } else { limit },
+            expiries: AtomicU64::new(0),
         }
     }
 
@@ -46,6 +53,19 @@ impl Account {
 
     pub fn release(&self, bytes: u64) {
         self.used.fetch_sub(bytes, Ordering::Relaxed);
+    }
+
+    pub fn reserve_expiries(&self, per_second: u64) -> Result<()> {
+        let before = self.expiries.fetch_add(per_second, Ordering::Relaxed);
+        if before + per_second > EXPIRY_LIMIT {
+            self.release_expiries(per_second);
+            return Err(Error::Full);
+        }
+        Ok(())
+    }
+
+    pub fn release_expiries(&self, per_second: u64) {
+        self.expiries.fetch_sub(per_second, Ordering::Relaxed);
     }
 
     pub fn used(&self) -> u64 {

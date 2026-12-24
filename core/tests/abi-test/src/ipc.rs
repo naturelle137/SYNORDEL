@@ -424,6 +424,14 @@ pub fn watch(_: &Env) -> Outcome {
     check!(object_watch(port, port, 1, READABLE) == Err(Error::Unsupported));
     check!(object_watch(event, a, 1, READABLE) == Err(Error::WrongType));
     check!(object_watch(port, a, 1, 0) == Err(Error::Invalid));
+    // An object has a limited number of observers.
+    let crowded = ok!(event_create());
+    for key in 0..1024 {
+        ok!(object_watch(port, crowded, key, SIGNALED));
+    }
+    check!(object_watch(port, crowded, 1024, SIGNALED) == Err(Error::Full));
+    check!(object_wait(crowded, SIGNALED, now() + MS) == Err(Error::Full));
+    ok!(handle_close(crowded));
     // Ends in both orders.
     ok!(object_watch(port, event, 9, SIGNALED));
     for handle in [event, leased, lease] {
@@ -465,6 +473,24 @@ pub fn timer(_: &Env) -> Outcome {
     }
     ok!(timer_cancel(timer));
     check!(timer_set(timer, 0, 1000) == Err(Error::Invalid));
+    // Periods as short as possible, but not for any number of timers.
+    let short = 50_000;
+    let mut timers = [0; 4];
+    for timer in &mut timers {
+        *timer = ok!(timer_create());
+    }
+    ok!(timer_set(timers[0], now(), short));
+    ok!(timer_set(timers[1], now(), short));
+    check!(timer_set(timers[2], now(), short) == Err(Error::Full));
+    ok!(timer_set(timers[0], now(), short));
+    ok!(timer_set(timers[2], now(), 2 * short));
+    check!(timer_set(timers[3], now(), 1000 * MS) == Err(Error::Full));
+    ok!(timer_set(timers[3], now(), 0));
+    ok!(timer_cancel(timers[0]));
+    ok!(timer_set(timers[3], now(), short));
+    for timer in timers {
+        ok!(handle_close(timer));
+    }
     check!(timer_set(port, 0, 0) == Err(Error::WrongType));
     let weak = ok!(handle_duplicate(timer, Rights::WAIT.0.into()));
     check!(timer_set(weak, 0, 0) == Err(Error::Denied));

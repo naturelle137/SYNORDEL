@@ -17,6 +17,7 @@ use crate::object::domain::{Domain, Name};
 use crate::object::port::Port;
 use crate::object::timer::Timer;
 use crate::sched::budget::Effective;
+use crate::sched::timerq;
 use crate::sched::wait::Wake;
 use crate::sched::{self, Entry, Thread};
 use crate::sync::{Mutex, SpinLock};
@@ -28,7 +29,7 @@ fn quiet_cpu() -> u64 {
 }
 
 pub fn timer() -> Outcome {
-    let timer = ok!(Timer::new());
+    let timer = ok!(Timer::new(kernel_account()));
     let owner = Handle::new(timer.clone(), Rights::ALL, None);
     let port = ok!(Port::new(kernel_account()));
     let _port_owner = Handle::new(port.clone(), Rights::ALL, None);
@@ -59,6 +60,45 @@ pub fn timer() -> Outcome {
     check!(timer.header.signals.bits() & signals::SIGNALED == 0);
     // Goes while armed.
     ok!(timer.set(time::now() + MS, MS));
+    Ok(())
+}
+
+/// Many timers at the same moment, or many who watch one: a single interrupt
+/// serves a part of them, others the rest.
+pub fn timer_batches() -> Outcome {
+    let signaled = |timer: &Arc<Timer>| timer.header.signals.bits() & signals::SIGNALED != 0;
+    let mut timers = Vec::new();
+    for _ in 0..200 {
+        timers.push(ok!(Timer::new(kernel_account())));
+    }
+    let crowded = ok!(Timer::new(kernel_account()));
+    let watched = Handle::new(crowded.clone(), Rights::ALL, None);
+    let port = ok!(Port::new(kernel_account()));
+    let _owner = Handle::new(port.clone(), Rights::ALL, None);
+    for key in 0..200 {
+        ok!(port.watch(watched.object(), None, key, signals::SIGNALED));
+    }
+    let mut packets = [Packet::default(); 200];
+    // As the interrupt handler does it.
+    let interrupts = cpu::interrupts_disable();
+    let this = percpu::this();
+    let set = timers.iter().try_for_each(|timer| timer.set(1, 0));
+    timerq::expire(this);
+    let first = timers.iter().filter(|timer| signaled(timer)).count();
+    while timers.iter().any(|timer| !signaled(timer)) {
+        timerq::expire(this);
+    }
+    let set = set.and(crowded.set(1, 0));
+    timerq::expire(this);
+    let told = port.wait(&mut packets, 0, None);
+    cpu::interrupts_restore(interrupts);
+    ok!(set);
+    check!(first > 0 && first <= 64);
+    let mut told = ok!(told);
+    check!(told > 0 && told <= 64);
+    while told < 200 {
+        told += ok!(port.wait(&mut packets, time::now() + 5_000 * MS, None));
+    }
     Ok(())
 }
 

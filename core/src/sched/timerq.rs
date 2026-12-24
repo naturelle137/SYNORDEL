@@ -14,7 +14,15 @@ pub enum Expiry {
     Thread(Arc<Thread>, WaitToken),
     /// Timer object and the number of its setting.
     Timer(Weak<Timer>, u64),
+    /// Timer that has expired and not told all its observers yet.
+    Tell(Weak<Timer>),
 }
+
+/// How much one interrupt does at most: entries and observers of timers. If
+/// more is due the next one follows after `PAUSE`, so that threads and other
+/// interrupts get their turn no matter how much somebody has asked for.
+const BATCH: usize = 64;
+const PAUSE: u64 = 20_000;
 
 pub struct TimerQueue {
     entries: BTreeMap<(u64, u64), Expiry>,
@@ -68,9 +76,11 @@ pub fn program(this: &PerCpu, deadline: u64) {
     }
 }
 
-/// Fires everything that is due and programs the next deadline.
+/// Fires what is due and programs the next deadline.
 pub fn expire(this: &PerCpu) {
-    loop {
+    let mut left = BATCH;
+    while left != 0 {
+        left -= 1;
         let due = {
             let mut timers = this.timers.lock();
             let Some(entry) = timers.entries.first_entry() else {
@@ -90,9 +100,18 @@ pub fn expire(this: &PerCpu) {
             }
             Expiry::Timer(timer, setting) => {
                 if let Some(timer) = timer.upgrade() {
-                    timer.expired(setting);
+                    timer.expired(setting, &mut left);
+                }
+            }
+            Expiry::Tell(timer) => {
+                if let Some(timer) = timer.upgrade() {
+                    timer.tell(&mut left);
                 }
             }
         }
     }
+    // Instead of what was programmed on the way, which may be over by now.
+    let next = time::now() + PAUSE;
+    this.timer_deadline.set(next);
+    apic::set_timer(next);
 }

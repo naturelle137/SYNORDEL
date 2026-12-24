@@ -175,11 +175,9 @@ pub fn create_event(_: &Arguments) -> Outcome {
 }
 
 pub fn create_timer(_: &Arguments) -> Outcome {
-    Ok(caller()
-        .domain
-        .grant(Timer::new()?, Rights::ALL, None)?
-        .0
-        .into())
+    let me = caller();
+    let timer = Timer::new(&me.domain.account)?;
+    Ok(me.domain.grant(timer, Rights::ALL, None)?.0.into())
 }
 
 pub fn set_timer(a: &Arguments) -> Outcome {

@@ -352,11 +352,12 @@ fn hoarder() -> u64 {
     if maps.is_none() || memory_unmap(own, range.0, range.1 - range.0).is_err() {
         return 2;
     }
-    let (Ok(event), Ok(port)) = (event_create(), port_create()) else {
-        return 3;
-    };
+    let Ok(port) = port_create() else { return 3 };
+    let events = [(); 60].map(|()| event_create().unwrap_or(0));
     let signaled = signals::SIGNALED.into();
-    if until_no_memory(|key| object_watch(port, event, key, signaled)).is_none() {
+    // An object has a limit of its own.
+    let watch = |key| object_watch(port, events[key as usize / 1000], key, signaled);
+    if until_no_memory(watch).is_none() {
         return 4;
     }
     let _ = handle_close(port);

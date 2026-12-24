@@ -125,7 +125,8 @@ framebuffer without EXECUTE, the bundle of `init` without WRITE.
   `Revoked`. Waits and calls in progress return `Revoked`; a watch delivers a
   packet with `signals::REVOKED`.
 - **Watches** live by object and key: a second one is `Exists` until the packet
-  of the first was delivered. Ports cannot be watched (`Unsupported`).
+  of the first was delivered. Ports cannot be watched (`Unsupported`). At most
+  1024 watches and waits per object (`Full`).
 - **Channels:** a message that would make a channel end hold itself, directly
   or over other queued ends, is refused with `Invalid`. An unread message whose
   destination buffer faults stays queued. `ReadInfo` may be 0.
@@ -138,6 +139,9 @@ framebuffer without EXECUTE, the bundle of `init` without WRITE.
   memory work between domains.
 - **Interrupts** that arrive before the acknowledgement signal again after it,
   so a driver may be woken once more after it has served everything.
+- **Timers:** the period is at least 50 µs, and all periodic timers of a domain
+  together may expire 50 000 times a second (`Full`). SIGNALED stays set until
+  the next `timer_set`.
 - **`Class::Deadline`:** 0.5 ms ≤ period ≤ 1 s. With its budget used up the
   thread competes as `Normal` with its priority until the next period. All
   budgets together may reserve 80 % of the processors (`Full`).
