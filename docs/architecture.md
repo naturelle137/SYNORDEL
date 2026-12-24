@@ -12,7 +12,7 @@ Binding technical decisions. Source of the vision: `docs/concept/`
 | Typed objects, capabilities, no ambient authority | kernel handle = object + type + rights; `Authority` objects instead of a root account; no global namespace, a component owns only its startup grants |
 | Ownership, revocation | handles move through channels; `Lease` revokes a whole derivation tree including mappings |
 | Isolation by default | every driver, service, application is its own domain with a memory limit |
-| Memory safety by construction | Rust everywhere; `unsafe` only in `core/arch`, `core/mm`, `lib/rt`, drivers' register access, each block with a `SAFETY` comment; W^X, NX, SMEP, SMAP, guard pages, ASLR |
+| Memory safety by construction | Rust everywhere; `unsafe` only in `core/src/arch`, `core/src/mm`, `lib/rt`, drivers' register access, each block with a `SAFETY` comment; W^X, NX, SMEP, SMAP, guard pages, ASLR |
 | Contract-based IPC | `contracts/*.sidl`, code generated at compile time |
 | Asynchronous, queue based | channels and ports; one executor per component; block and display protocols are submission/completion |
 | Zero copy | bulk data in `Memory` objects; programs, fonts mapped from the bundle |
@@ -58,7 +58,7 @@ system disk virtio, which only the firmware reads.
   (MIT, Apache-2.0, BSD, ISC, Zlib, MPL-2.0, Unlicense, CC0), listed in
   `docs/dependencies.md` with the reason. None inside `core/` except
   small, widely used ones.
-- `cargo xtask <build|image|run|test|shot>`; everything a contributor or CI
+- `cargo xtask <build|image|data|run|test|shot|lint|bench>`; everything a contributor or CI
   needs goes through it. `scripts/check.sh` is the gate.
 
 ## Disk layout
