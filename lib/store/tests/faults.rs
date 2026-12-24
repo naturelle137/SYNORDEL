@@ -170,6 +170,42 @@ fn a_damaged_newest_slot_is_taken_from_its_copy() {
     });
 }
 
+/// Writing the superblocks again must not tear the only whole one.
+#[test]
+fn a_mount_never_writes_over_the_only_good_superblock_first() {
+    run(async {
+        for changes in [4, 5] {
+            let (image, generation, _) = sample(changes).await;
+            let pair = (generation % 2) as u64 * 16;
+            for (bad, good) in [(pair, pair + 8), (pair + 8, pair)] {
+                let mut damaged = image.clone();
+                damaged.insert(bad, vec![0x5a; BLOCK_SIZE].into());
+                let disk = Faulty::with(&damaged);
+                mount(disk.clone(), 3).await.unwrap();
+                let order: Vec<u64> = disk.log.borrow().iter().flatten().map(|w| w.0).collect();
+                assert_eq!(order[..2], [bad, good]);
+            }
+        }
+    });
+}
+
+#[test]
+fn a_damaged_slot_next_to_an_unreadable_copy_is_not_passed_over() {
+    run(async {
+        let (mut image, generation, _) = sample(4).await;
+        let slot = (generation % 2) as u64 * 16;
+        image.insert(slot, vec![0x5a; BLOCK_SIZE].into());
+        // As far as the magic goes, a superblock that was damaged.
+        let mut torn = vec![0x5a; BLOCK_SIZE];
+        torn[..8].copy_from_slice(b"SYNSTORE");
+        image.insert(slot, torn.into());
+        let disk = Faulty::with(&image);
+        disk.unreadable.borrow_mut().insert(slot + 8);
+        assert_eq!(mount(disk.clone(), 3).await.err(), Some(Error::Device));
+        assert!(disk.log.borrow().is_empty());
+    });
+}
+
 /// As an earlier version wrote it: slots only.
 fn without_copies(mut image: Image) -> Image {
     for block in [8, 24] {

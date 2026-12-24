@@ -3,6 +3,14 @@
 One section for each release, newest first; `.github/workflows/release.yml`
 publishes it as release notes. Only what a user notices.
 
+## Unreleased
+
+- A damaged sector under one of the two entry points of the object store no
+  longer hides your objects; Synordel tells you that the disk is failing.
+- One program can no longer use up the object store, so that the others stop
+  working.
+- Lists stay complete while objects change.
+
 ## 0.1.0
 
 The first version you can look at and use: Synordel starts in a virtual

@@ -162,7 +162,8 @@ impl Place {
 
 /// What the two slots and their copies hold.
 struct Found {
-    /// The superblock that counts.
+    /// The superblock that counts, as read and decoded.
+    raw: Box<[u8; BLOCK_SIZE]>,
     newest: Superblock,
     slots: [Place; 2],
     copies: [Place; 2],
@@ -173,7 +174,8 @@ struct Found {
 /// An unreadable slot is passed over only if its copy shows that nothing newer
 /// than what is used can have been in it: a commit is reported after both are
 /// durable, so the copy holds either the generation used or the one before it.
-/// Otherwise this fails with `Device`, and the store is left as it is.
+/// A damaged slot next to an unreadable copy says nothing either. In both cases
+/// this fails with `Device`, and the store is left as it is.
 async fn read_superblocks<B: BlockIo>(io: &B) -> Result<Found> {
     let mut slots = [Place::Unreadable, Place::Unreadable];
     let mut copies = [Place::Unreadable, Place::Unreadable];
@@ -188,11 +190,11 @@ async fn read_superblocks<B: BlockIo>(io: &B) -> Result<Found> {
     }
     let newest = all()
         .filter_map(|place| match place {
-            Place::Valid(_, sb) => Some(sb),
+            Place::Valid(raw, sb) => Some((raw, sb)),
             _ => None,
         })
-        .max_by_key(|sb| sb.generation);
-    let Some(newest) = newest.cloned() else {
+        .max_by_key(|(_, sb)| sb.generation);
+    let Some((raw, newest)) = newest.map(|(raw, sb)| (raw.clone(), sb.clone())) else {
         if all().any(|place| matches!(place, Place::Unreadable)) {
             return Err(Error::Device);
         }
@@ -206,11 +208,17 @@ async fn read_superblocks<B: BlockIo>(io: &B) -> Result<Found> {
         let known = copy
             .generation()
             .is_some_and(|generation| newest.generation - generation <= 1);
-        if matches!(slot, Place::Unreadable) && !known {
+        let blind = match (slot, copy) {
+            (Place::Unreadable, _) => !known,
+            (Place::Invalid(Error::Corrupt), Place::Unreadable) => true,
+            _ => false,
+        };
+        if blind {
             return Err(Error::Device);
         }
     }
     Ok(Found {
+        raw,
         newest,
         slots,
         copies,
@@ -242,15 +250,20 @@ async fn repair<B: BlockIo>(io: &B, found: &Found) -> core::result::Result<(), I
     if zeroed {
         io.flush().await?;
     }
-    let pair = (found.newest.generation % 2) as usize;
-    let newest = Box::new(found.newest.encode());
-    for block in [COPIES[pair], SLOTS[pair]] {
-        io.write(block, &newest[..]).await?;
+    let generation = found.newest.generation;
+    let pair = (generation % 2) as usize;
+    // First the place that does not hold it yet: the other must stay whole.
+    let mut places = [COPIES[pair], SLOTS[pair]];
+    if found.slots[pair].generation() != Some(generation) {
+        places.reverse();
+    }
+    for block in places {
+        io.write(block, &found.raw[..]).await?;
         io.flush().await?;
     }
     let other = 1 - pair;
-    if let (Place::Valid(raw, sb), copy) = (&found.slots[other], &found.copies[other])
-        && copy.generation() != Some(sb.generation)
+    if let Place::Valid(raw, sb) = &found.slots[other]
+        && found.copies[other].generation() < Some(sb.generation)
     {
         io.write(COPIES[other], &raw[..]).await?;
         io.flush().await?;
