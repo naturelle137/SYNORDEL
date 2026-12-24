@@ -49,7 +49,7 @@ pub enum Error {
     Revoked = 5,
     /// Physical memory or the domain's memory budget is exhausted.
     NoMemory = 6,
-    /// Queue or handle table is full.
+    /// Queue, handle table or something else with a limit is full.
     Full = 7,
     /// Nothing to read right now.
     Empty = 8,

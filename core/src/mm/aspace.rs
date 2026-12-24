@@ -244,7 +244,6 @@ impl AddressSpace {
         let mut area = paging::Area::Table;
         while address < end {
             let page = region.page + (address - base) / PAGE;
-            let mut step = PAGE;
             if address == start || address.is_multiple_of(LARGE_PAGE) {
                 // SAFETY: the regions are locked.
                 area = unsafe { paging::user_area(self.root, address) };
@@ -253,36 +252,36 @@ impl AddressSpace {
                 address = round_down(address, LARGE_PAGE) + LARGE_PAGE;
                 continue;
             }
-            if let Some(frame) = region.memory.frame(page) {
-                let large = contiguous
-                    && area == paging::Area::Empty
-                    && (address | frame.physical).is_multiple_of(LARGE_PAGE)
-                    && end - address >= LARGE_PAGE;
-                let flags = paging::user_flags(
-                    region.protection.write,
-                    region.protection.execute,
-                    frame.mode,
-                );
-                // SAFETY: the regions are locked; the region keeps the frame.
-                unsafe {
-                    paging::map_user(
-                        self.root,
-                        address,
-                        frame.physical,
-                        flags,
-                        large,
-                        &mut || self.new_table(),
-                    )?;
-                }
-                if large {
-                    step = LARGE_PAGE;
-                }
-            } else {
+            let frame = match region.memory.find(page) {
+                Ok(frame) => frame,
                 // Only memory that is filled on first touch has holes, and it
                 // has no large pages, for which `area` matters.
-                step = region.memory.hole(page) * PAGE;
+                Err(empty) => {
+                    address += empty * PAGE;
+                    continue;
+                }
+            };
+            let large = contiguous
+                && area == paging::Area::Empty
+                && (address | frame.physical).is_multiple_of(LARGE_PAGE)
+                && end - address >= LARGE_PAGE;
+            let flags = paging::user_flags(
+                region.protection.write,
+                region.protection.execute,
+                frame.mode,
+            );
+            // SAFETY: the regions are locked; the region keeps the frame.
+            unsafe {
+                paging::map_user(
+                    self.root,
+                    address,
+                    frame.physical,
+                    flags,
+                    large,
+                    &mut || self.new_table(),
+                )?;
             }
-            address += step;
+            address += if large { LARGE_PAGE } else { PAGE };
         }
         Ok(())
     }

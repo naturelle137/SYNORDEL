@@ -289,37 +289,34 @@ impl Memory {
 
     /// Frame of a page if it exists already.
     pub fn frame(&self, page: u64) -> Option<Frame> {
+        self.find(page).ok()
+    }
+
+    /// Frame of a page, or the number of pages from there on, at least one,
+    /// that have none either: large memory is mostly empty.
+    pub fn find(&self, page: u64) -> core::result::Result<Frame, u64> {
         debug_assert!(page < self.pages);
         let page = self.first + page;
         match &self.store.backing {
             Backing::Lazy(chunks) => {
-                let chunks = chunks.lock();
-                let frame = chunks[page as usize / CHUNK].as_ref()?[page as usize % CHUNK];
-                (frame != 0).then_some(Frame {
-                    physical: frame,
-                    mode: CacheMode::WriteBack,
-                })
+                let (index, within) = (page as usize / CHUNK, page as usize % CHUNK);
+                match &chunks.lock()[index] {
+                    None => Err((CHUNK - within) as u64),
+                    Some(chunk) if chunk[within] == 0 => Err(1),
+                    Some(chunk) => Ok(Frame {
+                        physical: chunk[within],
+                        mode: CacheMode::WriteBack,
+                    }),
+                }
             }
-            Backing::Contiguous { base } => Some(Frame {
+            Backing::Contiguous { base } => Ok(Frame {
                 physical: base + page * PAGE,
                 mode: CacheMode::WriteBack,
             }),
-            Backing::Physical { base, mode, .. } => Some(Frame {
+            Backing::Physical { base, mode, .. } => Ok(Frame {
                 physical: base + page * PAGE,
                 mode: *mode,
             }),
-        }
-    }
-
-    /// Number of pages from `page` on, at least one, that need not be looked at
-    /// as `page` itself has no frame. Large memory is mostly empty.
-    pub fn hole(&self, page: u64) -> u64 {
-        let index = (self.first + page) as usize;
-        match &self.store.backing {
-            Backing::Lazy(chunks) if chunks.lock()[index / CHUNK].is_none() => {
-                (CHUNK - index % CHUNK) as u64
-            }
-            _ => 1,
         }
     }
 

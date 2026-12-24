@@ -645,7 +645,9 @@ pub fn moves(env: &Env) -> Outcome {
         while shared.stop.load(Ordering::SeqCst) == 0 {
             let round = shared.begun.fetch_add(1, Ordering::SeqCst) + 1;
             let end = now() + 6000 * MS;
-            while shared.over.load(Ordering::SeqCst) < round && now() < end {}
+            while shared.over.load(Ordering::SeqCst) < round && now() < end {
+                core::hint::spin_loop();
+            }
             let _ = sleep(now() + 300_000);
         }
         end_thread()
