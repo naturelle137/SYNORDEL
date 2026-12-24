@@ -436,13 +436,12 @@ impl Filter {
                 return false;
             }
         }
-        if self.collection.is_some() {
-            if !self
+        if self.collection.is_some()
+            && !self
                 .places()
                 .any(|place| scope.index.contains(place, entry.id))
-            {
-                return false;
-            }
+        {
+            return false;
         }
         if self.loose && (entry.is_collection() || scope.index.in_any_collection(entry.id)) {
             return false;
