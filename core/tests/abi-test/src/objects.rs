@@ -1,6 +1,7 @@
 //! Capabilities, signals, clocks, log, statistics.
 
 use core::arch::asm;
+use core::sync::atomic::{AtomicU32, Ordering};
 
 use synordel_abi::boot::BOOT_VERSION;
 use synordel_abi::*;
@@ -240,6 +241,40 @@ pub fn lease(env: &Env) -> Outcome {
     ok!(lease_revoke(inner_lease));
     check!(lease_revoke(memory.handle) == Err(Error::WrongType));
     check!(handle_lease(memory.handle, SAME, 8) == Err(Error::Fault));
+
+    // Whoever waits for the end of a lease gets the signal, not an error.
+    struct Watcher {
+        lease: u64,
+        begun: AtomicU32,
+        seen: AtomicU32,
+    }
+    extern "C" fn watch(address: u64, _: u64) -> ! {
+        // SAFETY: the test waits for the end of this thread.
+        let shared: &Watcher = unsafe { shared(address) };
+        shared.begun.store(1, Ordering::SeqCst);
+        let seen = object_wait(shared.lease, signals::REVOKED.into(), FOREVER);
+        shared
+            .seen
+            .store(seen.unwrap_or(0) as u32, Ordering::SeqCst);
+        end_thread()
+    }
+    ok!(handle_lease(memory.handle, SAME, at_mut(&mut pair)));
+    let [lent, ending] = pair.map(|h| u64::from(h.0));
+    let watcher = Watcher {
+        lease: ending,
+        begun: AtomicU32::new(0),
+        seen: AtomicU32::new(0),
+    };
+    let thread = ok!(Thread::spawn(env, watch, &watcher, 0));
+    while watcher.begun.load(Ordering::SeqCst) == 0 {
+        ok!(thread_yield());
+    }
+    ok!(sleep(now() + 5 * MS));
+    ok!(lease_revoke(ending));
+    ok!(thread.join());
+    check!(watcher.seen.load(Ordering::SeqCst) == signals::REVOKED);
+    ok!(handle_close(lent));
+    ok!(handle_close(ending));
 
     // Closing a lease does not revoke.
     ok!(handle_lease(memory.handle, SAME, at_mut(&mut pair)));

@@ -8,8 +8,6 @@ mod scheduling;
 use alloc::sync::Arc;
 use core::sync::atomic::{AtomicU32, Ordering};
 
-use synordel_abi::Class;
-
 use crate::arch::acpi;
 use crate::mm::memory::Account;
 use crate::object;
@@ -173,7 +171,7 @@ impl Done {
     }
 }
 
-const NORMAL: Effective = Effective::level(Class::Normal, 8);
+const NORMAL: Effective = Effective::DEFAULT;
 
 /// Without a limit.
 fn kernel_account() -> &'static Arc<Account> {

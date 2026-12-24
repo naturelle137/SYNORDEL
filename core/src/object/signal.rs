@@ -4,7 +4,7 @@ use alloc::collections::VecDeque;
 use alloc::sync::{Arc, Weak};
 use core::sync::atomic::{AtomicU32, Ordering};
 
-use synordel_abi::{Error, Result, signals};
+use synordel_abi::{Error, Result};
 
 use super::Object;
 use super::lease::Registration;
@@ -67,13 +67,10 @@ impl Observer {
             return;
         }
         match &self.target {
+            // Also for REVOKED, which is the signal of a lease. If the
+            // capability itself is revoked, `Dependent::Wait` ends the wait.
             Target::Thread(thread, token) => {
-                let reason = if bits == signals::REVOKED {
-                    Wake::Revoked
-                } else {
-                    Wake::Signaled
-                };
-                thread.wake(*token, reason);
+                thread.wake(*token, Wake::Signaled);
             }
             Target::Port { port, .. } => {
                 if let Some(port) = port.upgrade() {

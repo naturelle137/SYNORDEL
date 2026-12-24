@@ -100,7 +100,9 @@ pub fn profiles(env: &Env) -> Outcome {
         thread_set_profile(me, authority, at(&profile)).map(|_| ())
     };
     ok!(set(0, Class::Background, 0, 0));
-    ok!(set(0, Class::Normal, 15, 0));
+    ok!(set(0, Class::Normal, 8, 0));
+    check!(set(0, Class::Normal, 9, 0) == Err(Error::Denied));
+    ok!(set(env.authority, Class::Normal, 15, 0));
     check!(set(0, Class::Interactive, 8, 0) == Err(Error::Denied));
     check!(set(0, Class::Normal, 16, 0) == Err(Error::Invalid));
     ok!(set(env.authority, Class::Interactive, 8, 0));

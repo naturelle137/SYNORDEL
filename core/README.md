@@ -128,8 +128,10 @@ framebuffer without EXECUTE, the bundle of `init` without WRITE.
   of the first was delivered. Ports cannot be watched (`Unsupported`). At most
   1024 watches and waits per object (`Full`).
 - **Channels:** a message that would make a channel end hold itself, directly
-  or over other queued ends, is refused with `Invalid`. An unread message whose
-  destination buffer faults stays queued. `ReadInfo` may be 0.
+  or over other queued ends, is refused with `Invalid`. The check gives up with
+  `Full` after about 1300 queued messages and channel ends. An unread message
+  whose destination buffer faults stays queued, unless this end has moved into
+  a channel of that message meanwhile. `ReadInfo` may be 0.
 - **`channel_call`:** one call per transaction and channel at a time
   (`Exists`). An answer that does not fit stays queued (`TooSmall`); one that
   comes too late arrives as an ordinary message. The thread that reads the
@@ -155,8 +157,9 @@ framebuffer without EXECUTE, the bundle of `init` without WRITE.
 ## Scheduling
 
 Strict ranks: deadline threads (earliest period end first), then the classes
-with 16 priorities each. Round robin within a rank, 4 ms, only programmed when
-somebody waits: no periodic tick. A woken thread stays on the processor of its
+with 16 priorities each. Ranks above `Normal` with the default priority 8 need
+the authority `SCHEDULING`. Round robin within a rank, 4 ms, only programmed
+when somebody waits: no periodic tick. A woken thread stays on the processor of its
 waker for up to 50 µs, because callers usually sleep right after waking the
 server; then an idle processor takes it. Idle processors steal, and poll for
 up to 50 µs before `hlt` while pauses are short. On KVM the time the host has
@@ -171,11 +174,11 @@ Interrupts are on in all other kernel code, which can be preempted anywhere.
 
 Order, outermost first:
 
-1. `Mutex`: channel topology (only when channel ends are sent) → regions of an
-   address space
+1. `Mutex`: regions of an address space
 2. life of a domain → handle table
-3. lease node
-4. channel pair → answer of a call
+3. lease node → frame table of a memory object
+4. channel topology (only when channel ends are queued) → channel pair → answer
+   of a call
 5. lending of a call → inheritance of a thread
 6. timer object, interrupt object → timer queue, vectors, I/O APIC
 7. port → observers of an object (never two objects at once)
@@ -192,5 +195,7 @@ released, so firing a watch never nests object locks.
 - No IOMMU: a driver with the authority for DMA can reach all memory.
 - No address space identifiers (PCID); a switch between domains flushes the
   TLB. 2 MiB pages only for contiguous and physical memory.
-- A `Mutex` (page tables of one domain) does not pass priority on.
+- A `Mutex` (page tables of one domain) does not pass priority on. That
+  includes `lease_revoke`, which waits for a thread of the borrower that is
+  changing its mappings, however low its rank.
 - At most 64 processors, no NUMA placement, no hot plug, no suspend.

@@ -106,6 +106,9 @@ pub struct Effective {
 }
 
 impl Effective {
+    /// Threads begin with it, and need an authority to get beyond it.
+    pub const DEFAULT: Effective = Effective::level(Class::Normal, 8);
+
     pub const fn level(class: Class, priority: u32) -> Effective {
         let base = match class {
             Class::Background => 1,
@@ -131,10 +134,12 @@ impl Effective {
         if profile.priority > 15 {
             return Err(Error::Invalid);
         }
-        if class < Class::Normal && !privileged {
+        let mut effective = Self::level(class, profile.priority);
+        // Ranks are strict: what is above the default would keep everybody
+        // who has it from the processors.
+        if (class < Class::Normal || effective.level > Self::DEFAULT.level) && !privileged {
             return Err(Error::Denied);
         }
-        let mut effective = Self::level(class, profile.priority);
         if class == Class::Deadline {
             effective.budget = Some(Budget::new(profile.period_ns, profile.budget_ns)?);
         }

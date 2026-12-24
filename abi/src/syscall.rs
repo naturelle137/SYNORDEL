@@ -55,7 +55,7 @@ pub enum Syscall {
     ThreadStart = 25,
     ThreadExit = 26,
     /// (thread, authority SCHEDULING | 0, *const Profile). Without authority
-    /// only Normal and Background are allowed.
+    /// only Background and Normal up to the default priority are allowed.
     ThreadSetProfile = 27,
     ThreadYield = 28,
     /// () -> handle to the calling thread / domain (full rights).

@@ -427,6 +427,15 @@ pub fn deadline() -> Outcome {
         affinity: 0,
     };
     check!(Effective::from_profile(&unprivileged, false).err() == Some(Error::Denied));
+    for (priority, allowed) in [(8, true), (9, false), (15, false)] {
+        let normal = Profile {
+            class: Class::Normal as u32,
+            priority,
+            ..unprivileged
+        };
+        check!(Effective::from_profile(&normal, false).is_ok() == allowed);
+        check!(Effective::from_profile(&normal, true).is_ok());
+    }
     Ok(())
 }
 

@@ -106,7 +106,7 @@ pub mod authority {
     pub const INTERRUPTS: u32 = 1 << 3;
     /// Physically contiguous memory with a known bus address.
     pub const DMA: u32 = 1 << 4;
-    /// Raise scheduling profiles above `Class::Normal`.
+    /// Raise scheduling profiles above `Class::Normal` with priority 8.
     pub const SCHEDULING: u32 = 1 << 5;
     /// Read system-wide statistics.
     pub const SYSTEM_INFO: u32 = 1 << 6;

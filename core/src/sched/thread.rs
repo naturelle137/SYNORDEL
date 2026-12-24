@@ -5,7 +5,7 @@ use alloc::vec::Vec;
 use core::cell::UnsafeCell;
 use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering};
 
-use synordel_abi::{Class, Error, Result, signals};
+use synordel_abi::{Error, Result, signals};
 
 use super::budget::Effective;
 use super::{SchedState, profile_changed};
@@ -127,7 +127,7 @@ impl Thread {
 
     pub fn new_user(name: Name, domain: &Arc<Domain>) -> Result<Arc<Thread>> {
         let stack = KernelStack::new()?;
-        let profile = Effective::level(Class::Normal, 8);
+        let profile = Effective::DEFAULT;
         Self::build(
             name,
             domain,
