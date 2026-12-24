@@ -935,16 +935,16 @@ fn objects(t: &Texts) -> Vec<ActionDescriptor> {
             .parameter(optional(many(text("files", t.parameter_files()))))
             .parameter(optional(collection("collection", t.parameter_collection())))
             .phrases(&[
-                "de: (importiere|importier) [alle|die|meine] {kind}",
-                "de: (importiere|importier) [alle|die|meine] {kind} in {collection}",
-                "de: (importiere|importier) [alle|die|meine] {kind} (aus dem|vom) (Austauschordner|PC)",
-                "de: [alle|die|meine] {kind} importieren",
-                "de: [alle|die|meine] {kind} (aus dem|vom) (Austauschordner|PC) (importieren|holen)",
+                "de: (importiere|importier) [alle] [die|meine] {kind}",
+                "de: (importiere|importier) [alle] [die|meine] {kind} in {collection}",
+                "de: (importiere|importier) [alle] [die|meine] {kind} (aus dem|vom) (Austauschordner|PC)",
+                "de: [alle] [die|meine] {kind} importieren",
+                "de: [alle] [die|meine] {kind} (aus dem|vom) (Austauschordner|PC) (importieren|holen)",
                 "de: (importiere|importier) [den] Austauschordner",
-                "de: (hole|hol) [alle|die|meine] {kind} (aus dem|vom) (Austauschordner|PC)",
-                "en: import [all|the|my] {kind}",
-                "en: import [all|the|my] {kind} into {collection}",
-                "en: (import|get) [all|the|my] {kind} from the [exchange|shared] (folder|PC)",
+                "de: (hole|hol) [alle] [die|meine] {kind} (aus dem|vom) (Austauschordner|PC)",
+                "en: import [all] [the|my] {kind}",
+                "en: import [all] [the|my] {kind} into {collection}",
+                "en: (import|get) [all] [the|my] {kind} from the [exchange|shared] (folder|PC)",
                 "en: import the (exchange|shared) folder",
             ])
             .build(),

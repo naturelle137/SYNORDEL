@@ -30,6 +30,10 @@ const MAX_RESULTS: usize = 64;
 const PLAN_VALID: Duration = Duration::from_secs(600);
 /// Longest time for all steps together.
 const RUN_LIMIT: Duration = Duration::from_secs(300);
+/// The action whose preview depends on what is outside of the store.
+const OUTSIDE: &str = "exchange.import";
+/// Confidence below the one at which the desktop runs a plan unshown.
+const SHOWN: u32 = 89;
 /// Longer goals are refused.
 const MAX_TEXT: usize = 48 << 10;
 
@@ -132,6 +136,33 @@ impl Client {
         match plans.is_empty() {
             true => Err(Misunderstanding::Unknown),
             false => Ok(plans),
+        }
+    }
+
+    /// Steps about something outside of the store get their sentence from the
+    /// action service, which can look there: how many files, how large. Such a
+    /// plan is shown before it runs.
+    async fn describe_outside(&self, plan: &mut Proposal) {
+        let outside = |step: &Step| step.action == OUTSIDE;
+        if !plan.steps.iter().any(outside) {
+            return;
+        }
+        plan.confidence = plan.confidence.min(SHOWN);
+        let Ok(actions) = self.hub.actions.client().await else {
+            return;
+        };
+        let _ = actions.set_locale(self.locale().language.code());
+        for step in plan.steps.iter_mut().filter(|step| outside(step)) {
+            let sentence = match actions.preview(&step.action, &step.arguments).await {
+                Ok(sentence) => sentence,
+                // Why it cannot be done, such as that there is no folder.
+                Err(_) => match actions.reason().await {
+                    Ok(reason) if !reason.is_empty() => reason,
+                    _ => continue,
+                },
+            };
+            plan.understanding = plan.understanding.replacen(&step.description, &sentence, 1);
+            step.description = sentence;
         }
     }
 
@@ -378,10 +409,15 @@ impl intent::Server for Client {
         let goal = self.goal(&text, focus);
         let interpreter = Rules;
         match self.propose(&interpreter, &goal).await {
-            Ok(plans) => Ok(plans
-                .into_iter()
-                .map(|plan| self.keep(plan, interpreter.name()))
-                .collect()),
+            Ok(mut plans) => {
+                for plan in &mut plans {
+                    self.describe_outside(plan).await;
+                }
+                Ok(plans
+                    .into_iter()
+                    .map(|plan| self.keep(plan, interpreter.name()))
+                    .collect())
+            }
             Err(why) => Err(error_of(&why)),
         }
     }
