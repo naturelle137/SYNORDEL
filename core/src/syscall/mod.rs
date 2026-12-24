@@ -12,13 +12,14 @@ mod waiting;
 
 use alloc::sync::Arc;
 
-use synordel_abi::{Error, RawHandle, Syscall, domain_state};
+use synordel_abi::{Error, RawHandle, Rights, Syscall, domain_state};
 
 use crate::arch::syscall::Return;
 use crate::arch::usercopy;
 use crate::mm::frames;
-use crate::object::Handle;
 use crate::object::domain::{Domain, Name};
+use crate::object::lease::LeaseNode;
+use crate::object::{Handle, Typed};
 use crate::sched::{self, Current};
 
 /// An error that may carry a value, such as a required size.
@@ -145,6 +146,20 @@ fn caller() -> Current {
 fn handle(argument: u64) -> RawHandle {
     // Garbage in the upper half must not turn into a valid handle.
     RawHandle(u32::try_from(argument).unwrap_or(0))
+}
+
+/// Object of a handle and the lease it depends on. An operation that must not
+/// take effect after the revocation runs under `lease::hold`.
+fn leased<T: Typed>(
+    me: &Current,
+    argument: u64,
+    required: Rights,
+) -> Result<(T, Option<Arc<LeaseNode>>), Error> {
+    me.domain.handles.with(handle(argument), |h| {
+        let object = h.typed()?;
+        h.check(required)?;
+        Ok((object, h.lease().clone()))
+    })
 }
 
 /// Narrows an argument the interface declares as 32 bit.

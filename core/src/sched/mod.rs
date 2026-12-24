@@ -31,6 +31,11 @@ use wait::WaitToken;
 
 /// Time a thread runs while others of its rank wait.
 const SLICE: u64 = 4_000_000;
+/// Minimum share: a thread of `Normal` or `Interactive` that higher ranks have
+/// kept waiting this long gets `SHARE_SLICE` of its processor. One such grant
+/// per processor in this time: the starved share it between them.
+const SHARE_PERIOD: u64 = 20_000_000;
+const SHARE_SLICE: u64 = 2_000_000;
 /// How long a woken thread waits for the processor of its waker, which often
 /// sleeps soon, before an idle processor is woken for it.
 const DEFER: u64 = 50_000;
@@ -53,6 +58,15 @@ pub struct SchedState {
     affinity: u64,
     /// Rest of the time slice.
     slice: u64,
+    /// Runs on its minimum share, ahead of all but deadline threads, until the
+    /// slice is used up or it sleeps.
+    boosted: bool,
+    /// Since when it has been waiting for its turn, 0 = it is not. Being
+    /// preempted or moved does not end the wait; sleeping does, and so does
+    /// having had `SHARE_SLICE` of processor time.
+    waiting_since: u64,
+    /// Processor time it had since the wait began.
+    ran: u64,
     links: Links,
 }
 
@@ -63,7 +77,19 @@ impl SchedState {
             effective,
             affinity: u64::MAX,
             slice: SLICE,
+            boosted: false,
+            waiting_since: 0,
+            ran: 0,
             links: Links::new(),
+        }
+    }
+
+    /// Rank in the run queue.
+    fn rank(&self, now: u64) -> u32 {
+        if self.boosted {
+            budget::LEVELS as u32
+        } else {
+            self.effective.rank(now)
         }
     }
 }
@@ -212,6 +238,7 @@ unsafe fn switch(this: &'static PerCpu) {
                 let expired = state.slice == 0;
                 if expired {
                     state.slice = SLICE;
+                    state.boosted = false;
                 }
                 queue.insert(this, previous, !expired, now);
             }
@@ -224,7 +251,7 @@ unsafe fn switch(this: &'static PerCpu) {
     let next_state = unsafe { &mut *next.state.get() };
     next_state.state = State::Running;
     this.running_rank
-        .store(next_state.effective.rank(now), Ordering::Relaxed);
+        .store(next_state.rank(now), Ordering::Relaxed);
     // The idle loop looks at `need_resched` before it halts.
     this.polling.store(next.is_idle(), Ordering::Relaxed);
     if next.is_idle() {
@@ -308,7 +335,9 @@ fn block(thread: &Arc<Thread>, token: WaitToken) {
             return false;
         }
         // SAFETY: the running thread is at home here, the queue is locked.
-        unsafe { (*thread.state.get()).state = State::Blocked };
+        let state = unsafe { &mut *thread.state.get() };
+        state.state = State::Blocked;
+        state.waiting_since = 0;
         true
     });
 }
@@ -401,11 +430,12 @@ fn place(thread: Arc<Thread>, from: State, spread: bool) {
     }
     state.state = State::Moving;
     state.slice = SLICE;
+    state.boosted = false;
     let mut home = home;
     loop {
         // SAFETY: see above.
         let state = unsafe { &*thread.state.get() };
-        let rank = state.effective.rank(now);
+        let rank = state.rank(now);
         let target = select(this, &thread, rank, state.affinity, spread);
         if core::ptr::eq(target, home) {
             return enqueue(this, home, queue, thread, now);
@@ -441,14 +471,17 @@ fn enqueue(
     now: u64,
 ) {
     // SAFETY: protected by the lock.
-    let rank = unsafe { &*thread.state.get() }.effective.rank(now);
+    let rank = unsafe { &*thread.state.get() }.rank(now);
     queue.insert(home, thread, false, now);
     let running = home.running_rank.load(Ordering::Relaxed);
     if rank <= running && core::ptr::eq(home, this) {
         queue.schedule_timer_again(this, now);
-    } else if rank > running || rank == running && !queue.is_sliced() {
+    } else if rank > running
+        || rank == running && !queue.is_sliced()
+        || queue.lacks_share_timer(rank, running)
+    {
         // In the second case the running thread had no competitor before; its
-        // slice starts now.
+        // slice starts now. In the third the newcomer may be owed its share.
         drop(queue);
         ask_to_reschedule(this, home);
     }
@@ -565,13 +598,16 @@ fn set_effective(thread: &Arc<Thread>, effective: Effective) {
     }
     let queued = (state.state == State::Ready).then(|| queue.remove(home, thread));
     let old = core::mem::replace(&mut state.effective, effective);
-    let rank = state.effective.rank(now);
+    let rank = state.rank(now);
     let running = state.state == State::Running;
     if let Some(thread) = queued {
         queue.insert(home, thread, false, now);
     }
     // A running thread reconsiders its place and its timers.
-    let react = running || queued_beats(&queue, rank, home);
+    let react = running
+        || queued_beats(&queue, rank, home)
+        || state.state == State::Ready
+            && queue.lacks_share_timer(rank, home.running_rank.load(Ordering::Relaxed));
     drop(queue);
     drop(old);
     if react {

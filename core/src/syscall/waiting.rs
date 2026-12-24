@@ -5,10 +5,10 @@ use core::sync::atomic::{AtomicU32, Ordering};
 
 use synordel_abi::{Error, Packet, Rights, signals};
 
-use super::{Arguments, Outcome, caller, handle, small};
+use super::{Arguments, Outcome, caller, handle, leased, small};
 use crate::arch::usercopy;
 use crate::object::event::Event;
-use crate::object::lease::Dependent;
+use crate::object::lease::{self, Dependent};
 use crate::object::port::Port;
 use crate::object::signal::{Observer, Target};
 use crate::object::timer::Timer;
@@ -113,16 +113,26 @@ pub fn unwatch(a: &Arguments) -> Outcome {
 }
 
 pub fn signal(a: &Arguments) -> Outcome {
-    let object: Object = caller().domain.handles.get(handle(a[0]), Rights::SIGNAL)?;
+    let (object, lease): (Object, _) = leased(&caller(), a[0], Rights::SIGNAL)?;
     let (clear, set) = (small(a[1])?, small(a[2])?);
-    let allowed = match object {
-        Object::Event(_) => signals::USER_MASK | signals::SIGNALED,
-        _ => signals::USER_MASK,
+    let (clearable, settable) = match object {
+        Object::Event(_) => {
+            let both = signals::USER_MASK | signals::SIGNALED;
+            (both, both)
+        }
+        // The acknowledgement of a periodic timer: the next expiry is seen.
+        Object::Timer(_) => (signals::USER_MASK | signals::SIGNALED, signals::USER_MASK),
+        _ => (signals::USER_MASK, signals::USER_MASK),
     };
-    if (clear | set) & !allowed != 0 {
+    if clear & !clearable != 0 || set & !settable != 0 {
         return Err(Error::Invalid.into());
     }
-    object.header().signals.update(clear, set);
+    let held = lease::hold(&lease)?;
+    object.header().signals.assign(clear, set);
+    drop(held);
+    if set != 0 {
+        object.header().signals.notify();
+    }
     Ok(0)
 }
 
@@ -133,9 +143,9 @@ pub fn create_port(_: &Arguments) -> Outcome {
 }
 
 pub fn queue(a: &Arguments) -> Outcome {
-    let port: Arc<Port> = caller().domain.handles.get(handle(a[0]), Rights::WRITE)?;
+    let (port, lease): (Arc<Port>, _) = leased(&caller(), a[0], Rights::WRITE)?;
     let packet: Packet = usercopy::read(a[1])?;
-    port.queue(packet)?;
+    port.queue(packet, lease.as_ref())?;
     Ok(0)
 }
 
@@ -181,13 +191,15 @@ pub fn create_timer(_: &Arguments) -> Outcome {
 }
 
 pub fn set_timer(a: &Arguments) -> Outcome {
-    let timer: Arc<Timer> = caller().domain.handles.get(handle(a[0]), Rights::WRITE)?;
+    let (timer, lease): (Arc<Timer>, _) = leased(&caller(), a[0], Rights::WRITE)?;
+    let _held = lease::hold(&lease)?;
     timer.set(a[1], a[2])?;
     Ok(0)
 }
 
 pub fn cancel_timer(a: &Arguments) -> Outcome {
-    let timer: Arc<Timer> = caller().domain.handles.get(handle(a[0]), Rights::WRITE)?;
+    let (timer, lease): (Arc<Timer>, _) = leased(&caller(), a[0], Rights::WRITE)?;
+    let _held = lease::hold(&lease)?;
     timer.cancel();
     Ok(0)
 }

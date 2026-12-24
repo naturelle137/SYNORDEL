@@ -4,7 +4,8 @@ use alloc::sync::Arc;
 use core::sync::atomic::Ordering;
 
 use synordel_abi::{
-    DomainOptions, Error, Profile, Result, Rights, USER_BASE, USER_END, authority, domain_state,
+    DomainOptions, Error, Profile, Result, Rights, USER_BASE, USER_END, authority, domain_flags,
+    domain_state,
 };
 
 use super::{Arguments, Outcome, caller, end_domain, handle, read_name};
@@ -26,10 +27,12 @@ pub fn create(a: &Arguments) -> Outcome {
     } else {
         usercopy::read(a[3])?
     };
-    if options.flags != 0 {
+    if options.flags & !domain_flags::BACKGROUND != 0 {
         return Err(Error::Invalid.into());
     }
-    let domain = Domain::new(name, options.memory_limit, options.handle_limit)?;
+    let ceiling =
+        Effective::ceiling(options.flags & domain_flags::BACKGROUND != 0).min(me.domain.ceiling);
+    let domain = Domain::new(name, options.memory_limit, options.handle_limit, ceiling)?;
     Ok(me.domain.grant(domain, Rights::ALL, lease)?.0.into())
 }
 
@@ -135,7 +138,8 @@ pub fn set_profile(a: &Arguments) -> Outcome {
     if profile.affinity != 0 && profile.affinity & ONLINE.load(Ordering::Relaxed) == 0 {
         return Err(Error::Invalid.into());
     }
-    let effective = Effective::from_profile(&profile, privileged)?;
+    let ceiling = me.domain.ceiling.min(thread.domain.ceiling);
+    let effective = Effective::from_profile(&profile, privileged, ceiling)?;
     thread.set_profile(effective, profile.affinity);
     Ok(0)
 }

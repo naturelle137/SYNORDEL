@@ -62,6 +62,8 @@ struct Region {
     /// What the handle used for mapping would allow.
     limit: Protection,
     lease: Option<Arc<LeaseNode>>,
+    /// Its translations are gone and it is about to leave the map.
+    going: bool,
     _charge: Charge,
 }
 
@@ -221,6 +223,7 @@ impl AddressSpace {
             protection,
             limit,
             lease,
+            going: false,
             _charge: charge,
         };
         if let Err(error) = self.populate(address, &region, address, region.end) {
@@ -290,6 +293,12 @@ impl AddressSpace {
     fn clear(&self, regions: &mut Regions, start: u64, end: u64) {
         // SAFETY: the regions are locked, borders were split before.
         unsafe { paging::unmap_user(self.root, start, end, &mut regions.unlinked) };
+        self.forget(regions, start, end);
+    }
+
+    /// Makes processors forget translations of a range that have been removed
+    /// from the tables.
+    fn forget(&self, regions: &mut Regions, start: u64, end: u64) {
         if regions.unlinked.len() < UNLINKED_LIMIT {
             tlb::shootdown(self, start, end);
         } else {
@@ -349,6 +358,7 @@ impl AddressSpace {
                     protection: region.protection,
                     limit: region.limit,
                     lease: region.lease.clone(),
+                    going: false,
                     _charge: charge,
                 };
                 region.end = at;
@@ -510,20 +520,30 @@ impl AddressSpace {
         paging::translate(self.root, address).is_some()
     }
 
-    /// Unmaps everything whose lease was revoked.
+    /// Unmaps everything whose lease was revoked, with one shootdown for all
+    /// of it: how many mappings there are is up to the borrower.
     pub fn drop_revoked(&self) {
         let mut regions = self.regions.lock();
-        let mut from = 0;
-        loop {
-            let found = regions
-                .map
-                .range(from..)
-                .find(|(_, r)| r.lease.as_ref().is_some_and(|l| l.is_revoked()))
-                .map(|(&base, r)| (base, r.end));
-            let Some((start, end)) = found else { return };
-            self.remove(&mut regions, start, end);
-            from = end;
+        let Regions { map, unlinked, .. } = &mut *regions;
+        let mut span: Option<(u64, u64)> = None;
+        for (&base, region) in map.iter_mut() {
+            if region.lease.as_ref().is_some_and(|l| l.is_revoked()) {
+                region.going = true;
+                // SAFETY: the regions are locked, and a region's borders are
+                // borders of large pages.
+                unsafe { paging::unmap_user(self.root, base, region.end, unlinked) };
+                let start = span.map_or(base, |(start, _)| start);
+                span = Some((start, region.end));
+            }
         }
+        let Some((start, end)) = span else { return };
+        self.forget(&mut regions, start, end);
+        // Only now the memory may go. By the mark, not by the lease: more may
+        // have been revoked meanwhile, whose translations are still there.
+        regions
+            .map
+            .extract_if(start..end, |_, region| region.going)
+            .for_each(drop);
     }
 
     /// Ends the address space. None of its threads runs in it any more.

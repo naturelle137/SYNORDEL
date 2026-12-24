@@ -116,7 +116,13 @@ impl Timer {
         raw::timer_create().map(|raw| Handle::from_raw(raw).into())
     }
 
-    /// Signals at `deadline` and then every `period_ns`, 0 = once.
+    /// Clears SIGNALED, so that the next expiry of a periodic timer is seen.
+    pub fn acknowledge(&self) -> Result<()> {
+        raw::object_signal(self.raw(), signals::SIGNALED, 0)
+    }
+
+    /// Signals at `deadline` and then every `period_ns`, 0 = once. SIGNALED
+    /// stays set until the next [`Self::set`] or [`Self::acknowledge`].
     pub fn set(&self, deadline: Deadline, period_ns: u64) -> Result<()> {
         raw::timer_set(self.raw(), deadline, period_ns)
     }

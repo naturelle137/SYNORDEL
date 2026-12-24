@@ -46,7 +46,7 @@ pub fn lease(a: &Arguments) -> Outcome {
         h.check(Rights::DUPLICATE)?;
         Ok((h.object().clone(), h.reduced(rights)?, h.lease().clone()))
     })?;
-    let node = LeaseNode::new(parent)?;
+    let node = LeaseNode::new(parent, &me.domain.account)?;
     let lease = Lease::new(node.clone())?;
     let derived = Handle::new(object, rights, Some(node));
     insert_pair(

@@ -15,6 +15,7 @@ use super::lease::{Dependent, LeaseNode};
 use super::{Handle, Header, Object};
 use crate::arch::usercopy;
 use crate::mm::memory::{Account, Charge};
+use crate::mm::{compact_list, compact_queue};
 use crate::sched::wait::{WaitToken, Wake};
 use crate::sched::{self, Thread};
 use crate::sync::SpinLock;
@@ -284,6 +285,14 @@ impl End {
         self.side == other.side && Arc::ptr_eq(&self.pair, &other.pair)
     }
 
+    /// Messages and calls the queue of this end has room for, for the
+    /// self-test.
+    pub fn capacity(&self) -> (usize, usize) {
+        let sides = self.pair.sides.lock();
+        let side = &sides[self.side];
+        (side.queue.capacity(), side.calls.capacity())
+    }
+
     /// The calling thread waits for messages here, so the first request can
     /// lend it the caller's profile before it has read anything.
     pub fn expect_reader(&self) {
@@ -332,16 +341,24 @@ impl End {
     }
 
     /// Queues a message for the peer, or hands it to the call it answers.
-    /// On failure the message comes back unchanged.
-    pub fn write(&self, message: Box<Message>) -> core::result::Result<(), (Error, Box<Message>)> {
+    /// On failure the message comes back unchanged. `lease`: what the
+    /// capability depends on; after its revocation nothing is sent any more.
+    pub fn write(
+        &self,
+        message: Box<Message>,
+        lease: Option<&Arc<LeaseNode>>,
+    ) -> core::result::Result<(), (Error, Box<Message>)> {
         let mut found = Vec::new();
-        let result = if message.channels() == 0 {
-            self.push(message)
-        } else {
-            let _topology = TOPOLOGY.lock();
-            match self.peer().check_cycle(&message, &mut found) {
-                Ok(()) => self.push(message),
-                Err(error) => Err((error, message)),
+        let result = match lease.map(|l| l.hold()).transpose() {
+            Err(error) => Err((error, message)),
+            // Held until the message is in place.
+            Ok(_held) if message.channels() == 0 => self.push(message),
+            Ok(_held) => {
+                let _topology = TOPOLOGY.lock();
+                match self.peer().check_cycle(&message, &mut found) {
+                    Ok(()) => self.push(message),
+                    Err(error) => Err((error, message)),
+                }
             }
         };
         self.announce(result?);
@@ -365,6 +382,7 @@ impl End {
             && let Some(at) = side.calls.iter().position(|c| c.transaction == transaction)
         {
             let call = side.calls.swap_remove(at);
+            compact_list(&mut side.calls);
             *call.answer.lock() = Some(message);
             return Ok(Some(call));
         }
@@ -420,6 +438,7 @@ impl End {
             return Err(ReadError::TooSmall(first.info()));
         }
         let mut message = side.queue.pop_front().expect("just seen");
+        compact_queue(&mut side.queue);
         side.channels -= message.channels();
         if side.queue.is_empty() {
             self.header().signals.assign(signals::READABLE, 0);
@@ -540,7 +559,7 @@ impl End {
         if let Some(server) = server.filter(|s| !Arc::ptr_eq(s, &me)) {
             call.lend(&server);
         }
-        if let Err((error, mut message)) = self.write(message) {
+        if let Err((error, mut message)) = self.write(message, lease) {
             self.end_call(&call);
             me.disarm(token);
             message.call = None;
@@ -563,7 +582,9 @@ impl End {
             let mut sides = self.pair.sides.lock();
             let calls = &mut sides[self.side].calls;
             let found = calls.iter().position(|c| Arc::ptr_eq(c, call));
-            found.map(|at| calls.swap_remove(at))
+            let removed = found.map(|at| calls.swap_remove(at));
+            compact_list(calls);
+            removed
         };
         drop(removed);
         call.finish();

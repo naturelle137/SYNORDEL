@@ -4,12 +4,12 @@ use alloc::sync::Arc;
 
 use synordel_abi::{Error, Result, Rights, authority};
 
-use super::{Arguments, Outcome, caller, handle, small};
+use super::{Arguments, Outcome, caller, handle, leased, small};
 use crate::arch::usercopy;
 use crate::object::authority::Authority;
 use crate::object::interrupt::Interrupt;
 use crate::object::io_ports::IoPorts;
-use crate::object::lease::LeaseNode;
+use crate::object::lease::{self, LeaseNode};
 use crate::sched::Current;
 
 /// Requires an authority with all of `bits`. What is created with it carries
@@ -47,8 +47,13 @@ pub fn create_line_interrupt(a: &Arguments) -> Outcome {
 }
 
 pub fn acknowledge(a: &Arguments) -> Outcome {
-    let interrupt: Arc<Interrupt> = caller().domain.handles.get(handle(a[0]), Rights::WRITE)?;
-    interrupt.acknowledge();
+    let (interrupt, lease): (Arc<Interrupt>, _) = leased(&caller(), a[0], Rights::WRITE)?;
+    let held = lease::hold(&lease)?;
+    let again = interrupt.acknowledge();
+    drop(held);
+    if again {
+        interrupt.header.signals.notify();
+    }
     Ok(0)
 }
 
@@ -60,12 +65,14 @@ pub fn create_ports(a: &Arguments) -> Outcome {
 }
 
 pub fn read_port(a: &Arguments) -> Outcome {
-    let ports: Arc<IoPorts> = caller().domain.handles.get(handle(a[0]), Rights::READ)?;
+    let (ports, lease): (Arc<IoPorts>, _) = leased(&caller(), a[0], Rights::READ)?;
+    let _held = lease::hold(&lease)?;
     Ok(ports.read(a[1], a[2])?)
 }
 
 pub fn write_port(a: &Arguments) -> Outcome {
-    let ports: Arc<IoPorts> = caller().domain.handles.get(handle(a[0]), Rights::WRITE)?;
+    let (ports, lease): (Arc<IoPorts>, _) = leased(&caller(), a[0], Rights::WRITE)?;
+    let _held = lease::hold(&lease)?;
     ports.write(a[1], a[2], a[3])?;
     Ok(0)
 }

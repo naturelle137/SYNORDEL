@@ -129,11 +129,14 @@ impl Interrupt {
         self.header.signals.notify();
     }
 
-    pub fn acknowledge(&self) {
-        let again = {
+    /// Returns whether another one has arrived; the caller then announces the
+    /// signals.
+    #[must_use]
+    pub fn acknowledge(&self) -> bool {
+        {
             let mut state = self.state.lock();
             if state.released {
-                return;
+                return false;
             }
             let again = core::mem::take(&mut state.again);
             state.pending = again;
@@ -144,9 +147,6 @@ impl Interrupt {
                 ioapic::set_masked(gsi, false);
             }
             again
-        };
-        if again {
-            self.header.signals.notify();
         }
     }
 

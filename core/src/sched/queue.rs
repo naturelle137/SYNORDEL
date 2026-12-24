@@ -4,7 +4,7 @@ use alloc::sync::Arc;
 use core::sync::atomic::Ordering;
 
 use super::budget::{DEADLINE_RANK, LEVELS};
-use super::{DEFER, IDLE, Thread, timerq};
+use super::{DEFER, IDLE, SHARE_PERIOD, SHARE_SLICE, Thread, timerq};
 use crate::arch::percpu::{self, PerCpu};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -23,6 +23,11 @@ pub enum State {
 /// List index of threads with a deadline budget.
 const DEADLINE: usize = LEVELS;
 const NOWHERE: u8 = u8::MAX;
+/// Lists of `Background`, which runs only on otherwise idle processors and has
+/// no minimum share.
+const BACKGROUND_LISTS: u64 = 0xffff;
+/// Lowest rank with a minimum share.
+const FIRST_SHARED: u32 = 17;
 
 /// Place in a list; the list owns one reference to the thread.
 pub struct Links {
@@ -66,6 +71,10 @@ pub struct RunQueue {
     defer_until: u64,
     /// That time has passed: others may take even a single waiting thread.
     offered: bool,
+    /// No starved thread is served before this.
+    share_at: u64,
+    /// The timer will look for starved threads.
+    share_armed: bool,
     /// Handed to `finish_switch`.
     pub leaving: Option<Arc<Thread>>,
     pub relocate: bool,
@@ -92,6 +101,8 @@ impl RunQueue {
             sliced: false,
             defer_until: 0,
             offered: false,
+            share_at: 0,
+            share_armed: false,
             leaving: None,
             relocate: false,
         }
@@ -119,7 +130,11 @@ impl RunQueue {
         let state = unsafe { &mut *thread.state.get() };
         debug_assert_eq!(state.links.list, NOWHERE);
         state.state = State::Ready;
-        let rank = state.effective.rank(now);
+        if state.waiting_since == 0 {
+            state.waiting_since = now;
+            state.ran = 0;
+        }
+        let rank = state.rank(now);
         let index = if rank == DEADLINE_RANK {
             DEADLINE
         } else {
@@ -267,6 +282,41 @@ impl RunQueue {
         }
     }
 
+    /// The thread of a rank below `below` that has waited longest and is owed
+    /// a share, with the time from which on it is. Threads with a budget have
+    /// their guarantee already.
+    fn starved(&self, below: u32) -> Option<(*const Thread, u64)> {
+        let below = below.min(DEADLINE_RANK);
+        if below <= FIRST_SHARED {
+            return None;
+        }
+        let mut left = self.occupied & ((1u64 << (below - 1)) - 1) & !BACKGROUND_LISTS;
+        let mut longest: Option<(*const Thread, u64)> = None;
+        while left != 0 {
+            let index = left.ilog2() as usize;
+            left &= !(1 << index);
+            let mut at = self.lists[index].head;
+            while !at.is_null() {
+                // SAFETY: queued threads are alive and protected.
+                let state = unsafe { &*(*at).state.get() };
+                if state.effective.budget.is_none() {
+                    if longest.is_none_or(|(_, since)| state.waiting_since < since) {
+                        longest = Some((at, state.waiting_since));
+                    }
+                    break;
+                }
+                at = state.links.next;
+            }
+        }
+        longest.map(|(thread, since)| (thread, self.share_at.max(since + SHARE_PERIOD)))
+    }
+
+    /// Whether a thread of `rank` queued behind `running` could wait for ever
+    /// because no timer is set for its share.
+    pub fn lacks_share_timer(&self, rank: u32, running: u32) -> bool {
+        !self.share_armed && (FIRST_SHARED..running).contains(&rank)
+    }
+
     /// Takes the thread to run next, from here or from another processor.
     pub fn choose(&mut self, this: &PerCpu, now: u64) -> Arc<Thread> {
         self.refill(this, now);
@@ -279,6 +329,19 @@ impl RunQueue {
         }
         if best == 0 {
             return self.idle.clone().expect("set by `begin`");
+        }
+        if best != DEADLINE_RANK
+            && let Some((starved, due)) = self.starved(best)
+            && now >= due
+        {
+            // SAFETY: just found in this queue.
+            let thread = unsafe { self.unlink(this, starved) };
+            // SAFETY: protected by the lock we hold.
+            let state = unsafe { &mut *thread.state.get() };
+            state.boosted = true;
+            state.slice = SHARE_SLICE;
+            self.share_at = now + SHARE_PERIOD;
+            return thread;
         }
         let head = self.lists[best as usize - 1].head;
         // SAFETY: the head of a non-empty list.
@@ -317,6 +380,10 @@ impl RunQueue {
         // SAFETY: protected by the lock we hold.
         let state = unsafe { &mut *current.state.get() };
         state.slice = state.slice.saturating_sub(time);
+        state.ran = state.ran.saturating_add(time);
+        if state.ran >= SHARE_SLICE {
+            state.waiting_since = 0;
+        }
         if let Some(budget) = &state.effective.budget {
             budget.consume(time);
         }
@@ -333,18 +400,26 @@ impl RunQueue {
         let rank = if current.is_idle() {
             0
         } else {
-            state.effective.rank(now)
+            state.rank(now)
         };
         // The rank changes when a budget runs out or is refilled.
         this.running_rank.store(rank, Ordering::Relaxed);
         let best = self.best_rank();
-        best > rank || (best == rank && rank != 0 && rank != DEADLINE_RANK && state.slice == 0)
+        best > rank
+            || (best == rank && rank != 0 && rank != DEADLINE_RANK && state.slice == 0)
+            || state.boosted && state.slice == 0
+            || rank != 0
+                && rank != DEADLINE_RANK
+                && self
+                    .starved(rank.max(best))
+                    .is_some_and(|(_, due)| now >= due)
     }
 
     /// Programs the timer for the next decision after `next` starts to run.
     pub fn schedule_timer(&mut self, this: &PerCpu, next: &Arc<Thread>, now: u64) {
         let mut at = u64::MAX;
         self.sliced = false;
+        self.share_armed = false;
         if self.ready == 0 {
             self.defer_until = 0;
             self.offered = false;
@@ -352,11 +427,13 @@ impl RunQueue {
         if !next.is_idle() {
             // SAFETY: protected by the lock we hold.
             let state = unsafe { &*next.state.get() };
-            let rank = state.effective.rank(now);
+            let rank = state.rank(now);
             if rank == DEADLINE_RANK {
                 if let Some(budget) = &state.effective.budget {
                     at = now + budget.left();
                 }
+                // Looked at again when the budget is used up.
+                self.share_armed = true;
             } else {
                 if let Some(budget) = &state.effective.budget {
                     at = budget.deadline();
@@ -364,6 +441,13 @@ impl RunQueue {
                 if self.occupied & 1 << (rank - 1) != 0 {
                     self.sliced = true;
                     at = at.min(now + state.slice);
+                }
+                if state.boosted {
+                    at = at.min(now + state.slice);
+                }
+                if let Some((_, due)) = self.starved(rank.max(self.best_rank())) {
+                    self.share_armed = true;
+                    at = at.min(due);
                 }
             }
             if self.ready != 0 {

@@ -108,9 +108,11 @@ framebuffer without EXECUTE, the bundle of `init` without WRITE.
 - **Domains:** `TERMINATED` is signalled after handles, mappings and threads
   are gone. The exit code of a faulted domain is the exception number.
 - **Memory** sizes are rounded up to pages. It stays charged to the domain that
-  created it, whoever holds it. Page tables, kernel stacks, mappings, queued
-  messages with their handles, and the watches and packets of a port count too.
-  Small objects do not: the number of handles bounds them. First touch beyond
+  created it, whoever holds it. Page tables, kernel stacks, mappings, the frame
+  list of each 2 MiB of lazy memory, lease nodes, queued messages with their
+  handles, and the watches and packets of a port count too. Small objects do
+  not: the number of handles bounds them, and emptied queues and observer lists
+  give their room back. First touch beyond
   the budget is a fault ("out of memory").
 - **Mappings:** automatic placement leaves an unmapped page on both sides.
   `FIXED` over an existing mapping: `Exists`. `memory_protect` needs a range
@@ -121,12 +123,16 @@ framebuffer without EXECUTE, the bundle of `init` without WRITE.
 - **Leases:** everything obtained through a leased handle (copies, slices,
   created objects) ends with the lease. When `lease_revoke` returns, nobody can
   use the memory any more: mappings are gone, also one that was just being
-  made, and a `memory_read` or `memory_write` in progress has ended with
-  `Revoked`. Waits and calls in progress return `Revoked`; a watch delivers a
-  packet with `signals::REVOKED`.
+  made (one shootdown per address space), and a `memory_read` or `memory_write`
+  in progress has ended with `Revoked`. Waits and calls in progress return
+  `Revoked`; a watch delivers a packet with `signals::REVOKED`. No
+  `channel_write`, `port_queue`, `object_signal`, `timer_set`, `timer_cancel`,
+  `interrupt_ack` or port access takes effect after the return. Calls that
+  manage a domain or thread check once, at their start.
 - **Watches** live by object and key: a second one is `Exists` until the packet
   of the first was delivered. Ports cannot be watched (`Unsupported`). At most
-  1024 watches and waits per object (`Full`).
+  1024 watches and waits per object (`Full`), but each domain has 16 whatever
+  others have taken.
 - **Channels:** a message that would make a channel end hold itself, directly
   or over other queued ends, is refused with `Invalid`. The check gives up with
   `Full` after about 1300 queued messages and channel ends. An unread message
@@ -143,7 +149,12 @@ framebuffer without EXECUTE, the bundle of `init` without WRITE.
   so a driver may be woken once more after it has served everything.
 - **Timers:** the period is at least 50 µs, and all periodic timers of a domain
   together may expire 50 000 times a second (`Full`). SIGNALED stays set until
-  the next `timer_set`.
+  the next `timer_set` or until `object_signal` clears it, which a periodic
+  timer needs to show its next expiry.
+- **Ceiling:** a domain created with `domain_flags::BACKGROUND` stays in
+  `Background`: its threads start there and get no higher without `SCHEDULING`.
+  Domains it creates inherit the ceiling. The program loader sets it for
+  components of that class.
 - **`Class::Deadline`:** 0.5 ms ≤ period ≤ 1 s. With its budget used up the
   thread competes as `Normal` with its priority until the next period. All
   budgets together may reserve 80 % of the processors (`Full`).
@@ -156,8 +167,11 @@ framebuffer without EXECUTE, the bundle of `init` without WRITE.
 
 ## Scheduling
 
-Strict ranks: deadline threads (earliest period end first), then the classes
-with 16 priorities each. Ranks above `Normal` with the default priority 8 need
+Ranks: deadline threads (earliest period end first), then the classes with 16
+priorities each. The higher rank runs, but a `Normal` or `Interactive` thread
+kept waiting for 20 ms gets 2 ms of its processor, one such grant per processor
+in 20 ms, shared by all who starve. `Background` has no such share, and threads
+with a budget have their budget. Ranks above `Normal` with the default priority 8 need
 the authority `SCHEDULING`. Round robin within a rank, 4 ms, only programmed
 when somebody waits: no periodic tick. A woken thread stays on the processor of its
 waker for up to 50 µs, because callers usually sleep right after waking the
@@ -176,7 +190,8 @@ Order, outermost first:
 
 1. `Mutex`: regions of an address space
 2. life of a domain → handle table
-3. lease node → frame table of a memory object
+3. lease node → frame table of a memory object, channel topology and pair,
+   port, timer object, run queue (operations held under their lease)
 4. channel topology (only when channel ends are queued) → channel pair → answer
    of a call
 5. lending of a call → inheritance of a thread
@@ -195,7 +210,7 @@ released, so firing a watch never nests object locks.
 - No IOMMU: a driver with the authority for DMA can reach all memory.
 - No address space identifiers (PCID); a switch between domains flushes the
   TLB. 2 MiB pages only for contiguous and physical memory.
-- A `Mutex` (page tables of one domain) does not pass priority on. That
-  includes `lease_revoke`, which waits for a thread of the borrower that is
-  changing its mappings, however low its rank.
+- A `Mutex` (page tables of one domain) lends the waiters' profiles to its
+  holder, so `lease_revoke` does not wait behind middle ranks. A profile a
+  waiter inherits while it already waits is not passed on.
 - At most 64 processors, no NUMA placement, no hot plug, no suspend.

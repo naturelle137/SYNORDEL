@@ -20,6 +20,7 @@ use crate::object::Handle;
 use crate::object::authority::Authority;
 use crate::object::channel::{self, Message};
 use crate::object::domain::{Domain, Name};
+use crate::sched::budget::Effective;
 use crate::sched::{Entry, Thread};
 use crate::screen::Page;
 use crate::sync::Once;
@@ -146,7 +147,8 @@ pub fn start(platform: &Platform) -> core::result::Result<(), &'static str> {
     let program = find(bundle, PROGRAM)?;
     let failed = |_: Error| "out of memory";
 
-    let domain = Domain::new(Name::new("init"), 0, 0).map_err(failed)?;
+    let ceiling = Effective::ceiling(false);
+    let domain = Domain::new(Name::new("init"), 0, 0, ceiling).map_err(failed)?;
     INIT.store(domain.header.koid, Ordering::Relaxed);
     let entry = elf::load(&domain, &domain.account, program)?;
     let stack = Memory::new(STACK, false, &domain.account).map_err(failed)?;
@@ -174,7 +176,8 @@ pub fn start(platform: &Platform) -> core::result::Result<(), &'static str> {
     )
     .map_err(failed)?;
     let end: channel::End = ours.typed().map_err(failed)?;
-    end.write(message).map_err(|(error, _)| failed(error))?;
+    end.write(message, None)
+        .map_err(|(error, _)| failed(error))?;
     // Closing our end leaves the message readable.
     drop((end, ours));
 

@@ -39,6 +39,10 @@ pub const CROWD: u64 = 12;
 /// Tries to make the kernel spend more on it than its budget allows, without
 /// touching any memory.
 pub const HOARDER: u64 = 13;
+/// Takes every place an event it is given has, reports the number and stays.
+pub const CROWDER: u64 = 14;
+/// Reports what it may and may not set its own profile to.
+pub const CLIMBER: u64 = 15;
 
 pub mod fault {
     pub const NULL_READ: u8 = 0;
@@ -78,6 +82,8 @@ pub fn run(channel: u64, part: u64) -> ! {
         COLLECTOR => collector(channel),
         CROWD => crowd(),
         HOARDER => hoarder(),
+        CROWDER => crowder(channel),
+        CLIMBER => climber(channel),
         _ => 99,
     };
     let _ = domain_exit(code);
@@ -352,6 +358,35 @@ fn hoarder() -> u64 {
     if maps.is_none() || memory_unmap(own, range.0, range.1 - range.0).is_err() {
         return 2;
     }
+    // Chains of leases, of which only the far end keeps a handle.
+    let Ok(event) = event_create() else { return 8 };
+    let mut ends = [0; 1024];
+    let mut built = 0;
+    let chains = until_no_memory(|number| {
+        let mut end = handle_duplicate(event, SAME)?;
+        for _ in 0..32 {
+            let mut pair = [RawHandle::INVALID; 2];
+            let leased = handle_lease(end, SAME, at_mut(&mut pair));
+            if let Err(error) = leased {
+                handle_close(end)?;
+                return Err(error);
+            }
+            handle_close(end)?;
+            handle_close(pair[1].0.into())?;
+            end = pair[0].0.into();
+        }
+        ends[number as usize % ends.len()] = end;
+        built += 1;
+        Ok(0)
+    });
+    // 2 MiB hold less than 300 chains of 32 nodes.
+    if chains.is_none() || built >= 300 {
+        return 9;
+    }
+    for end in ends.iter().take(built) {
+        let _ = handle_close(*end);
+    }
+    let _ = handle_close(event);
     let Ok(port) = port_create() else { return 3 };
     let events = [(); 60].map(|()| event_create().unwrap_or(0));
     let signaled = signals::SIGNALED.into();
@@ -473,4 +508,45 @@ fn collector(channel: u64) -> u64 {
     }
     let _ = send(channel, &count.to_le_bytes(), &[]);
     0
+}
+
+fn crowder(channel: u64) -> u64 {
+    let mut buffer = [0u8; 8];
+    let Ok((_, event)) = receive_blocking(channel, &mut buffer) else {
+        return 1;
+    };
+    let Ok(port) = port_create() else { return 2 };
+    let mut taken = 0u64;
+    loop {
+        match object_watch(port, event, taken, signals::SIGNALED.into()) {
+            Ok(_) => taken += 1,
+            Err(Error::Full) => break,
+            Err(_) => return 3,
+        }
+    }
+    if send(channel, &taken.to_le_bytes(), &[]).is_err() {
+        return 4;
+    }
+    let _ = receive_blocking(channel, &mut buffer);
+    0
+}
+
+fn climber(channel: u64) -> u64 {
+    let Ok(me) = thread_self() else { return 1 };
+    let set = |class, priority| {
+        let profile = profile(class, priority, 0);
+        thread_set_profile(me, 0, at(&profile)).map(|_| ())
+    };
+    // One bit per step that went as it must for a background domain.
+    let steps = [
+        set(Class::Background, 15) == Ok(()),
+        set(Class::Normal, 0) == Err(Error::Denied),
+        set(Class::Normal, 8) == Err(Error::Denied),
+        set(Class::Background, 0) == Ok(()),
+    ];
+    let passed = steps
+        .iter()
+        .enumerate()
+        .fold(0u8, |all, (step, ok)| all | u8::from(*ok) << step);
+    u64::from(send(channel, &[passed], &[]).is_err())
 }

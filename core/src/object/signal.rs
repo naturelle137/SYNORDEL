@@ -9,13 +9,18 @@ use synordel_abi::{Error, Result};
 use super::Object;
 use super::lease::Registration;
 use super::port::Port;
-use crate::sched::Thread;
+use crate::mm::compact_queue;
 use crate::sched::wait::{WaitToken, Wake};
+use crate::sched::{self, Thread};
 use crate::sync::{Once, SpinLock};
 
 /// Those who wait for one object, together. They are searched with interrupts
 /// off.
 const OBSERVER_LIMIT: usize = 1024;
+/// Places each domain has beyond that: others who share an object cannot keep
+/// its owner from waiting for it. Domains need an authority to be created, so
+/// the list stays bounded.
+pub const OBSERVER_RESERVE: usize = 16;
 
 /// Somebody interested in signals of one object.
 pub struct Observer {
@@ -86,7 +91,14 @@ pub struct Signals {
     /// With a copy of their masks: every change of the bits searches the whole
     /// list, for timers in the interrupt handler, and must not have to look
     /// at a thousand observers all over the heap for that.
-    observers: SpinLock<VecDeque<(u32, Arc<Observer>)>>,
+    observers: SpinLock<VecDeque<Entry>>,
+}
+
+struct Entry {
+    mask: u32,
+    /// Koid of the domain that observes.
+    domain: u64,
+    observer: Arc<Observer>,
 }
 
 impl Signals {
@@ -130,13 +142,14 @@ impl Signals {
             let (observer, bits) = {
                 let mut observers = self.observers.lock();
                 let bits = self.bits();
-                let Some(at) = observers.iter().position(|(mask, _)| mask & bits != 0) else {
+                let Some(at) = observers.iter().position(|e| e.mask & bits != 0) else {
                     return true;
                 };
                 if *left == 0 {
                     return false;
                 }
-                let (_, observer) = observers.remove(at).expect("just found");
+                let observer = observers.remove(at).expect("just found").observer;
+                compact_queue(&mut observers);
                 (observer, bits)
             };
             *left -= 1;
@@ -154,17 +167,24 @@ impl Signals {
 
     /// Registers an observer; fires at once if a bit is set already.
     pub fn observe(&self, observer: &Arc<Observer>) -> Result<()> {
+        let domain = sched::current().domain.header.koid;
         let bits = {
             let mut observers = self.observers.lock();
             // The setter changes the bits first and takes this lock second,
             // so either it finds the observer or we find the bits.
             let bits = self.bits();
             if observer.mask & bits == 0 {
-                if observers.len() >= OBSERVER_LIMIT {
+                if observers.len() >= OBSERVER_LIMIT
+                    && observers.iter().filter(|e| e.domain == domain).count() >= OBSERVER_RESERVE
+                {
                     return Err(Error::Full);
                 }
                 observers.try_reserve(1).map_err(|_| Error::NoMemory)?;
-                observers.push_back((observer.mask, observer.clone()));
+                observers.push_back(Entry {
+                    mask: observer.mask,
+                    domain,
+                    observer: observer.clone(),
+                });
                 return Ok(());
             }
             bits
@@ -176,17 +196,25 @@ impl Signals {
     /// Removes an observer that has not fired.
     pub fn forget(&self, observer: &Arc<Observer>) {
         let mut observers = self.observers.lock();
-        let found = observers.iter().position(|(_, o)| Arc::ptr_eq(o, observer));
+        let found = observers
+            .iter()
+            .position(|e| Arc::ptr_eq(&e.observer, observer));
         // Drop outside of the lock.
         let removed = found.and_then(|at| observers.swap_remove_back(at));
+        compact_queue(&mut observers);
         drop(observers);
         drop(removed);
+    }
+
+    /// Observers the list has room for, for the self-test.
+    pub fn capacity(&self) -> usize {
+        self.observers.lock().capacity()
     }
 
     /// The last capability is gone: threads stop waiting, watches vanish.
     pub fn cancel(&self) {
         let observers = core::mem::take(&mut *self.observers.lock());
-        for (_, observer) in &observers {
+        for Entry { observer, .. } in &observers {
             match &observer.target {
                 Target::Thread(thread, token) => {
                     thread.wake(*token, Wake::Cancelled);

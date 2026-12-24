@@ -52,13 +52,17 @@ fn count_message(me: &Current) {
 pub fn write(a: &Arguments) -> Outcome {
     let me = caller();
     let table = &me.domain.handles;
-    let end: End = table.get(handle(a[0]), Rights::WRITE)?;
+    let (end, lease) = table.with(handle(a[0]), |h| {
+        let end = h.typed::<End>()?;
+        h.check(Rights::WRITE)?;
+        Ok((end, h.lease().clone()))
+    })?;
     let mut message = Message::from_user(a[1], a[2] as usize, a[4] as usize, &me.domain.account)?;
     let transfer = Transfer::read(a[3], a[4])?;
     if transfer.count != 0 {
         message.handles = table.take(transfer.raws())?;
     }
-    match end.write(message) {
+    match end.write(message, lease.as_ref()) {
         Ok(()) => {
             if transfer.count != 0 {
                 table.moved(transfer.raws());

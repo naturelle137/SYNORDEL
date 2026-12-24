@@ -104,8 +104,13 @@ impl Drop for Charge {
     }
 }
 
-/// Frames of lazily filled memory: chunks of 512 entries, 0 = no frame yet.
-type Chunks = Vec<Option<Box<[u64; CHUNK]>>>;
+/// Frames of lazily filled memory: chunks of up to 512 entries, 0 = no frame
+/// yet. A chunk comes with the first page in it and is charged like one.
+type Chunks = Vec<Option<Box<[u64]>>>;
+
+fn chunk_bytes(chunk: &[u64]) -> u64 {
+    size_of_val(chunk) as u64
+}
 
 enum Backing {
     /// Zeroed frames, allocated on first touch.
@@ -138,6 +143,7 @@ impl Drop for Store {
         match &self.backing {
             Backing::Lazy(chunks) => {
                 let chunks = core::mem::take(&mut *chunks.lock());
+                released += chunks.iter().flatten().map(|c| chunk_bytes(c)).sum::<u64>();
                 for frame in chunks.iter().flatten().flat_map(|c| c.iter()) {
                     if *frame != 0 {
                         // SAFETY: allocated by `frame_at`, see above.
@@ -343,14 +349,14 @@ impl Memory {
         let slot = &mut table[page / CHUNK];
         let chunk = match slot {
             Some(chunk) => chunk,
-            None => match Box::try_new([0; CHUNK]) {
+            None => match Self::new_chunk(account, self.store.pages, page / CHUNK) {
                 Ok(chunk) => slot.insert(chunk),
-                Err(_) => {
+                Err(error) => {
                     drop(table);
                     account.release(PAGE);
                     // SAFETY: allocated above and not published.
                     unsafe { frames::free(frame, 0) };
-                    return Err(Error::NoMemory);
+                    return Err(error);
                 }
             },
         };
@@ -372,6 +378,19 @@ impl Memory {
             physical: frame,
             mode: CacheMode::WriteBack,
         })
+    }
+
+    /// The list of chunk `index` of a store with `pages` pages.
+    fn new_chunk(account: &Account, pages: u64, index: usize) -> Result<Box<[u64]>> {
+        let len = (pages - (index * CHUNK) as u64).min(CHUNK as u64) as usize;
+        let mut chunk = Vec::new();
+        account.charge((len * size_of::<u64>()) as u64)?;
+        if chunk.try_reserve_exact(len).is_err() {
+            account.release((len * size_of::<u64>()) as u64);
+            return Err(Error::NoMemory);
+        }
+        chunk.resize(len, 0);
+        Ok(chunk.into_boxed_slice())
     }
 
     /// Whether the kernel can reach the content through the physical map.

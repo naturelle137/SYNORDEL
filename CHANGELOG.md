@@ -5,6 +5,10 @@ publishes it as release notes. Only what a user notices.
 
 ## Unreleased
 
+- A program that misbehaves can no longer bring the system to a standstill: one
+  that computes without end leaves the services a share of the processor,
+  background work stays in the background, and nothing lets it take much more
+  memory than its limit.
 - A damaged sector under one of the two entry points of the object store no
   longer hides your objects; Synordel tells you that the disk is failing.
 - One program can no longer use up the object store, so that the others stop

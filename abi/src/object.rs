@@ -157,10 +157,20 @@ pub struct DomainOptions {
     pub memory_limit: u64,
     /// Handle table bound, 0 = kernel default.
     pub handle_limit: u32,
+    /// [`domain_flags`].
     pub flags: u32,
 }
 
-/// Scheduling class; lower number is served first.
+pub mod domain_flags {
+    /// Ceiling of the domain: without the authority `SCHEDULING` its threads
+    /// cannot leave `Class::Background`, and new ones start there. A domain
+    /// created by such a domain is held to it too.
+    pub const BACKGROUND: u32 = 1 << 0;
+}
+
+/// Scheduling class; lower number is served first. A thread of `Normal` or
+/// `Interactive` that is kept waiting by higher ranks still gets a small share
+/// of its processor.
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Class {
