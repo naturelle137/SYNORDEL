@@ -522,7 +522,10 @@ impl Client {
             let has_undo = done.undo.is_some();
             let entry = self.entry(action, &done.summary, true, done.undo);
             let token = self.hub.audit.add(entry);
-            self.hub.stuck.borrow_mut().clear();
+            // An agent that only looks around changes nothing about it.
+            if !observes {
+                self.hub.stuck.borrow_mut().clear();
+            }
             if has_undo { token } else { 0 }
         };
         Ok(Outcome {

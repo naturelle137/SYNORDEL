@@ -673,6 +673,21 @@ fn undo_goes_on_with_what_was_before() {
         run(&user, "system.theme", &[("theme", text("light"))]).await;
         set("dark").await.unwrap();
         assert!(undo().await.is_err());
+        // An agent that looks around in the meantime has done nothing.
+        run(
+            &user,
+            "object.rename",
+            &[object.clone(), ("name", text("D"))],
+        )
+        .await;
+        run(&user, "system.theme", &[("theme", text("light"))]).await;
+        set("dark").await.unwrap();
+        assert!(undo().await.is_err());
+        let given = mandate(&["object.find"], Effect::Observe);
+        let agent = user.delegate(&given).await.unwrap().actions.into_client();
+        run(&agent, "object.find", &[]).await;
+        undo().await.unwrap();
+        assert_eq!(system.store.info(id).await.unwrap().name, "A");
         run(&user, "object.rename", &[object, ("name", text("C"))]).await;
         undo().await.unwrap();
         assert_eq!(system.store.info(id).await.unwrap().name, "A");
