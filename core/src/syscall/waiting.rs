@@ -127,11 +127,9 @@ pub fn signal(a: &Arguments) -> Outcome {
 }
 
 pub fn create_port(_: &Arguments) -> Outcome {
-    Ok(caller()
-        .domain
-        .grant(Port::new()?, Rights::ALL, None)?
-        .0
-        .into())
+    let me = caller();
+    let port = Port::new(&me.domain.account)?;
+    Ok(me.domain.grant(port, Rights::ALL, None)?.0.into())
 }
 
 pub fn queue(a: &Arguments) -> Outcome {

@@ -6,7 +6,7 @@ use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
 use synordel_abi::{Class, Error, FOREVER, Packet, Profile, Rights, Syscall, signals};
 
-use super::{Done, NORMAL, Outcome, check, ok, spawn};
+use super::{Done, NORMAL, Outcome, check, kernel_account, ok, spawn};
 use crate::arch::{cpu, percpu, time};
 use crate::mm::PAGE;
 use crate::mm::aspace::{Placement, Protection};
@@ -30,7 +30,7 @@ fn quiet_cpu() -> u64 {
 pub fn timer() -> Outcome {
     let timer = ok!(Timer::new());
     let owner = Handle::new(timer.clone(), Rights::ALL, None);
-    let port = ok!(Port::new());
+    let port = ok!(Port::new(kernel_account()));
     let _port_owner = Handle::new(port.clone(), Rights::ALL, None);
     let mut out = [Packet::default()];
     let mut expect = |after: u64| -> Outcome {
@@ -412,7 +412,7 @@ pub fn inheritance() -> Outcome {
     let server = spawn(
         |shared: &Shared| {
             let end: channel::End = shared.server.typed().expect("a channel");
-            let port = Port::new().expect("memory");
+            let port = Port::new(kernel_account()).expect("memory");
             let _owner = Handle::new(port.clone(), Rights::ALL, None);
             port.watch(shared.server.object(), None, 0, signals::READABLE)
                 .expect("watch");
@@ -556,7 +556,7 @@ pub fn exits() -> Outcome {
         ok!(domain.start_thread(thread, entry));
     }
     ok!(memory.write(PAGE, &[1]));
-    let port = ok!(Port::new());
+    let port = ok!(Port::new(kernel_account()));
     let _owner = Handle::new(port.clone(), Rights::ALL, None);
     let ended = Handle::new(domain.clone(), Rights::ALL, None);
     ok!(port.watch(ended.object(), None, 0, signals::TERMINATED));

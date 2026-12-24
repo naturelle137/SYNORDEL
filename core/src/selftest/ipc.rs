@@ -7,7 +7,7 @@ use synordel_abi::{
     CHANNEL_QUEUE_LIMIT, Error, FOREVER, Packet, PacketKind, RawHandle, Rights, signals,
 };
 
-use super::{Done, NORMAL, Outcome, check, ok, spawn};
+use super::{Done, NORMAL, Outcome, check, kernel_account, ok, spawn};
 use crate::mm::PAGE;
 use crate::mm::aspace::{Access, AddressSpace, Placement, Protection};
 use crate::mm::memory::{Account, Memory};
@@ -111,7 +111,7 @@ pub fn lease() -> Outcome {
     ok!(space.unmap(through_leaf + PAGE, PAGE));
 
     // Waits and watches through the lease end with it.
-    let port = ok!(Port::new());
+    let port = ok!(Port::new(kernel_account()));
     let watched = Handle::new(ok!(Event::new()), Rights::ALL, Some(leaf.clone()));
     let _port_handle = Handle::new(port.clone(), Rights::ALL, None);
     ok!(port.watch(
@@ -313,7 +313,7 @@ pub fn nesting() -> Outcome {
 }
 
 pub fn port() -> Outcome {
-    let port = ok!(Port::new());
+    let port = ok!(Port::new(kernel_account()));
     let owner = Handle::new(port.clone(), Rights::ALL, None);
     let mut out = [Packet::default(); 8];
     check!(port.wait(&mut out, 0, None) == Err(Error::TimedOut));
@@ -360,6 +360,39 @@ pub fn port() -> Outcome {
     Ok(())
 }
 
+/// Watches and packets are paid for by who created the port, once: the same
+/// watch again costs nothing.
+pub fn port_budget() -> Outcome {
+    let account = Arc::new(Account::new(8 * PAGE));
+    let port = ok!(Port::new(&account));
+    let owner = Handle::new(port.clone(), Rights::ALL, None);
+    let watched = event();
+    let watch = |key| port.watch(watched.object(), None, key, signals::SIGNALED);
+    let mut count = 0;
+    let error = loop {
+        match watch(count) {
+            Ok(()) => count += 1,
+            Err(error) => break error,
+        }
+    };
+    check!(error == Error::NoMemory && count > 10 && count < 1000);
+    let mut queued = 0;
+    while port.queue(Packet::default()).is_ok() {
+        queued += 1;
+    }
+    check!(queued < 8);
+    let used = account.used();
+    ok!(port.unwatch(watched.object(), 0));
+    ok!(port.queue(Packet::default()));
+    let mut out = [Packet::default(); 8];
+    check!(ok!(port.wait(&mut out, 0, None)) == queued + 1);
+    ok!(watch(0));
+    check!(account.used() == used);
+    drop((owner, port));
+    check!(account.used() == 0);
+    Ok(())
+}
+
 pub fn call() -> Outcome {
     struct Shared {
         server: Handle,
@@ -372,7 +405,7 @@ pub fn call() -> Outcome {
     };
     spawn(
         |shared: &Shared| {
-            let port = Port::new().expect("memory");
+            let port = Port::new(kernel_account()).expect("memory");
             let _owner = Handle::new(port.clone(), Rights::ALL, None);
             let mut out = [Packet::default()];
             loop {

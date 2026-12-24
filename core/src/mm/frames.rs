@@ -261,10 +261,13 @@ pub unsafe fn free_contiguous(physical: u64, count: u64) {
         .release_run(physical / PAGE, physical / PAGE + count);
 }
 
-/// Whether half of the kernel reserve is gone. Then the kernel refuses to
+/// Fails if half of the kernel reserve is gone. Then the kernel refuses to
 /// build structures for ring 3 as well and keeps the rest for itself.
-pub fn is_exhausted() -> bool {
-    FREE_FRAMES.load(Ordering::Relaxed) < RESERVE.load(Ordering::Relaxed) / 2
+pub fn check_reserve() -> Result<()> {
+    if FREE_FRAMES.load(Ordering::Relaxed) < RESERVE.load(Ordering::Relaxed) / 2 {
+        return Err(Error::NoMemory);
+    }
+    Ok(())
 }
 
 pub struct Usage {

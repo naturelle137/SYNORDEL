@@ -321,6 +321,40 @@ pub fn protect_without_memory() -> Outcome {
     Ok(())
 }
 
+/// Mappings cost something, however many of them show the same memory.
+pub fn region_budget() -> Outcome {
+    let account = Arc::new(Account::new(16 * PAGE));
+    let space = ok!(AddressSpace::new(account.clone()));
+    let memory = ok!(Memory::new(3 * PAGE, true, &account));
+    let map = || space.map(memory.clone(), 0, 3 * PAGE, ANYWHERE, RW, RW, None);
+    let first = ok!(map());
+    let mut last = first;
+    let mut count = 1;
+    let error = loop {
+        match map() {
+            Ok(address) => last = address,
+            Err(error) => break error,
+        }
+        count += 1;
+        check!(count < 10_000);
+    };
+    check!(error == Error::NoMemory);
+    // Nothing is divided without the budget for the parts, and nothing has
+    // changed then.
+    let middle = first + PAGE;
+    check!(space.unmap(middle, PAGE) == Err(Error::NoMemory));
+    check!(space.protect(middle, PAGE, RO) == Err(Error::NoMemory));
+    ok!(space.unmap(last, 3 * PAGE));
+    ok!(space.fault(middle, Access::Write));
+    ok!(space.unmap(first, last - first));
+    let first = ok!(map());
+    ok!(space.unmap(first + PAGE, PAGE));
+    space.close();
+    drop(memory);
+    check!(account.used() == 0);
+    Ok(())
+}
+
 pub fn large_pages() -> Outcome {
     let account = Arc::new(Account::new(0));
     {

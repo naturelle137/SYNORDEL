@@ -7,7 +7,7 @@ use core::sync::atomic::{AtomicU64, Ordering};
 
 use synordel_abi::{Error, Result, USER_BASE, USER_END};
 
-use super::memory::{Account, Memory};
+use super::memory::{Account, Charge, Memory};
 use super::{LARGE_PAGE, PAGE, frames, paging, round_down, round_up, tlb};
 use crate::arch::cpu;
 use crate::arch::percpu::PerCpu;
@@ -53,7 +53,6 @@ impl Protection {
     }
 }
 
-#[derive(Clone)]
 struct Region {
     end: u64,
     memory: Arc<Memory>,
@@ -63,7 +62,14 @@ struct Region {
     /// What the handle used for mapping would allow.
     limit: Protection,
     lease: Option<Arc<LeaseNode>>,
+    _charge: Charge,
 }
+
+/// What an entry of the map takes from the kernel's heap: the nodes of the
+/// tree are half full if the addresses come in ascending order.
+const REGION_COST: u64 = 192;
+/// Bounds the time a revocation has to spend on an address space.
+const REGION_LIMIT: usize = 64 * 1024;
 
 struct Regions {
     map: BTreeMap<u64, Region>,
@@ -201,6 +207,7 @@ impl AddressSpace {
                 .find(len, phase.filter(|_| len >= LARGE_PAGE))
                 .ok_or(Error::NoMemory)?
         };
+        let charge = self.pay_region(&regions)?;
         // Before the first translation: whoever revokes the lease from now on
         // finds this address space and waits for the lock we hold. If it has
         // happened already, nothing is mapped at all.
@@ -214,6 +221,7 @@ impl AddressSpace {
             protection,
             limit,
             lease,
+            _charge: charge,
         };
         if let Err(error) = self.populate(address, &region, address, region.end) {
             self.clear(&mut regions, address, region.end);
@@ -296,8 +304,24 @@ impl AddressSpace {
         }
     }
 
-    /// Makes `start` and `end` borders of regions and of large pages.
-    fn cut(&self, regions: &mut Regions, start: u64, end: u64) {
+    /// The domain pays for one more region.
+    fn pay_region(&self, regions: &Regions) -> Result<Charge> {
+        if regions.map.len() >= REGION_LIMIT {
+            return Err(Error::Full);
+        }
+        Charge::new(&self.account, REGION_COST)
+    }
+
+    /// Makes `start` and `end` borders of regions and of large pages. Changes
+    /// nothing if the domain cannot pay for the additional regions.
+    fn cut(&self, regions: &mut Regions, start: u64, end: u64) -> Result<()> {
+        let mut parts = [(start, None), (end, None)];
+        for (at, charge) in &mut parts {
+            let before = regions.map.range(..*at).next_back();
+            if before.is_some_and(|(_, region)| region.end > *at) {
+                *charge = Some(self.pay_region(regions)?);
+            }
+        }
         for at in [start, end] {
             // SAFETY: the regions are locked.
             let divides = !at.is_multiple_of(LARGE_PAGE)
@@ -311,32 +335,37 @@ impl AddressSpace {
                 self.clear(regions, large, large + LARGE_PAGE);
             }
         }
-        for at in [start, end] {
-            let Some((&base, region)) = regions.map.range_mut(..at).next_back() else {
-                continue;
-            };
-            if region.end > at {
-                let mut upper = region.clone();
-                upper.page += (at - base) / PAGE;
+        for (at, charge) in parts {
+            if let Some(charge) = charge
+                && let Some((&base, region)) = regions.map.range_mut(..at).next_back()
+            {
+                let upper = Region {
+                    end: region.end,
+                    memory: region.memory.clone(),
+                    page: region.page + (at - base) / PAGE,
+                    protection: region.protection,
+                    limit: region.limit,
+                    lease: region.lease.clone(),
+                    _charge: charge,
+                };
                 region.end = at;
                 regions.map.insert(at, upper);
             }
         }
+        Ok(())
     }
 
     /// Removes whole regions between two borders; returns whether any existed.
     fn remove(&self, regions: &mut Regions, start: u64, end: u64) -> bool {
-        let removed: Vec<Region> = regions
-            .map
-            .extract_if(start..end, |_, _| true)
-            .map(|(_, r)| r)
-            .collect();
-        if removed.is_empty() {
+        if regions.map.range(start..end).next().is_none() {
             return false;
         }
         self.clear(regions, start, end);
         // Only now the memory may go.
-        drop(removed);
+        regions
+            .map
+            .extract_if(start..end, |_, _| true)
+            .for_each(drop);
         true
     }
 
@@ -357,7 +386,7 @@ impl AddressSpace {
         if regions.closed {
             return Err(Error::BadState);
         }
-        self.cut(&mut regions, address, end);
+        self.cut(&mut regions, address, end)?;
         if self.remove(&mut regions, address, end) {
             Ok(())
         } else {
@@ -393,7 +422,7 @@ impl AddressSpace {
         if covered < end {
             return Err(Error::NotFound);
         }
-        self.cut(&mut regions, address, end);
+        self.cut(&mut regions, address, end)?;
         if protection.is_none() {
             self.clear(&mut regions, address, end);
         }

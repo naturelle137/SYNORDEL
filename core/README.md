@@ -108,12 +108,16 @@ framebuffer without EXECUTE, the bundle of `init` without WRITE.
 - **Domains:** `TERMINATED` is signalled after handles, mappings and threads
   are gone. The exit code of a faulted domain is the exception number.
 - **Memory** sizes are rounded up to pages. It stays charged to the domain that
-  created it, whoever holds it. Page tables, kernel stacks and queued messages
-  count too. First touch beyond the budget is a fault ("out of memory").
+  created it, whoever holds it. Page tables, kernel stacks, mappings, queued
+  messages with their handles, and the watches and packets of a port count too.
+  Small objects do not: the number of handles bounds them. First touch beyond
+  the budget is a fault ("out of memory").
 - **Mappings:** automatic placement leaves an unmapped page on both sides.
   `FIXED` over an existing mapping: `Exists`. `memory_protect` needs a range
   without holes, `memory_unmap` does not (`NotFound` if it was empty). WRITE or
-  EXECUTE without READ is `Invalid`; flags 0 hide the range.
+  EXECUTE without READ is `Invalid`; flags 0 hide the range. A range that
+  begins or ends within a mapping divides it, which can fail with `NoMemory`
+  before anything has changed. A domain has at most 65536 mappings (`Full`).
 - **Leases:** everything obtained through a leased handle (copies, slices,
   created objects) ends with the lease. When `lease_revoke` returns, nobody can
   use the memory any more: mappings are gone, also one that was just being

@@ -16,6 +16,7 @@ use synordel_abi::{Error, RawHandle, Syscall, domain_state};
 
 use crate::arch::syscall::Return;
 use crate::arch::usercopy;
+use crate::mm::frames;
 use crate::object::Handle;
 use crate::object::domain::{Domain, Name};
 use crate::sched::{self, Current};
@@ -167,6 +168,7 @@ fn read_name(address: u64, len: u64) -> Result<Name, Error> {
 
 /// Adds two handles and reports them; keeps neither if that fails.
 fn insert_pair(domain: &Arc<Domain>, pair: [Handle; 2], address: u64) -> Outcome {
+    frames::check_reserve()?;
     let [first, second] = pair;
     let first = domain.handles.insert(first)?;
     let result = domain.handles.insert(second).and_then(|second| {

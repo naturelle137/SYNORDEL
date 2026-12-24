@@ -2,7 +2,7 @@
 //! counts, because a busy host only ever makes things slower.
 
 use core::fmt::Write;
-use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
 use synordel_abi::*;
 
@@ -55,6 +55,24 @@ fn measure_all(env: &Env) -> Result<()> {
             }
         }),
     );
+    object_signal(event, 0, signals::SIGNALED.into())?;
+    let port = port_create()?;
+    let mut packet = Packet::default();
+    report(
+        env,
+        "watch-and-wait",
+        measure(1000, || {
+            let _ = object_watch(port, event, 1, signals::SIGNALED.into());
+            let _ = port_wait(port, at_mut(&mut packet), 1, FOREVER);
+        }),
+    );
+    let word = AtomicU32::new(0);
+    report(
+        env,
+        "futex-wake-nobody",
+        measure(1000, || _ = futex_wake(at(&word), 1)),
+    );
+    handle_close(port)?;
     handle_close(event)?;
 
     let [a, b] = channel()?;

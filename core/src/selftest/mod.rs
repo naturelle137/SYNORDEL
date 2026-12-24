@@ -11,6 +11,7 @@ use core::sync::atomic::{AtomicU32, Ordering};
 use synordel_abi::Class;
 
 use crate::arch::acpi;
+use crate::mm::memory::Account;
 use crate::object;
 use crate::random;
 use crate::sched::budget::Effective;
@@ -66,6 +67,7 @@ const TESTS: &[(&str, Test)] = &[
     ("mapping", memory::mapping),
     ("mapping-large-pages", memory::large_pages),
     ("mapping-protect", memory::protect_without_memory),
+    ("mapping-budget", memory::region_budget),
     ("mapping-random", memory::random_mappings),
     ("handles", ipc::handles),
     ("lease", ipc::lease),
@@ -74,6 +76,7 @@ const TESTS: &[(&str, Test)] = &[
     ("channel-cycle", ipc::cycle),
     ("channel-nesting", ipc::nesting),
     ("port", ipc::port),
+    ("port-budget", ipc::port_budget),
     ("call", ipc::call),
     ("timer", scheduling::timer),
     ("sleep-accuracy", scheduling::accuracy),
@@ -168,6 +171,11 @@ impl Done {
 }
 
 const NORMAL: Effective = Effective::level(Class::Normal, 8);
+
+/// Without a limit.
+fn kernel_account() -> &'static Arc<Account> {
+    &sched::kernel_domain().account
+}
 
 /// Starts a kernel thread. `argument` must stay valid until it is done.
 fn spawn<T: Sync>(

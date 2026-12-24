@@ -36,6 +36,10 @@ pub const COLLECTOR: u64 = 11;
 /// Lets many threads end in the same moment and ends with the last of them.
 pub const CROWD: u64 = 12;
 
+/// Tries to make the kernel spend more on it than its budget allows, without
+/// touching any memory.
+pub const HOARDER: u64 = 13;
+
 pub mod fault {
     pub const NULL_READ: u8 = 0;
     pub const NULL_WRITE: u8 = 1;
@@ -73,6 +77,7 @@ pub fn run(channel: u64, part: u64) -> ! {
         THREAD_EXIT => end_thread(),
         COLLECTOR => collector(channel),
         CROWD => crowd(),
+        HOARDER => hoarder(),
         _ => 99,
     };
     let _ = domain_exit(code);
@@ -321,6 +326,64 @@ fn crowd() -> u64 {
         let _ = object_wait(thread, signals::TERMINATED.into(), FOREVER);
     }
     end_thread()
+}
+
+/// Repeats something until the budget is used up; returns how often it worked.
+fn until_no_memory(mut f: impl FnMut(u64) -> Result<u64>) -> Option<u64> {
+    for count in 0..60_000 {
+        match f(count) {
+            Ok(_) => {}
+            Err(Error::NoMemory) => return Some(count),
+            Err(_) => return None,
+        }
+    }
+    None
+}
+
+fn hoarder() -> u64 {
+    let Ok(own) = domain_self() else { return 1 };
+    let memory = memory_create(PAGE, 0).unwrap_or(0);
+    let mut range = (u64::MAX, 0);
+    let maps = until_no_memory(|_| {
+        let address = memory_map(own, memory, 0, PAGE, 0, RO)?;
+        range = (range.0.min(address), range.1.max(address + PAGE));
+        Ok(address)
+    });
+    if maps.is_none() || memory_unmap(own, range.0, range.1 - range.0).is_err() {
+        return 2;
+    }
+    let (Ok(event), Ok(port)) = (event_create(), port_create()) else {
+        return 3;
+    };
+    let signaled = signals::SIGNALED.into();
+    if until_no_memory(|key| object_watch(port, event, key, signaled)).is_none() {
+        return 4;
+    }
+    let _ = handle_close(port);
+    // Ports and the objects in them, in messages that nobody reads.
+    let Ok([near, far]) = channel() else {
+        return 5;
+    };
+    let sent = until_no_memory(|_| {
+        let ports = [(); MESSAGE_MAX_HANDLES].map(|()| port_create().unwrap_or(0));
+        let result = send(near, &[], &ports);
+        if result.is_err() {
+            for port in ports {
+                handle_close(port)?;
+            }
+        }
+        result.map(|()| 0)
+    });
+    if sent.is_none() {
+        return 6;
+    }
+    let _ = handle_close(near);
+    let _ = handle_close(far);
+    // All of it comes back.
+    if memory_create(1 << 20, memory_flags::COMMIT.into()).is_err() {
+        return 7;
+    }
+    0
 }
 
 /// Random system calls with arguments that are sometimes right: handles that

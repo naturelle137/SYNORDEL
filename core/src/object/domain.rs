@@ -10,6 +10,7 @@ use synordel_abi::{DomainStats, Error, Result, Rights, domain_state, signals};
 use super::table::HandleTable;
 use super::{Handle, Header};
 use crate::mm::aspace::AddressSpace;
+use crate::mm::frames;
 use crate::mm::memory::Account;
 use crate::sched::{self, Body, Entry, Thread};
 use crate::sync::SpinLock;
@@ -241,14 +242,17 @@ impl Domain {
         }
     }
 
-    /// Adds a capability the caller asked for.
+    /// Adds a capability the caller asked for, mostly to a new object. The
+    /// small ones are not charged, as the number of handles bounds them.
     pub fn grant(
         &self,
         object: impl Into<super::Object>,
         rights: Rights,
         lease: Option<Arc<super::lease::LeaseNode>>,
     ) -> Result<synordel_abi::RawHandle> {
-        self.handles.insert(Handle::new(object, rights, lease))
+        let handle = Handle::new(object, rights, lease);
+        frames::check_reserve()?;
+        self.handles.insert(handle)
     }
 }
 

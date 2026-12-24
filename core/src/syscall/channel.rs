@@ -53,7 +53,7 @@ pub fn write(a: &Arguments) -> Outcome {
     let me = caller();
     let table = &me.domain.handles;
     let end: End = table.get(handle(a[0]), Rights::WRITE)?;
-    let mut message = Message::from_user(a[1], a[2] as usize, &me.domain.account)?;
+    let mut message = Message::from_user(a[1], a[2] as usize, a[4] as usize, &me.domain.account)?;
     let transfer = Transfer::read(a[3], a[4])?;
     if transfer.count != 0 {
         message.handles = table.take(transfer.raws())?;
@@ -161,6 +161,7 @@ pub fn call(a: &Arguments) -> Outcome {
     let mut message = Message::from_user(
         arguments.request as u64,
         arguments.request_len as usize,
+        arguments.request_handle_count as usize,
         &me.domain.account,
     )?;
     let transfer = Transfer::read(

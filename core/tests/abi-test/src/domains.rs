@@ -352,6 +352,9 @@ pub fn limits(env: &Env) -> Outcome {
         let end = ok!(stats(hog.domain));
         check!(end.memory_limit == 2 << 20 && end.memory_bytes < 64 * 1024);
     }
+    let hoarder = ok!(Child::start(env, "hoarder", child::HOARDER, &options));
+    check!(ok!(hoarder.end()) == (domain_state::EXITED, 0));
+    drop(hoarder);
     let options = DomainOptions {
         handle_limit: 50,
         ..DomainOptions::default()

@@ -9,6 +9,8 @@ use synordel_abi::{Deadline, Error, Packet, PacketKind, Result, signals};
 use super::lease::{Dependent, LeaseNode};
 use super::signal::{Observer, Target};
 use super::{Header, Object};
+use crate::mm::memory::Account;
+use crate::mm::round_up;
 use crate::sched::wait::{WaitToken, Wake};
 use crate::sched::{self, Thread};
 use crate::sync::{Once, SpinLock};
@@ -17,6 +19,13 @@ use crate::sync::{Once, SpinLock};
 const USER_LIMIT: usize = 4096;
 /// Watches per port.
 const WATCH_LIMIT: usize = 64 * 1024;
+/// What a watch and a packet take from the kernel's heap, with their places
+/// in lists that grow by doubling.
+const WATCH_COST: usize = 320;
+const PACKET_COST: usize = 80;
+/// A port pays for its entries in steps of this size and keeps what it has, so
+/// watching again and again costs nothing.
+const STEP: u64 = 1024;
 
 enum Queued {
     User(Packet),
@@ -29,25 +38,54 @@ struct Inner {
     /// By object and key; an entry stays until its packet is delivered.
     watches: BTreeMap<(u64, u64), Arc<Observer>>,
     waiters: VecDeque<(Arc<Thread>, WaitToken)>,
+    /// Bytes charged to the account.
+    paid: u64,
 }
 
 pub struct Port {
     pub header: Header,
+    /// Of the domain that created the port.
+    account: Arc<Account>,
     inner: SpinLock<Inner>,
 }
 
+impl Drop for Port {
+    fn drop(&mut self) {
+        self.account.release(self.inner.lock().paid);
+    }
+}
+
 impl Port {
-    pub fn new() -> Result<Arc<Port>> {
+    pub fn new(account: &Arc<Account>) -> Result<Arc<Port>> {
         Arc::try_new(Port {
             header: Header::new(),
+            account: account.clone(),
             inner: SpinLock::new(Inner {
                 queue: VecDeque::new(),
                 user: 0,
                 watches: BTreeMap::new(),
                 waiters: VecDeque::new(),
+                paid: 0,
             }),
         })
         .map_err(|_| Error::NoMemory)
+    }
+
+    /// Pays for one more entry and makes room for all packets that are queued
+    /// or can fire: delivery cannot fail.
+    fn make_room(&self, inner: &mut Inner, cost: usize) -> Result<()> {
+        let cost = inner.watches.len() * WATCH_COST + inner.user * PACKET_COST + cost;
+        if cost as u64 > inner.paid {
+            let more = round_up(cost as u64 - inner.paid, STEP);
+            self.account.charge(more)?;
+            inner.paid += more;
+        }
+        let needed = inner.watches.len() + 1 + inner.user;
+        let missing = needed.saturating_sub(inner.queue.len());
+        inner
+            .queue
+            .try_reserve(missing)
+            .map_err(|_| Error::NoMemory)
     }
 
     /// One packet as soon as `object` shows one of `mask`. If the capability
@@ -86,13 +124,7 @@ impl Port {
             if inner.watches.len() >= WATCH_LIMIT {
                 return Err(Error::Full);
             }
-            // Room for all packets that can fire: delivery cannot fail.
-            let needed = inner.watches.len() + 1 + inner.user;
-            let missing = needed.saturating_sub(inner.queue.len());
-            inner
-                .queue
-                .try_reserve(missing)
-                .map_err(|_| Error::NoMemory)?;
+            self.make_room(&mut inner, WATCH_COST)?;
             inner.watches.insert((koid, key), observer.clone());
         }
         if let Some(node) = lease {
@@ -194,13 +226,7 @@ impl Port {
         if inner.user >= USER_LIMIT {
             return Err(Error::Full);
         }
-        // Keep the room reserved for watches.
-        let needed = inner.watches.len() + 1 + inner.user;
-        let missing = needed.saturating_sub(inner.queue.len());
-        inner
-            .queue
-            .try_reserve(missing)
-            .map_err(|_| Error::NoMemory)?;
+        self.make_room(&mut inner, PACKET_COST)?;
         inner.user += 1;
         inner.queue.push_back(Queued::User(Packet {
             kind: PacketKind::User as u32,

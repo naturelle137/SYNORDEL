@@ -7,7 +7,8 @@ use alloc::vec::Vec;
 use core::mem::MaybeUninit;
 
 use synordel_abi::{
-    CHANNEL_QUEUE_LIMIT, Deadline, Error, MESSAGE_MAX_BYTES, ReadInfo, Result, signals,
+    CHANNEL_QUEUE_LIMIT, Deadline, Error, MESSAGE_MAX_BYTES, MESSAGE_MAX_HANDLES, ReadInfo, Result,
+    signals,
 };
 
 use super::lease::{Dependent, LeaseNode};
@@ -20,6 +21,9 @@ use crate::sync::{Mutex, SpinLock};
 
 /// Small messages (nearly all) live in the same allocation as their header.
 const INLINE: usize = 128;
+/// What a handle in a message takes from the kernel's heap, with an object
+/// that exists only there: no table bounds their number.
+const HANDLE_COST: usize = 256;
 
 pub struct Message {
     /// Used only to chain garbage, see `Handle::drop`.
@@ -35,12 +39,18 @@ pub struct Message {
 }
 
 impl Message {
-    /// Copies the bytes of a message from ring 3; the sender pays for it.
-    pub fn from_user(address: u64, len: usize, account: &Arc<Account>) -> Result<Box<Message>> {
-        if len > MESSAGE_MAX_BYTES {
+    /// Copies the bytes of a message from ring 3; the sender pays for it and
+    /// for the handles it will add.
+    pub fn from_user(
+        address: u64,
+        len: usize,
+        handles: usize,
+        account: &Arc<Account>,
+    ) -> Result<Box<Message>> {
+        if len > MESSAGE_MAX_BYTES || handles > MESSAGE_MAX_HANDLES {
             return Err(Error::Invalid);
         }
-        let mut message = Self::empty(len, Some(account))?;
+        let mut message = Self::empty(len, handles, Some(account))?;
         if len <= INLINE {
             usercopy::copy_from_user_uninit(&mut message.inline[..len], address)?;
         } else {
@@ -56,7 +66,7 @@ impl Message {
 
     /// Message of the kernel.
     pub fn from_kernel(bytes: &[u8], handles: Vec<Option<Handle>>) -> Result<Box<Message>> {
-        let mut message = Self::empty(bytes.len(), None)?;
+        let mut message = Self::empty(bytes.len(), 0, None)?;
         if bytes.len() <= INLINE {
             message.inline[..bytes.len()].write_copy_of_slice(bytes);
         } else {
@@ -66,12 +76,12 @@ impl Message {
         Ok(message)
     }
 
-    fn empty(len: usize, account: Option<&Arc<Account>>) -> Result<Box<Message>> {
+    fn empty(len: usize, handles: usize, account: Option<&Arc<Account>>) -> Result<Box<Message>> {
         let outside = if len > INLINE { len } else { 0 };
         let charge = match account {
             Some(account) => Some(Charge::new(
                 account,
-                (size_of::<Message>() + outside) as u64,
+                (size_of::<Message>() + outside + handles * HANDLE_COST) as u64,
             )?),
             None => None,
         };
