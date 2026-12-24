@@ -33,7 +33,7 @@ pub struct LeaseNode {
 
 struct Inner {
     children: Vec<Weak<LeaseNode>>,
-    /// Address spaces with mappings through this lease.
+    /// Address spaces with mappings through this lease, or about to get one.
     spaces: Vec<Weak<AddressSpace>>,
     dependents: BTreeMap<u64, Dependent>,
     next: u64,
@@ -59,14 +59,13 @@ impl Drop for Registration {
 }
 
 /// Adds to a list of weak references, reusing the room of dead ones.
-fn remember<T>(list: &mut Vec<Weak<T>>, item: &Weak<T>) {
-    if list.iter().any(|w| w.ptr_eq(item)) {
-        return;
-    }
+fn remember<T>(list: &mut Vec<Weak<T>>, item: Weak<T>) -> Result<()> {
     if list.len() == list.capacity() {
         list.retain(|w| w.strong_count() != 0);
     }
-    list.push(item.clone());
+    list.try_reserve(1).map_err(|_| Error::NoMemory)?;
+    list.push(item);
+    Ok(())
 }
 
 impl LeaseNode {
@@ -92,11 +91,7 @@ impl LeaseNode {
             if parent.is_revoked() {
                 return Err(Error::Revoked);
             }
-            // New nodes are never in the list yet.
-            if inner.children.len() == inner.children.capacity() {
-                inner.children.retain(|w| w.strong_count() != 0);
-            }
-            inner.children.push(Arc::downgrade(&node));
+            remember(&mut inner.children, Arc::downgrade(&node))?;
         }
         Ok(node)
     }
@@ -106,13 +101,28 @@ impl LeaseNode {
         self.revoked.load(Ordering::Acquire)
     }
 
+    /// Announces a mapping through this lease. The address space calls this
+    /// with its regions locked before it installs anything: a revocation from
+    /// then on finds the space and waits for that lock.
     pub fn register_space(&self, space: &Weak<AddressSpace>) -> Result<()> {
         let mut inner = self.inner.lock();
         if self.is_revoked() {
             return Err(Error::Revoked);
         }
-        remember(&mut inner.spaces, space);
-        Ok(())
+        if inner.spaces.iter().any(|w| w.ptr_eq(space)) {
+            return Ok(());
+        }
+        remember(&mut inner.spaces, space.clone())
+    }
+
+    /// Runs something short unless the lease was revoked. Once a revocation
+    /// has returned, nothing runs any more.
+    pub fn while_valid(&self, f: impl FnOnce() -> Result<()>) -> Result<()> {
+        let _inner = self.inner.lock();
+        if self.is_revoked() {
+            return Err(Error::Revoked);
+        }
+        f()
     }
 
     pub fn register(self: &Arc<Self>, dependent: Dependent) -> Result<Registration> {
@@ -131,31 +141,35 @@ impl LeaseNode {
 
     /// Marks this node and everything below, then ends what depends on it.
     /// When this returns no mapping made through the subtree exists.
+    ///
+    /// That holds for everybody who revokes, also if somebody else is in the
+    /// middle of revoking a part of the subtree and does not get on: the
+    /// lists stay complete until all the work is done, so each one finds all
+    /// of it and does it, or waits for the address space.
     fn revoke(self: &Arc<Self>) {
         let mut nodes = Vec::from([self.clone()]);
+        let mut spaces: Vec<Arc<AddressSpace>> = Vec::new();
         let mut at = 0;
         while at < nodes.len() {
-            let children = {
-                let mut inner = nodes[at].inner.lock();
-                // Under the lock: after this nothing new is registered.
-                nodes[at].revoked.store(true, Ordering::Release);
-                core::mem::take(&mut inner.children)
-            };
-            nodes.extend(children.iter().filter_map(Weak::upgrade));
+            let node = nodes[at].clone();
+            let inner = node.inner.lock();
+            // Under the lock: after this nothing new is registered.
+            node.revoked.store(true, Ordering::Release);
+            nodes.extend(inner.children.iter().filter_map(Weak::upgrade));
+            spaces.extend(inner.spaces.iter().filter_map(Weak::upgrade));
             at += 1;
         }
+        // The mappings first: the rest takes as long as others want it to.
+        spaces.sort_unstable_by_key(Arc::as_ptr);
+        spaces.dedup_by(|a, b| Arc::ptr_eq(a, b));
+        for space in &spaces {
+            space.drop_revoked();
+        }
         for node in &nodes {
-            let (spaces, dependents) = {
-                let mut inner = node.inner.lock();
-                (
-                    core::mem::take(&mut inner.spaces),
-                    core::mem::take(&mut inner.dependents),
-                )
-            };
-            for dependent in dependents.values() {
+            while let Some(dependent) = node.next_dependent() {
                 match dependent {
                     Dependent::Wait(thread, token) => {
-                        thread.wake(*token, Wake::Revoked);
+                        thread.wake(token, Wake::Revoked);
                     }
                     Dependent::Watch(observer) => {
                         if let Some(observer) = observer.upgrade() {
@@ -165,10 +179,22 @@ impl LeaseNode {
                     }
                 }
             }
-            for space in spaces.iter().filter_map(Weak::upgrade) {
-                space.drop_revoked();
-            }
         }
+        for node in &nodes {
+            let done = {
+                let mut inner = node.inner.lock();
+                (
+                    core::mem::take(&mut inner.children),
+                    core::mem::take(&mut inner.spaces),
+                )
+            };
+            drop(done);
+        }
+    }
+
+    fn next_dependent(&self) -> Option<Dependent> {
+        let first = self.inner.lock().dependents.pop_first();
+        first.map(|(_, dependent)| dependent)
     }
 }
 

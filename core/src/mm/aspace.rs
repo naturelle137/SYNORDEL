@@ -201,13 +201,19 @@ impl AddressSpace {
                 .find(len, phase.filter(|_| len >= LARGE_PAGE))
                 .ok_or(Error::NoMemory)?
         };
+        // Before the first translation: whoever revokes the lease from now on
+        // finds this address space and waits for the lock we hold. If it has
+        // happened already, nothing is mapped at all.
+        if let Some(lease) = &lease {
+            lease.register_space(&self.this)?;
+        }
         let region = Region {
             end: address + len,
             memory,
             page: offset / PAGE,
             protection,
             limit,
-            lease: lease.clone(),
+            lease,
         };
         if let Err(error) = self.populate(address, &region, address, region.end) {
             self.clear(&mut regions, address, region.end);
@@ -216,14 +222,6 @@ impl AddressSpace {
         regions.map.insert(address, region);
         if wanted == 0 {
             regions.cursor = address + len + PAGE;
-        }
-        // From now on a revocation finds this address space. If it has
-        // happened already, the mapping must not survive.
-        if let Some(lease) = lease
-            && lease.register_space(&self.this).is_err()
-        {
-            self.remove(&mut regions, address, address + len);
-            return Err(Error::Revoked);
         }
         Ok(address)
     }
@@ -465,17 +463,24 @@ impl AddressSpace {
         Ok(frame.physical + address % PAGE)
     }
 
+    /// Holds up every change of the address space, for the self-test.
+    pub fn hold(&self) -> impl Sized + '_ {
+        self.regions.lock()
+    }
+
     /// Unmaps everything whose lease was revoked.
     pub fn drop_revoked(&self) {
         let mut regions = self.regions.lock();
+        let mut from = 0;
         loop {
             let found = regions
                 .map
-                .iter()
+                .range(from..)
                 .find(|(_, r)| r.lease.as_ref().is_some_and(|l| l.is_revoked()))
                 .map(|(&base, r)| (base, r.end));
             let Some((start, end)) = found else { return };
             self.remove(&mut regions, start, end);
+            from = end;
         }
     }
 

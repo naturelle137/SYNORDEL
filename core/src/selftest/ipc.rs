@@ -17,6 +17,7 @@ use crate::object::lease::{Lease, LeaseNode};
 use crate::object::port::Port;
 use crate::object::table::HandleTable;
 use crate::object::{Handle, Object};
+use crate::sched;
 
 fn event() -> Handle {
     Handle::new(Event::new().expect("memory"), Rights::ALL, None)
@@ -143,6 +144,73 @@ pub fn lease() -> Outcome {
     }
     check!(depth == 32);
     space.close();
+    Ok(())
+}
+
+/// Somebody revokes a part of a lease and does not get on. Whoever revokes
+/// the whole lease must not believe that this part is done.
+pub fn overlapping_revocations() -> Outcome {
+    struct Shared {
+        leases: [Arc<Lease>; 2],
+        done: [Done; 2],
+    }
+    let account = Arc::new(Account::new(0));
+    let memory = ok!(Memory::new(PAGE, true, &account));
+    let whole = ok!(LeaseNode::new(None));
+    let part = ok!(LeaseNode::new(Some(whole.clone())));
+    let spaces = [
+        ok!(AddressSpace::new(account.clone())),
+        ok!(AddressSpace::new(account.clone())),
+    ];
+    let read = Protection {
+        read: true,
+        ..Protection::default()
+    };
+    let mut mapped = [0; 2];
+    for (space, address) in spaces.iter().zip(&mut mapped) {
+        let anywhere = Placement {
+            address: 0,
+            fixed: false,
+        };
+        let lease = Some(part.clone());
+        *address = ok!(space.map(memory.clone(), 0, PAGE, anywhere, read, read, lease));
+    }
+    let shared = Shared {
+        leases: [ok!(Lease::new(part)), ok!(Lease::new(whole))],
+        done: Default::default(),
+    };
+    let early = {
+        // Both have to wait for the address spaces.
+        let _held = (spaces[0].hold(), spaces[1].hold());
+        spawn(
+            |shared: &Shared| {
+                shared.leases[0].revoke();
+                shared.done[0].mark();
+            },
+            &shared,
+            NORMAL,
+            0,
+        )?;
+        sched::sleep(20_000_000);
+        spawn(
+            |shared: &Shared| {
+                shared.leases[1].revoke();
+                shared.done[1].mark();
+            },
+            &shared,
+            NORMAL,
+            0,
+        )?;
+        sched::sleep(20_000_000);
+        shared.done[1].count() != 0
+    };
+    shared.done[1].wait(1)?;
+    for (space, address) in spaces.iter().zip(mapped) {
+        check!(space.fault(address, Access::Read) == Err(Error::Fault));
+    }
+    shared.done[0].wait(1)?;
+    check!(!early);
+    spaces.iter().for_each(|space| space.close());
     Ok(())
 }
 
@@ -359,7 +427,7 @@ pub fn call() -> Outcome {
     let slot = crate::sync::SpinLock::new(Some(closing.server));
     spawn(
         |slot: &crate::sync::SpinLock<Option<Handle>>| {
-            crate::sched::sleep(2_000_000);
+            sched::sleep(2_000_000);
             let server = slot.lock().take();
             drop(server);
         },

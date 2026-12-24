@@ -1,5 +1,7 @@
 //! Memory objects and mappings.
 
+use core::sync::atomic::{AtomicU32, Ordering};
+
 use synordel_abi::*;
 
 use crate::support::*;
@@ -174,6 +176,139 @@ pub fn protect(env: &Env) -> Outcome {
     Ok(())
 }
 
+/// A lease is revoked while another thread maps memory through it, which takes
+/// a moment as there are many pages: when the call returns nobody can use any
+/// of them.
+pub fn revoked_while_mapping(env: &Env) -> Outcome {
+    const SIZE: u64 = 64 << 20;
+    const PLACE: u64 = 0x6_0000_0000;
+    struct State {
+        domain: u64,
+        leased: u64,
+        begun: AtomicU32,
+    }
+    extern "C" fn mapper(address: u64, _: u64) -> ! {
+        // SAFETY: the test waits for the end of this thread.
+        let state: &State = unsafe { shared(address) };
+        state.begun.store(1, Ordering::SeqCst);
+        // Fails if the lease has ended before; either is fine.
+        let _ = memory_map(state.domain, state.leased, 0, SIZE, PLACE, RW | FIXED);
+        end_thread()
+    }
+    let probe = ok!(Probe::new());
+    let memory = ok!(memory_create(SIZE, memory_flags::COMMIT.into()));
+    for round in 0..32u64 {
+        let mut pair = [RawHandle::INVALID; 2];
+        ok!(handle_lease(memory, SAME, at_mut(&mut pair)));
+        let [leased, lease] = pair.map(|h| u64::from(h.0));
+        let state = State {
+            domain: env.domain,
+            leased,
+            begun: AtomicU32::new(0),
+        };
+        let thread = ok!(Thread::spawn(env, mapper, &state, 0));
+        while state.begun.load(Ordering::SeqCst) == 0 {
+            ok!(thread_yield());
+        }
+        let moment = now() + round * 20_000;
+        while now() < moment {}
+        let revoked = lease_revoke(lease);
+        let usable = probe.reads(PLACE) || probe.writes(PLACE);
+        ok!(thread.join());
+        ok!(revoked);
+        check!(!usable && !probe.reads(PLACE + SIZE - PAGE));
+        ok!(handle_close(leased));
+        ok!(handle_close(lease));
+    }
+    ok!(handle_close(memory));
+    Ok(())
+}
+
+/// A lease is revoked while another thread copies through it: when the call
+/// returns the copy is over. It writes nothing any more and gets nothing that
+/// is written later.
+pub fn revoked_while_copying(env: &Env) -> Outcome {
+    const SIZE: u64 = 32 << 20;
+    const OLD: u64 = 0x1111;
+    const NEW: u64 = 0x2222;
+    struct State {
+        leased: u64,
+        /// Our side of the copy.
+        buffer: u64,
+        write: bool,
+        result: AtomicU32,
+    }
+    extern "C" fn copier(address: u64, _: u64) -> ! {
+        // SAFETY: the test waits for the end of this thread.
+        let state: &State = unsafe { shared(address) };
+        let result = if state.write {
+            memory_write(state.leased, state.buffer, 0, SIZE)
+        } else {
+            memory_read(state.leased, state.buffer, 0, SIZE)
+        };
+        let code = result.map_or_else(|error| error as u32, |_| 0);
+        state.result.store(code, Ordering::SeqCst);
+        end_thread()
+    }
+    let first = |memory: u64, page: u64| -> Result<u64> {
+        let mut word = 0;
+        memory_read(memory, at_mut(&mut word), page * PAGE, 8)?;
+        Ok(word)
+    };
+    let fill = |memory: u64, value: u64, from: u64| -> Result<()> {
+        (from..SIZE / PAGE)
+            .try_for_each(|page| memory_write(memory, at(&value), page * PAGE, 8).map(|_| ()))
+    };
+    let mut interrupted = [0; 2];
+    for round in 0..12 {
+        let write = round % 2 == 0;
+        // Copied from `source` to `target`; one of them is behind the lease.
+        let (source, target) = (ok!(memory_create(SIZE, 0)), ok!(memory_create(SIZE, 0)));
+        ok!(fill(source, OLD, 0));
+        let (behind, own) = if write {
+            (target, source)
+        } else {
+            (source, target)
+        };
+        let mut pair = [RawHandle::INVALID; 2];
+        ok!(handle_lease(behind, SAME, at_mut(&mut pair)));
+        let [leased, lease] = pair.map(|h| u64::from(h.0));
+        let state = State {
+            leased,
+            buffer: ok!(memory_map(env.domain, own, 0, SIZE, 0, RW)),
+            write,
+            result: AtomicU32::new(u32::MAX),
+        };
+        let thread = ok!(Thread::spawn(env, copier, &state, 0));
+        while ok!(first(target, 0)) == 0 {}
+        let revoked = lease_revoke(lease);
+        let reached = (0..SIZE / PAGE)
+            .take_while(|page| first(target, *page) == Ok(OLD))
+            .count() as u64;
+        if !write {
+            // What is written now is not for the borrower. A page may be on
+            // its way out, read before the end of the lease.
+            ok!(fill(source, NEW, 0));
+        }
+        ok!(thread.join());
+        ok!(revoked);
+        let complete = state.result.load(Ordering::SeqCst) == 0;
+        check!(complete || state.result.load(Ordering::SeqCst) == Error::Revoked as u32);
+        interrupted[round % 2] += u32::from(!complete);
+        for page in reached..SIZE / PAGE {
+            let word = ok!(first(target, page));
+            check!(word == 0 || !write && page == reached && word == OLD);
+        }
+        ok!(memory_unmap(env.domain, state.buffer, SIZE));
+        for handle in [source, target, leased, lease] {
+            ok!(handle_close(handle));
+        }
+    }
+    // Else this has tested nothing.
+    check!(interrupted.iter().all(|count| *count > 0));
+    Ok(())
+}
+
 pub fn slice(env: &Env) -> Outcome {
     let mut memory = ok!(Mapped::new(env, 4 * PAGE));
     memory.bytes()[PAGE as usize] = 7;
@@ -216,11 +351,8 @@ pub fn large(env: &Env) -> Outcome {
         let mut random = Sequence(42);
         for _ in 0..500 {
             let index = random.below(SIZE / 4) as usize;
-            check!(matches!(
-                words[index].load(core::sync::atomic::Ordering::Relaxed),
-                0 | 1
-            ));
-            words[index].store(1, core::sync::atomic::Ordering::Relaxed);
+            check!(matches!(words[index].load(Ordering::Relaxed), 0 | 1));
+            words[index].store(1, Ordering::Relaxed);
         }
         let used = ok!(stats(env.domain)).memory_bytes - before;
         // Touched pages plus tables, not 256 MiB.

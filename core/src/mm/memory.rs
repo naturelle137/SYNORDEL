@@ -10,6 +10,7 @@ use synordel_abi::{CacheMode, Error, Result};
 use super::{PAGE, PAGE_SIZE, frames, physical_to_virtual, round_up, zero_frames};
 use crate::arch::usercopy;
 use crate::object::Header;
+use crate::object::lease::LeaseNode;
 use crate::sync::SpinLock;
 
 /// Largest memory object: 1 TiB.
@@ -381,11 +382,43 @@ impl Memory {
         }))
     }
 
-    /// Copies to a ring 3 buffer. Pages never touched read as zero.
-    pub fn read_to_user(&self, address: u64, offset: u64, len: usize) -> Result<()> {
+    /// Room for the largest piece of a copy that a lease can end. Such a copy
+    /// takes two steps: the one that touches the memory is short and cannot
+    /// fault, so it runs under the lock of the lease. A revocation waits for
+    /// that step at most, and never for the memory of whom it takes away from.
+    fn buffer(len: usize) -> Result<Vec<u8>> {
+        let mut buffer = Vec::new();
+        let size = len.min(PAGE_SIZE);
+        buffer
+            .try_reserve_exact(size)
+            .map_err(|_| Error::NoMemory)?;
+        buffer.resize(size, 0);
+        Ok(buffer)
+    }
+
+    /// Copies to a ring 3 buffer. Pages never touched read as zero. `lease`:
+    /// what the capability depends on. If it is revoked in the meantime the
+    /// copy ends, and nothing that is written afterwards gets out.
+    pub fn read_to_user(
+        &self,
+        address: u64,
+        offset: u64,
+        len: usize,
+        lease: Option<&LeaseNode>,
+    ) -> Result<()> {
         static ZERO: [u8; PAGE_SIZE] = [0; PAGE_SIZE];
         usercopy::check(address, len)?;
-        for (page, within, count, done) in self.pieces(offset, len)? {
+        let pieces = self.pieces(offset, len)?;
+        if let Some(lease) = lease {
+            let mut buffer = Self::buffer(len)?;
+            for (_, _, count, done) in pieces {
+                let part = &mut buffer[..count];
+                lease.while_valid(|| self.read(offset + done as u64, part))?;
+                usercopy::copy_to_user(address + done as u64, part)?;
+            }
+            return Ok(());
+        }
+        for (page, within, count, done) in pieces {
             let source = match self.frame(page) {
                 // SAFETY: the frame is RAM and `self` keeps it allocated.
                 // Ring 3 may write concurrently; the bytes are only copied.
@@ -402,9 +435,29 @@ impl Memory {
         Ok(())
     }
 
-    pub fn write_from_user(&self, address: u64, offset: u64, len: usize) -> Result<()> {
+    /// Copies from a ring 3 buffer. Once the revocation of `lease` has
+    /// returned, nothing is written any more.
+    pub fn write_from_user(
+        &self,
+        address: u64,
+        offset: u64,
+        len: usize,
+        lease: Option<&LeaseNode>,
+    ) -> Result<()> {
         usercopy::check(address, len)?;
-        for (page, within, count, done) in self.pieces(offset, len)? {
+        let pieces = self.pieces(offset, len)?;
+        if let Some(lease) = lease {
+            let mut buffer = Self::buffer(len)?;
+            for (page, _, count, done) in pieces {
+                let part = &mut buffer[..count];
+                usercopy::copy_from_user(part, address + done as u64)?;
+                // Not under the lock: clearing a new page takes longest.
+                self.commit(page)?;
+                lease.while_valid(|| self.write(offset + done as u64, part))?;
+            }
+            return Ok(());
+        }
+        for (page, within, count, done) in pieces {
             let frame = self.commit(page)?;
             // SAFETY: as in `read_to_user`.
             let destination = unsafe {

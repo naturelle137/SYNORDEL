@@ -10,6 +10,7 @@ use crate::init;
 use crate::mm::aspace::{Placement, Protection};
 use crate::mm::memory::Memory;
 use crate::object::domain::Domain;
+use crate::object::lease::LeaseNode;
 
 /// Registers and device memory never contain code.
 const DATA: Rights = Rights(Rights::ALL.0 & !Rights::EXECUTE.0);
@@ -47,15 +48,24 @@ pub fn create_dma(a: &Arguments) -> Outcome {
     Ok(me.domain.grant(memory, DATA, lease)?.0.into())
 }
 
+/// Memory for a copy, with the lease that can end it.
+fn accessible(argument: u64, right: Rights) -> Result<(Arc<Memory>, Option<Arc<LeaseNode>>)> {
+    caller().domain.handles.with(handle(argument), |h| {
+        let memory = h.typed::<Arc<Memory>>()?;
+        h.check(right)?;
+        Ok((memory, h.lease().clone()))
+    })
+}
+
 pub fn read(a: &Arguments) -> Outcome {
-    let memory: Arc<Memory> = caller().domain.handles.get(handle(a[0]), Rights::READ)?;
-    memory.read_to_user(a[1], a[2], a[3] as usize)?;
+    let (memory, lease) = accessible(a[0], Rights::READ)?;
+    memory.read_to_user(a[1], a[2], a[3] as usize, lease.as_deref())?;
     Ok(0)
 }
 
 pub fn write(a: &Arguments) -> Outcome {
-    let memory: Arc<Memory> = caller().domain.handles.get(handle(a[0]), Rights::WRITE)?;
-    memory.write_from_user(a[1], a[2], a[3] as usize)?;
+    let (memory, lease) = accessible(a[0], Rights::WRITE)?;
+    memory.write_from_user(a[1], a[2], a[3] as usize, lease.as_deref())?;
     Ok(0)
 }
 

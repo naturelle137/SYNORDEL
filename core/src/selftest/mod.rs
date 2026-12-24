@@ -68,6 +68,7 @@ const TESTS: &[(&str, Test)] = &[
     ("mapping-random", memory::random_mappings),
     ("handles", ipc::handles),
     ("lease", ipc::lease),
+    ("lease-overlap", ipc::overlapping_revocations),
     ("channel", ipc::channel),
     ("channel-cycle", ipc::cycle),
     ("channel-nesting", ipc::nesting),

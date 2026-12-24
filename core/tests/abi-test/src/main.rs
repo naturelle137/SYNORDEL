@@ -89,6 +89,8 @@ const TESTS: &[(&str, Test)] = &[
     ("memory-map", memory::map),
     ("memory-protect", memory::protect),
     ("memory-slice", memory::slice),
+    ("memory-revoked", memory::revoked_while_mapping),
+    ("copy-revoked", memory::revoked_while_copying),
     ("memory-large", memory::large),
     ("memory-exhausted", memory::exhausted),
     ("channel", ipc::messages),
