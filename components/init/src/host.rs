@@ -53,8 +53,8 @@ impl Line {
             else {
                 return Err(HostError::NotGranted);
             };
-            let document = self.manager.open_document(&self.instance, object).await;
-            return document.map(Channel::from).map_err(|error| {
+            let document = self.manager.open_document(&self.instance, grant, object);
+            return document.await.map(Channel::from).map_err(|error| {
                 warn!("{}: {error}", self.instance.name());
                 HostError::Unavailable
             });

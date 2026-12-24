@@ -3,9 +3,10 @@
 use alloc::vec;
 use alloc::vec::Vec;
 
+use synordel_contracts::CallError;
 use synordel_contracts::common::Value;
 use synordel_contracts::example::{Counter, counter};
-use synordel_contracts::storage::DataObject;
+use synordel_contracts::storage::{DataObject, StoreError};
 use synordel_rt::{Memory, Startup, error, warn};
 
 use crate::{Outcome, check, text};
@@ -59,6 +60,14 @@ async fn document(startup: &Startup) -> Outcome {
         .map_err(text)?;
     check!(again.info().await == Ok(info));
     check!(startup.connect::<DataObject>("storage").await.is_err());
+    // The same object without the right to change it.
+    let read = startup.take_client::<DataObject>("document-read");
+    let read = read.map_err(text)?;
+    let info = read.info().await.map_err(text)?;
+    let changed = read.commit(info.head, b"again", "").await;
+    check!(changed == Err(CallError::Service(StoreError::Denied)));
+    let renamed = read.rename("Other").await;
+    check!(renamed == Err(CallError::Service(StoreError::Denied)));
     Ok(())
 }
 

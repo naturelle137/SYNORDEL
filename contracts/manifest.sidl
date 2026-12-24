@@ -11,7 +11,8 @@ enum GrantKind {
     Bundle,
     /// The PCI function this driver was started for.
     Device,
-    /// The object chosen by the user at launch.
+    /// The object chosen by the user at launch, to read it. With bit 0 of
+    /// `mask` (`DOCUMENT_WRITE` in `lib/contracts`) also to change it.
     Document,
     /// Boot information (ACPI, PCIe configuration space address).
     BootInfo,

@@ -10,10 +10,10 @@ use core::time::Duration;
 
 use synordel_contracts::common::{ObjectId, Property, Value};
 use synordel_contracts::components::components::{ComponentError, State};
-use synordel_contracts::manifest::{GrantKind, Restart};
+use synordel_contracts::manifest::{GrantKind, GrantSpec, Restart};
 use synordel_contracts::startup::{Grant, Host, Startup, host};
 use synordel_contracts::storage::{ObjectStore, StoreError, object_store};
-use synordel_contracts::{CallError, Connection, Contract, pair};
+use synordel_contracts::{CallError, Connection, Contract, DOCUMENT_WRITE, pair};
 use synordel_rt::exec::{Either, Either3, select, select3};
 use synordel_rt::time::{Instant, sleep, timeout};
 use synordel_rt::{Handle, error, info, warn};
@@ -247,7 +247,7 @@ impl Manager {
                     Purpose::Launch {
                         object: Some(object),
                         ..
-                    } => Some(self.open_document(instance, object).await?),
+                    } => Some(self.open_document(instance, grant, object).await?),
                     _ => None,
                 },
                 GrantKind::Authority
@@ -276,10 +276,12 @@ impl Manager {
         Ok(startup)
     }
 
-    /// A capability on the one object that the user has chosen.
+    /// A capability on the one object that the user has chosen, to change it
+    /// only if the manifest says so.
     pub(crate) async fn open_document(
         self: &Rc<Self>,
         instance: &Instance,
+        grant: &GrantSpec,
         object: ObjectId,
     ) -> Result<Handle, StartError> {
         let component = &instance.component;
@@ -299,7 +301,7 @@ impl Manager {
         }
         let access = object_store::Access {
             read: true,
-            write: true,
+            write: grant.mask & DOCUMENT_WRITE != 0,
             delegate: false,
         };
         let id = &component.spec.id;

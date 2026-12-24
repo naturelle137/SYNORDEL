@@ -46,6 +46,7 @@ struct Store;
 /// for.
 struct Object {
     id: ObjectId,
+    write: bool,
     author: String,
 }
 
@@ -67,11 +68,12 @@ impl object_store::Server for Store {
     ) -> Result<ClientEnd<DataObject>, StoreError> {
         find(id)?;
         // What the component manager promises for a chosen object.
-        if !access.read || !access.write || access.delegate {
+        if !access.read || access.delegate {
             return Err(StoreError::Invalid);
         }
         let (client, server) = pair::<DataObject>().map_err(|_| StoreError::Device)?;
-        exec::spawn(data_object::serve(server, Object { id, author }));
+        let write = access.write;
+        exec::spawn(data_object::serve(server, Object { id, write, author }));
         Ok(client)
     }
 
@@ -232,8 +234,12 @@ impl data_object::Server for Object {
         Err(StoreError::Denied)
     }
 
+    /// Forgotten at once; only the right counts.
     async fn rename(&self, _: &data_object::Context, _: String) -> Result<(), StoreError> {
-        Err(StoreError::Denied)
+        match self.write {
+            true => Ok(()),
+            false => Err(StoreError::Denied),
+        }
     }
 
     async fn set_property(&self, _: &data_object::Context, _: Property) -> Result<(), StoreError> {

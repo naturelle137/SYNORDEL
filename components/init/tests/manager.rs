@@ -15,8 +15,8 @@ use synordel_contracts::example::counter;
 use synordel_contracts::manifest::{ComponentSpec, GrantKind, GrantSpec, Restart};
 use synordel_contracts::pci::{PciAddress, PciFunction, PciInfo};
 use synordel_contracts::startup::host::HostError;
-use synordel_contracts::storage::{DataObject, ObjectStore, data_object};
-use synordel_contracts::{CallError, Contract};
+use synordel_contracts::storage::{DataObject, ObjectStore, StoreError, data_object};
+use synordel_contracts::{CallError, Contract, DOCUMENT_WRITE};
 use synordel_init::platform::End;
 use synordel_rt::exec::{block_on, join, yield_now};
 use synordel_rt::time::{Instant, sleep, timeout};
@@ -340,6 +340,65 @@ fn applications_get_exactly_the_chosen_object() {
         assert_eq!(found, [("nothing".into(), 0), ("object 1".into(), 3)]);
         machine.wait_quiet().await;
         assert_eq!(store.get(), 1);
+        assert_eq!(machine.failures(), Vec::<String>::new());
+    });
+}
+
+/// Reading is all there is unless the manifest grants more, at the start and
+/// when the object is opened again.
+#[test]
+fn a_document_can_be_changed_only_with_that_right() {
+    block_on(async {
+        let machine = Machine::new();
+        machine.program("storage", common::store_service);
+        for (id, may_write) in [("editor", true), ("reader", false)] {
+            machine.program(id, move |startup| async move {
+                let first = startup.take_client::<DataObject>("document").unwrap();
+                let again = startup.connect::<DataObject>("document").await.unwrap();
+                startup.ready();
+                for document in [first, again] {
+                    let info = document.info().await;
+                    let renamed = document.rename("other").await;
+                    let denied = Err(CallError::Service(StoreError::Denied));
+                    let expected = if may_write { Ok(()) } else { denied };
+                    if info.is_err() || renamed != expected {
+                        return 1;
+                    }
+                }
+                0
+            });
+        }
+        machine.program("desktop", |startup| async move {
+            let control = control(&startup).await;
+            startup.ready();
+            for id in ["editor", "reader"] {
+                control.launch(id, Some(store::TEXT), &[]).await.unwrap();
+                wait_until(async || {
+                    let state = state_of(&control, id).await.state;
+                    matches!(state, State::Stopped | State::Failed)
+                })
+                .await;
+            }
+            0
+        });
+        let application = |id: &str, mask| ComponentSpec {
+            application: true,
+            opens: vec!["text/*".into()],
+            grants: vec![GrantSpec {
+                name: "document".into(),
+                kind: GrantKind::Document,
+                mask,
+                ..GrantSpec::default()
+            }],
+            ..component(id)
+        };
+        let manager = machine.start(vec![
+            desktop(),
+            application("editor", DOCUMENT_WRITE),
+            application("reader", 0),
+            provides::<ObjectStore>("storage"),
+        ]);
+        assert_eq!(manager.run_to_end("desktop").await, Some(End::Exited(0)));
         assert_eq!(machine.failures(), Vec::<String>::new());
     });
 }

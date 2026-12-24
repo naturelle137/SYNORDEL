@@ -25,7 +25,8 @@
 #   service       connection to `contract` of component `provider`
 #   authority     kernel permissions, `rights` = [...], see abi::authority
 #   device        the PCI function (drivers)
-#   document      the object the user has chosen (applications)
+#   document      the object the user has chosen (applications), to read it;
+#                 with `rights` = ["write"] also to change it
 #   framebuffer   the picture memory of the firmware
 #   bundle        bundle entry `provider`, read-only
 #   boot-info     addresses of firmware tables
@@ -682,6 +683,7 @@ opens = ["text/*"]
 [[component.grant]]
 name = "document"
 kind = "document"
+rights = ["write"]
 description = { de = "Die Notiz lesen und ändern, die du geöffnet hast, und keine andere", en = "Read and change the note you have opened, and no other" }
 
 [[component.grant]]

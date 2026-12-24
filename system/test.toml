@@ -128,6 +128,11 @@ memory = "16 MiB"
 [[component.grant]]
 name = "document"
 kind = "document"
+rights = ["write"]
+
+[[component.grant]]
+name = "document-read"
+kind = "document"
 
 [[component.grant]]
 name = "counter"

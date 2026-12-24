@@ -12,6 +12,7 @@ use std::process::Command;
 use anyhow::{Context, Result, bail, ensure};
 use serde::Deserialize;
 use synordel_abi::authority;
+use synordel_contracts::DOCUMENT_WRITE;
 use synordel_contracts::manifest::{
     ComponentSpec, GrantKind, GrantSpec, Manifest, PciMatch, Restart,
 };
@@ -82,7 +83,7 @@ struct Grant {
     /// Service: component. Bundle: entry.
     provider: Option<String>,
     contract: Option<String>,
-    /// Authority: names of `abi::authority` in lower case.
+    /// Authority: names of `abi::authority` in lower case. Document: `write`.
     #[serde(default)]
     rights: Vec<String>,
     #[serde(default)]
@@ -310,7 +311,11 @@ fn compile_grant(
         &[Kind::Service, Kind::Bundle],
     )?;
     allowed("contract", contract.is_some(), &[Kind::Service])?;
-    allowed("rights", !grant.rights.is_empty(), &[Kind::Authority])?;
+    // A document can always be read, so it may have none.
+    let has_rights = !grant.rights.is_empty();
+    if has_rights || grant.kind != Kind::Document {
+        allowed("rights", has_rights, &[Kind::Authority, Kind::Document])?;
+    }
 
     let kind = match (grant.kind, provider, contract) {
         (Kind::Service, Some(provider), Some(contract)) => {
@@ -343,7 +348,10 @@ fn compile_grant(
     };
     let mut mask = 0;
     for name in &grant.rights {
-        mask |= authority_bit(name)?;
+        mask |= match grant.kind {
+            Kind::Document => document_bit(name)?,
+            _ => authority_bit(name)?,
+        };
     }
     Ok(GrantSpec {
         name: grant.name.clone(),
@@ -354,6 +362,13 @@ fn compile_grant(
         description_de: grant.description.de.clone(),
         description_en: grant.description.en.clone(),
     })
+}
+
+fn document_bit(name: &str) -> Result<u32> {
+    match name {
+        "write" => Ok(DOCUMENT_WRITE),
+        _ => bail!("unknown right `{name}`, expected write"),
+    }
 }
 
 fn authority_bit(name: &str) -> Result<u32> {
@@ -460,6 +475,10 @@ mod tests {
         name = "font"
         kind = "bundle"
         provider = "font/test"
+        [[component.grant]]
+        name = "document"
+        kind = "document"
+        rights = ["write"]
     "#;
 
     fn run(text: &str) -> Result<Manifest> {
@@ -494,6 +513,10 @@ mod tests {
         assert_eq!(note.grants[0].provider, "storage");
         assert_eq!(note.grants[0].description_de, "Objekte lesen");
         assert!(note.application && !note.autostart);
+        assert_eq!(note.grants[2].mask, DOCUMENT_WRITE);
+        // What is not said is not granted.
+        let reads = run(&GOOD.replace("rights = [\"write\"]", "")).unwrap();
+        assert_eq!(reads.components[1].grants[2].mask, 0);
     }
 
     #[test]
@@ -541,6 +564,7 @@ mod tests {
                 "unknown field `autostrat`",
             ),
             ("\"log\", \"clock\"", "\"root\"", "unknown right `root`"),
+            ("\"write\"", "\"log\"", "expected write"),
             (
                 "provider = \"storage\"",
                 "provider = \"disk\"",

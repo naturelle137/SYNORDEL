@@ -26,6 +26,9 @@ macro_rules! contracts {
     };
 }
 
+/// Bit of `GrantSpec::mask` of a document: it may also be changed.
+pub const DOCUMENT_WRITE: u32 = 1;
+
 contracts! {
     actions "actions.sidl",
     block "block.sidl",

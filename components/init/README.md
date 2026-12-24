@@ -24,8 +24,9 @@ capabilities. Contracts: `startup.sidl` (its line to each component),
 - **Drivers** end with the bus service: their capability came from it. They run
   on until the new bus service has stopped all devices, so that no device
   writes to memory that is used by others already.
-- **Documents:** the object chosen at launch is opened in the object store with
-  the right to read and write it. `Host.connect("document")` opens it again.
+- **Documents:** the object chosen at launch is opened in the object store to
+  read it, and to change it only if the grant has the right `write`.
+  `Host.connect("document")` opens it again.
 - **Shutdown:** `terminate` to all, those without dependants first; two seconds
   for each, then by force; then power off.
 - **Log:** `synordel: ready <component>`, `synordel: all components started
