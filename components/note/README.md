@@ -17,14 +17,20 @@ one change of the object is on its way at a time. If the store ends meanwhile
 the change is sent again, and a version that is already there is recognised by
 its content.
 
+The draft holds the text of a version before that version is written. A draft
+whose text a version after its base already has (it could not be removed, or
+the component ended first) is dropped at the next start.
+
 If somebody else has changed the object, changes of different lines are joined.
 For the same lines the user decides; the other text stays as a version.
-Until then there is only the draft, also on closing.
+Until then there is only the draft, also on closing; one that failed is written
+again after 2 s.
 
 Closing goes only when the next start would find the text as it is: a draft of
 something that was taken back is removed first. If neither draft nor version can
 be written (a store that refuses, in a conflict also a difference over 20 KiB),
-or after 4 s, the user is asked.
+or after 4 s, the user is asked. A change of somebody else that is joined while
+closing does not stop it; one that needs the user's choice does.
 
 A note called "Neue Notiz" or "New note" is named after its first line with the
 first version, and goes on being called like it until somebody renames it. As

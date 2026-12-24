@@ -14,6 +14,12 @@ publishes it as release notes. Only what a user notices.
 - One program can no longer use up the object store, so that the others stop
   working.
 - Lists stay complete while objects change.
+- Closing a note while a change from elsewhere is added to it now closes it
+  at once.
+- A note no longer asks you to choose between a change and your own older
+  text.
+- While you decide between two versions of a note, what you type is saved
+  again after a failed attempt, without another key press.
 
 ## 0.1.0
 
