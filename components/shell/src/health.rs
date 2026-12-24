@@ -6,7 +6,7 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
 use synordel_appkit::contracts::components::components::{Info, State as Run};
-use synordel_appkit::contracts::storage::object_store::Place;
+use synordel_appkit::contracts::storage::object_store::{Health, Place};
 use synordel_i18n::Language;
 use synordel_rt::exec::{Either, select};
 
@@ -150,28 +150,33 @@ impl Shell {
         .to_string()
     }
 
-    /// Says once that nothing survives the end of the machine.
-    pub(crate) fn warn_volatile(&self) {
-        let place = {
-            let state = self.state.borrow();
-            match &state.medium {
-                Some(medium) if medium.place != Place::Disk => medium.place,
-                _ => return,
-            }
+    /// Says once that nothing survives the end of the machine, or that the
+    /// disk is failing.
+    pub(crate) fn warn_medium(&self) {
+        let medium = self.state.borrow().medium.clone();
+        let Some(medium) = medium else {
+            return;
         };
         let t = self.texts();
-        let why = match place {
-            Place::NoDisk => t.volatile_no_disk(),
-            Place::NoPartition => t.volatile_no_partition(),
-            Place::Foreign => t.volatile_foreign(),
-            Place::Newer => t.volatile_newer(),
-            Place::Damaged => t.volatile_damaged(),
-            Place::Failed | Place::Disk => t.volatile_failed(),
+        let why = match medium.place {
+            Place::Disk => None,
+            Place::NoDisk => Some(t.volatile_no_disk()),
+            Place::NoPartition => Some(t.volatile_no_partition()),
+            Place::Foreign => Some(t.volatile_foreign()),
+            Place::Newer => Some(t.volatile_newer()),
+            Place::Damaged => Some(t.volatile_damaged()),
+            Place::Failed => Some(t.volatile_failed()),
+        };
+        let text = match (why, medium.health) {
+            (Some(why), _) => t.volatile_warning(why),
+            (None, Health::Good) => return,
+            (None, Health::BadSector) => t.disk_bad_sector().into(),
+            (None, Health::ReadOnly) => t.disk_read_only().into(),
         };
         self.add_report(Report {
             id: 0,
             weight: Weight::Problem,
-            text: t.volatile_warning(why),
+            text,
             answer: None,
             lasts: true,
             about: Some("medium".into()),

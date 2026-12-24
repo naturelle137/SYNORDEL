@@ -1,0 +1,20 @@
+# Added to system.toml for `tests/system/greedy.steps`: a client of the store
+# that takes all it can (components/testsuite/src/greedy.rs).
+
+[[component]]
+id = "test-greedy"
+program = "component/testsuite"
+label = { de = "Gieriger Testprozess", en = "Greedy test client" }
+memory = "64 MiB"
+autostart = true
+
+[[component.grant]]
+name = "objects"
+kind = "service"
+provider = "storage"
+contract = "synordel.storage.ObjectStore"
+
+[[component.grant]]
+name = "log"
+kind = "authority"
+rights = ["log"]

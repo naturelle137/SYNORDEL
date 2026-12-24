@@ -261,7 +261,8 @@ id = "actions"
 label = { de = "Aktionsdienst", en = "Action service" }
 icon = "action"
 class = "interactive"
-memory = "64 MiB"
+# A copy of a large object passes through its memory.
+memory = "192 MiB"
 restart = "always"
 autostart = true
 provides = ["synordel.system.Actions", "synordel.system.Consent"]

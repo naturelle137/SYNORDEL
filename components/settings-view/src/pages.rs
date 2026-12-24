@@ -7,7 +7,7 @@ use alloc::vec::Vec;
 use synordel_appkit::Explain;
 use synordel_appkit::contracts::common::{Origin, Value};
 use synordel_appkit::contracts::settings::settings::{Group, Setting};
-use synordel_appkit::contracts::storage::object_store::Place;
+use synordel_appkit::contracts::storage::object_store::{Health, Place};
 use synordel_appkit::ui::gfx::brand;
 use synordel_appkit::ui::*;
 
@@ -430,6 +430,12 @@ fn about(app: &Configuration, cx: &Cx) -> Element<Message> {
     if let Some((stats, medium)) = &app.machine.storage {
         let free = stats.capacity.saturating_sub(stats.used);
         let place = match medium.place {
+            Place::Disk if medium.health == Health::BadSector => {
+                t.medium_bad_sector(medium.disk.as_str())
+            }
+            Place::Disk if medium.health == Health::ReadOnly => {
+                t.medium_read_only(medium.disk.as_str())
+            }
             Place::Disk if medium.disk.is_empty() => t.medium_present().into(),
             Place::Disk => medium.disk.clone(),
             Place::NoDisk => t.medium_no_disk().into(),

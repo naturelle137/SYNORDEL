@@ -5,6 +5,11 @@ publishes it as release notes. Only what a user notices.
 
 ## Unreleased
 
+- A damaged sector under one of the two entry points of the object store no
+  longer hides your objects; Synordel tells you that the disk is failing.
+- One program can no longer use up the object store, so that the others stop
+  working.
+- Lists stay complete while objects change.
 - Closing a note while a change from elsewhere is added to it now closes it
   at once.
 - A note no longer asks you to choose between a change and your own older

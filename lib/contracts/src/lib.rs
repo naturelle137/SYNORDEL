@@ -6,12 +6,16 @@
 //! `Server`, `serve`, `Event`, `EventSender` and the types of the contract.
 #![no_std]
 
+extern crate alloc;
+
 // Generated code names this crate from outside, also when it is this crate.
 extern crate self as synordel_contracts;
 
 pub use synordel_idl::{
     CallError, ClientEnd, Connection, Contract, SendError, ServeError, ServerEnd, Subscribers, pair,
 };
+
+pub mod content;
 
 macro_rules! contracts {
     ($($module:ident $file:literal),* $(,)?) => {

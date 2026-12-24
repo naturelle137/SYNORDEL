@@ -235,6 +235,10 @@ newer = "Der Datenträger gehört zu einer neueren Version von Synordel."
 damaged = "Der Objektspeicher auf dem Datenträger ist beschädigt."
 failed = "Der Datenträger lässt sich nicht lesen."
 
+[disk]
+bad_sector = "Ein Teil des Datenträgers ist nicht lesbar. Deine Objekte sind vollständig, verlass dich aber nicht weiter auf ihn."
+read_only = "Der Datenträger lässt sich nicht beschreiben. Deine Objekte sind lesbar, Änderungen werden nicht gespeichert."
+
 [problem]
 gone = "Der Dienst wurde unterbrochen. Versuche es noch einmal."
 setting = "Die Einstellung konnte nicht gespeichert werden."

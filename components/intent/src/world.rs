@@ -10,6 +10,7 @@ use core::time::Duration;
 use synordel_contracts::CallError;
 use synordel_contracts::actions::Actions;
 use synordel_contracts::common::ObjectId;
+use synordel_contracts::content::query_all;
 use synordel_contracts::storage::object_store::{self, Event};
 use synordel_contracts::storage::{ObjectStore, Query, StoreError};
 use synordel_i18n::Language;
@@ -152,18 +153,10 @@ impl World {
         };
         let mut index = Index::default();
         let mut collections = Vec::new();
-        let mut skip = 0;
-        loop {
-            let page = store.query_page(&query, skip).await?;
-            skip += page.objects.len() as u32;
-            for object in &page.objects {
-                index.insert(object);
-                if object.kind == COLLECTION {
-                    collections.push(object.id);
-                }
-            }
-            if !page.more || page.objects.is_empty() {
-                break;
+        for object in &query_all(store, &query, usize::MAX).await? {
+            index.insert(object);
+            if object.kind == COLLECTION {
+                collections.push(object.id);
             }
         }
         for collection in collections {
@@ -245,19 +238,10 @@ async fn members(
         limit: MAX_OBJECTS,
         ..Query::default()
     };
-    let mut out = BTreeSet::new();
-    let mut skip = 0;
-    loop {
-        let page = match store.query_page(&query, skip).await {
-            Ok(page) => page,
-            Err(CallError::Service(StoreError::NotFound)) => return Ok(None),
-            Err(error) => return Err(error),
-        };
-        skip += page.objects.len() as u32;
-        out.extend(page.objects.iter().map(|object| object.id));
-        if !page.more || page.objects.is_empty() {
-            return Ok(Some(out));
-        }
+    match query_all(store, &query, usize::MAX).await {
+        Ok(found) => Ok(Some(found.iter().map(|object| object.id).collect())),
+        Err(CallError::Service(StoreError::NotFound)) => Ok(None),
+        Err(error) => Err(error),
     }
 }
 
@@ -278,23 +262,19 @@ impl Knowledge for View<'_> {
             limit: MOST_FOUND as u32,
             ..Query::default()
         };
-        let mut out = Vec::new();
         let Ok(store) = self.world.storage.client().await else {
-            return out;
+            return Vec::new();
         };
-        while out.len() < MOST_FOUND {
-            let page = match store.query_page(&query, out.len() as u32).await {
-                Ok(page) => page,
-                Err(error) => {
-                    warn!("the search in the contents failed: {error}");
-                    break;
-                }
-            };
-            out.extend(page.objects.iter().map(|object| object.id));
-            if !page.more || page.objects.is_empty() {
-                break;
+        match query_all(&store, &query, MOST_FOUND).await {
+            Ok(found) => found
+                .iter()
+                .map(|object| object.id)
+                .take(MOST_FOUND)
+                .collect(),
+            Err(error) => {
+                warn!("the search in the contents failed: {error}");
+                Vec::new()
             }
         }
-        out
     }
 }

@@ -64,7 +64,7 @@ mod verify;
 pub use content::{ContentWriter, StagedContent};
 pub use error::{Error, Result};
 pub use gc::Progress;
-pub use inner::{DeviceInfo, FormatOptions, Options, probe};
+pub use inner::{Condition, DeviceInfo, FormatOptions, Options, probe};
 pub use io::{BLOCK_SIZE, BlockIo, Environment, IoError, run_ready};
 pub use mem::MemDisk;
 pub use store::{Content, Reader, Store, Transaction, View};
