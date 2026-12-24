@@ -75,6 +75,8 @@ pub struct Shell {
     pub(crate) restoring: RefCell<BTreeSet<ObjectId>>,
     /// The windows are not complete: the compositor has just started again.
     pub(crate) settling: Cell<bool>,
+    /// Context the compositor shows, as far as the shell knows.
+    pub(crate) told: Cell<Option<ObjectId>>,
     /// The compositor has said which windows there are.
     pub(crate) counted: Cell<bool>,
     /// Views are opened again only when the desktop is there.
@@ -103,6 +105,7 @@ impl Shell {
             restored: RefCell::default(),
             restoring: RefCell::default(),
             settling: Cell::new(false),
+            told: Cell::new(None),
             counted: Cell::new(false),
             complete: Cell::new(false),
             previewing: Cell::new(false),

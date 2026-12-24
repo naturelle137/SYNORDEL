@@ -6,9 +6,12 @@ mod common;
 use std::time::Duration;
 
 use common::{Setup, World};
-use synordel_contracts::common::Value;
+use synordel_contracts::common::{Origin, Property, Value};
+use synordel_contracts::compositor::ShellControl;
+use synordel_contracts::storage::object_store::Access;
 use synordel_rt::exec::block_on;
 use synordel_rt::time::sleep;
+use synordel_teststore::TestStore;
 
 /// First tile of the first context, and the one below.
 const TILE: (i32, i32) = (180, 96);
@@ -325,6 +328,164 @@ fn contexts_come_and_go() {
             ["Balkon bepflanzen", "Erste Schritte", "Garten"]
         );
         world.shot("context-order").await;
+    });
+}
+
+/// The user goes on while the shell still waits for a list of windows from
+/// before.
+#[test]
+fn a_late_list_of_windows_does_not_lead_back() {
+    block_on(async {
+        let world = World::new().await;
+        world.open(TILE.0, TILE.1).await;
+        world.settle().await;
+        let id = world.windows().await[0].id;
+        let lists = world.way.lists.get();
+        world.way.hold(true);
+        let desktop = world.compositor.connect::<ShellControl>().unwrap();
+        desktop.maximize(id, true).await.unwrap();
+        world
+            .until("a list", async || world.way.lists.get() > lists)
+            .await;
+        // The second tab. There is no window that could get the keyboard.
+        world.click(240, 18).await;
+        world
+            .until("the other context", async || {
+                !world.windows().await[0].focused
+            })
+            .await;
+        world.way.hold(false);
+        world
+            .until("the context is stored", async || {
+                world.last_context().await == "Balkon bepflanzen"
+            })
+            .await;
+        world.settle().await;
+        sleep(Duration::from_millis(400)).await;
+        assert_eq!(world.last_context().await, "Balkon bepflanzen");
+        assert!(!world.windows().await[0].focused);
+        // The tab of the first one still leads there.
+        world.click(112, 18).await;
+        world
+            .until("the window again", async || {
+                world.windows().await[0].focused
+            })
+            .await;
+    });
+}
+
+#[test]
+fn keys_of_the_desktop_survive_a_list_that_fails() {
+    block_on(async {
+        let world = World::new().await;
+        world.open(TILE.0, TILE.1).await;
+        world.settle().await;
+        let id = world.windows().await[0].id;
+        let lists = world.way.lists.get();
+        world.way.refuse.set(true);
+        let desktop = world.compositor.connect::<ShellControl>().unwrap();
+        desktop.maximize(id, true).await.unwrap();
+        world
+            .until("a list", async || world.way.lists.get() > lists)
+            .await;
+        world.settle().await;
+        world.way.refuse.set(false);
+        world.key("ctrl+alt+2").await;
+        world
+            .until("the other context", async || {
+                !world.windows().await[0].focused
+            })
+            .await;
+    });
+}
+
+/// Together the members need more than one message of the store.
+#[test]
+fn many_and_large_members_keep_their_places() {
+    block_on(async {
+        let store = TestStore::new().await;
+        let mut lines = String::from("1");
+        let mut members = Vec::new();
+        for index in 0..8 {
+            let name = format!("Notiz {index}");
+            let object = store.add("text/note", &name, "Text").await;
+            let draft = Property {
+                name: "draft".into(),
+                value: Value::Text("x".repeat(18_000)),
+            };
+            let access = Access {
+                write: true,
+                ..Access::default()
+            };
+            let opened = store.client().open(object, access, "note").await.unwrap();
+            let opened = opened.into_client();
+            opened.set_property(&draft).await.unwrap();
+            let id = synordel_appkit::values::object_id(&object);
+            lines += &format!(
+                "\n{id} {} {}",
+                8 + 200 * (index % 4),
+                408 + 80 * (index / 4)
+            );
+            members.push(object);
+        }
+        let tiles = |value: &str| Property {
+            name: "tiles".into(),
+            value: Value::Bytes(value.as_bytes().to_vec()),
+        };
+        let (client, origin) = (store.client(), Origin::User);
+        let properties = [tiles(&lines)];
+        let created = client.create("system/context", "Viel", &[], &properties, origin, "test");
+        let context = created.await.unwrap().id;
+        for member in &members {
+            store.contain(context, *member).await;
+        }
+        let setup = Setup {
+            greeted: false,
+            ..Setup::default()
+        };
+        let world = World::on(store, setup).await;
+        world.shot("many-members").await;
+        // A new object makes the shell write the places of all.
+        let new = world.store.add("text/note", "Neu", "").await;
+        world.store.contain(context, new).await;
+        let stored = async || {
+            let info = world.store.info(context).await.unwrap();
+            let tiles = info.properties.into_iter().find(|p| p.name == "tiles");
+            match tiles.unwrap().value {
+                Value::Bytes(bytes) => String::from_utf8(bytes).unwrap(),
+                other => panic!("{other:?}"),
+            }
+        };
+        let id = synordel_appkit::values::object_id(&new);
+        world
+            .until("a place for the new one", async || {
+                stored().await.contains(&id)
+            })
+            .await;
+        assert!(stored().await.starts_with(&lines), "{}", stored().await);
+    });
+}
+
+/// More objects than places are kept for.
+#[test]
+fn a_very_full_context_comes_to_rest() {
+    block_on(async {
+        let store = TestStore::new().await;
+        let context = store.add("system/context", "Voll", "").await;
+        for index in 0..410 {
+            let object = store.add("text/note", &format!("Notiz {index}"), "").await;
+            store.contain(context, object).await;
+        }
+        let setup = Setup {
+            greeted: false,
+            ..Setup::default()
+        };
+        let world = World::on(store, setup).await;
+        world.settle().await;
+        sleep(Duration::from_millis(500)).await;
+        let before = world.store.generation();
+        sleep(Duration::from_millis(1000)).await;
+        assert_eq!(world.store.generation(), before);
     });
 }
 

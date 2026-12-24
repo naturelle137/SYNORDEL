@@ -28,7 +28,7 @@ use synordel_rt::exec;
 use synordel_rt::sync::Notify;
 use synordel_rt::testing::{Builder, Component};
 use synordel_rt::time::{Instant, sleep, timeout};
-use synordel_rt::{Access, Channel, Mapping, Memory, Startup};
+use synordel_rt::{Access, Channel, Mapping, Memory, Message, Startup};
 use synordel_teststore::TestStore;
 
 const PATIENCE: Duration = Duration::from_secs(120);
@@ -122,6 +122,65 @@ impl Screen {
     pub fn image(&self) -> Image {
         let pixels = self.pixels.borrow().clone();
         Image::from_pixels(self.mode.width, self.mode.height, pixels).unwrap()
+    }
+}
+
+// ---- between shell and compositor --------------------------------------------
+
+/// `ShellControl.windows`.
+const WINDOWS: u32 = 3;
+const NO_RESULT: u32 = 3;
+
+/// Where a test gets between the shell and its lists of windows.
+#[derive(Default)]
+pub struct Way {
+    /// They wait, and everything behind them.
+    hold: Cell<bool>,
+    /// The compositor cannot answer.
+    pub refuse: Cell<bool>,
+    pub lists: Cell<usize>,
+    changed: Notify,
+}
+
+impl Way {
+    pub fn hold(&self, hold: bool) {
+        self.hold.set(hold);
+        self.changed.notify_one();
+    }
+
+    async fn look_at(&self, message: &mut Message) {
+        let word = |at: usize| u32::from_le_bytes(message.bytes[at..at + 4].try_into().unwrap());
+        if word(0) == 0 || word(4) != WINDOWS {
+            return;
+        }
+        if self.refuse.get() {
+            message.bytes.truncate(16);
+            message.bytes[12..].copy_from_slice(&NO_RESULT.to_le_bytes());
+        }
+        self.lists.set(self.lists.get() + 1);
+        while self.hold.get() {
+            self.changed.notified().await;
+        }
+    }
+
+    /// Joins the ends of two channels.
+    async fn join(self: Rc<Self>, shell: Channel, compositor: Channel) {
+        let requests = async {
+            while let Ok(mut message) = shell.receive().await {
+                if compositor.send(&mut message).await.is_err() {
+                    return;
+                }
+            }
+        };
+        let answers = async {
+            while let Ok(mut message) = compositor.receive().await {
+                self.look_at(&mut message).await;
+                if shell.send(&mut message).await.is_err() {
+                    return;
+                }
+            }
+        };
+        exec::select(requests, answers).await;
     }
 }
 
@@ -466,6 +525,7 @@ pub struct World {
     pub actions: Component,
     pub settings: Component,
     pub shell: Component,
+    pub way: Rc<Way>,
     services: Vec<Component>,
     input: sink::Client,
     numbers: Rc<Cell<u64>>,
@@ -604,8 +664,17 @@ impl World {
         };
         manager.launch.replace(Some(Box::new(launch)));
 
+        let way = Rc::new(Way::default());
+        let to_way = {
+            let (way, deliver) = (way.clone(), to_compositor(ShellControl::NAME, "shell"));
+            move |channel| {
+                let (near, far) = Channel::create().unwrap();
+                deliver(far);
+                drop(exec::spawn(way.clone().join(channel, near)));
+            }
+        };
         let shell = fonts(Builder::new())
-            .connection("shell", to_compositor(ShellControl::NAME, "shell"))
+            .connection("shell", to_way)
             .connection("storage", store.provider())
             .connection("components", manager.provider())
             .service::<Settings>("settings", &settings)
@@ -628,6 +697,7 @@ impl World {
             actions,
             settings,
             shell,
+            way,
             services: vec![intent, decoder],
             input,
             numbers,
@@ -849,6 +919,19 @@ impl World {
         self.numbers.set(self.numbers.get() + 1);
         let shell = self.compositor.connect::<ShellControl>().unwrap();
         shell.windows().await.unwrap()
+    }
+
+    /// Name of the context the user was in last, as the store has it.
+    pub async fn last_context(&self) -> String {
+        let active = |info: &synordel_contracts::storage::ObjectInfo| {
+            let active = info.properties.iter().find(|p| p.name == "active");
+            match active.map(|p| &p.value) {
+                Some(Value::Time(time)) => *time,
+                _ => 0,
+            }
+        };
+        let all = self.store.all("system/context").await;
+        all.into_iter().max_by_key(active).unwrap().name
     }
 
     pub fn settings_client(&self) -> settings::Client {

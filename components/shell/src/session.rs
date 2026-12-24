@@ -77,19 +77,16 @@ impl Shell {
                 let shell = self.clone();
                 async move {
                     let mut events = compositor.events();
+                    shell.told.set(None);
                     shell.push_preferences(&compositor).await;
                     shell.return_windows(&compositor).await;
                     shell.sync_context().await;
-                    if !shell.read_windows(&compositor).await {
-                        return;
-                    }
+                    shell.read_windows(&compositor).await;
+                    // Until the compositor is gone, whatever it answers: the
+                    // keys of the desktop come this way, too.
                     while let Some(event) = events.next().await {
                         match event {
-                            Event::WindowsChanged => {
-                                if !shell.read_windows(&compositor).await {
-                                    return;
-                                }
-                            }
+                            Event::WindowsChanged => shell.read_windows(&compositor).await,
                             Event::Shortcut { name } => shell.shortcut(&name),
                             Event::Unresponsive { id } => shell.report_silence(id),
                         }
@@ -131,17 +128,40 @@ impl Shell {
         });
     }
 
-    async fn read_windows(self: &Rc<Self>, compositor: &Compositor) -> bool {
-        let Ok(mut windows) = compositor.windows().await else {
-            return false;
+    /// The windows of a compositor that shows the same context as the shell. A
+    /// list from before or while the user goes to another one would lead back.
+    async fn list_windows(&self, compositor: &Compositor) -> Result<Vec<Window>, CallError> {
+        loop {
+            if !self.is_told() && !self.sync_context().await {
+                return Err(CallError::Disconnected);
+            }
+            let windows = compositor.windows().await?;
+            if self.is_told() {
+                return Ok(windows);
+            }
+        }
+    }
+
+    /// Without an answer the old list stays until the next change.
+    async fn read_windows(self: &Rc<Self>, compositor: &Compositor) {
+        let mut windows = match self.list_windows(compositor).await {
+            Ok(windows) => windows,
+            Err(error) if error.is_disconnected() => return,
+            Err(error) => return warn!("cannot read the windows: {error}"),
         };
-        let (known, current) = {
-            let state = self.state.borrow();
-            let known: Vec<(u32, ObjectId)> =
-                state.contexts.iter().map(|c| (c.number(), c.id)).collect();
-            (known, state.current)
+        let known: Vec<(u32, ObjectId)> = {
+            let contexts = &self.state.borrow().contexts;
+            contexts.iter().map(|c| (c.number(), c.id)).collect()
         };
         let of = |context: u32| known.iter().find(|(number, _)| *number == context);
+        let focused = windows.iter().find(|window| window.focused);
+        // A window of another context was brought to the front.
+        let next = focused.and_then(|window| of(window.context)).map(|c| c.1);
+        if let Some(next) = next.filter(|next| Some(*next) != self.state.borrow().current) {
+            self.told.set(Some(next));
+            self.enter(next);
+        }
+        let current = self.state.borrow().current;
         // From the time before the shell, or of a context that is gone.
         if let Some(current) = current {
             for window in windows.iter_mut().filter(|w| of(w.context).is_none()) {
@@ -152,27 +172,30 @@ impl Shell {
                 }
             }
         }
-        let focused = windows.iter().find(|window| window.focused);
-        // A window of another context was brought to the front.
-        let next = focused.and_then(|window| of(window.context)).map(|c| c.1);
-        if let Some(next) = next.filter(|next| Some(*next) != current) {
-            self.enter(next);
-        }
         self.counted.set(true);
         self.change(|state| state.windows = Rc::new(windows));
         self.save.notify_one();
-        true
     }
 
-    /// The compositor shows the windows of the current context.
-    pub(crate) async fn sync_context(&self) {
+    /// Whether the compositor shows the current context.
+    fn is_told(&self) -> bool {
+        self.told.get() == self.state.borrow().current
+    }
+
+    /// The compositor shows the windows of the current context. False: it does
+    /// not answer; then it is told as soon as there is one again.
+    pub(crate) async fn sync_context(&self) -> bool {
         let Some(current) = self.state.borrow().current else {
-            return;
+            self.told.set(None);
+            return true;
         };
         let context = number(&current);
         let set = |compositor: Compositor| async move { compositor.set_context(context).await };
-        // Without a connection it is told as soon as there is one.
-        let _ = self.links.desktop.call(set).await;
+        let is_done = self.links.desktop.call(set).await.is_ok();
+        if is_done {
+            self.told.set(Some(current));
+        }
+        is_done
     }
 
     fn shortcut(self: &Rc<Self>, name: &str) {
