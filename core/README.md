@@ -115,8 +115,11 @@ framebuffer without EXECUTE, the bundle of `init` without WRITE.
   without holes, `memory_unmap` does not (`NotFound` if it was empty). WRITE or
   EXECUTE without READ is `Invalid`; flags 0 hide the range.
 - **Leases:** everything obtained through a leased handle (copies, slices,
-  created objects) ends with the lease. Waits and calls in progress return
-  `Revoked`; a watch delivers a packet with `signals::REVOKED`.
+  created objects) ends with the lease. When `lease_revoke` returns, nobody can
+  use the memory any more: mappings are gone, also one that was just being
+  made, and a `memory_read` or `memory_write` in progress has ended with
+  `Revoked`. Waits and calls in progress return `Revoked`; a watch delivers a
+  packet with `signals::REVOKED`.
 - **Watches** live by object and key: a second one is `Exists` until the packet
   of the first was delivered. Ports cannot be watched (`Unsupported`).
 - **Channels:** a message that would make a channel end hold itself, directly

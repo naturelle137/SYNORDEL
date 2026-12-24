@@ -550,3 +550,35 @@ pub fn futex(env: &Env) -> Outcome {
     check!(state.sum.load(Ordering::SeqCst) == 20_000);
     Ok(())
 }
+
+/// Somebody sleeps on a word whose memory is unmapped and closed. The page must
+/// not go to anybody else, who would wake this thread instead of its own.
+pub fn futex_memory(env: &Env) -> Outcome {
+    extern "C" fn sleeper(address: u64, deadline: u64) -> ! {
+        let _ = futex_wait(address, 0, deadline);
+        end_thread()
+    }
+    // The thread is asleep in time unless the host is very busy.
+    let mut kept = false;
+    for round in 1..=10 {
+        let memory = ok!(Mapped::new(env, PAGE));
+        memory.words()[0].store(0, Ordering::SeqCst);
+        let thread = ok!(Thread::new(env, "sleeper"));
+        ok!(thread.start(sleeper, memory.address, now() + round * 40 * MS));
+        ok!(sleep(now() + round * 10 * MS));
+        let before = ok!(stats(env.domain)).memory_bytes;
+        drop(memory);
+        kept = ok!(stats(env.domain)).memory_bytes + PAGE > before;
+        ok!(object_wait(
+            thread.handle,
+            signals::TERMINATED.into(),
+            FOREVER
+        ));
+        check!(ok!(stats(env.domain)).memory_bytes + PAGE <= before);
+        if kept {
+            break;
+        }
+    }
+    check!(kept);
+    Ok(())
+}

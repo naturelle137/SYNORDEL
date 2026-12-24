@@ -2,6 +2,7 @@
 
 use alloc::sync::Arc;
 use alloc::vec::Vec;
+use core::sync::atomic::Ordering;
 
 use synordel_abi::Error;
 
@@ -288,6 +289,38 @@ pub fn mapping() -> Outcome {
     Ok(())
 }
 
+/// Changing the rights of a range takes effect even if there is no memory
+/// left for the tables of a part of it.
+pub fn protect_without_memory() -> Outcome {
+    let account = Arc::new(Account::new(64 * PAGE));
+    let space = ok!(AddressSpace::new(account.clone()));
+    let memory = ok!(Memory::new(2 * PAGE, true, &account));
+    // The second page of the memory is the first one of another table.
+    let border = 0x4000_0000;
+    let fixed = Placement {
+        address: border - PAGE,
+        fixed: true,
+    };
+    let at = ok!(space.map(memory.clone(), 0, 2 * PAGE, fixed, RW, RW, None));
+    ok!(space.protect(border, PAGE, Protection::default()));
+    let mut taken = Vec::new();
+    while let Ok(memory) = Memory::new(PAGE, true, &account) {
+        taken.push(memory);
+    }
+    let before = space.generation.load(Ordering::SeqCst);
+    ok!(space.protect(at, 2 * PAGE, RO));
+    // The processors were told to forget the first page.
+    check!(space.generation.load(Ordering::SeqCst) > before);
+    check!(space.fault(at, Access::Write) == Err(Error::Fault));
+    check!(space.fault(border, Access::Write) == Err(Error::Fault));
+    taken.clear();
+    ok!(space.fault(border, Access::Read));
+    space.close();
+    drop(memory);
+    check!(account.used() == 0);
+    Ok(())
+}
+
 pub fn large_pages() -> Outcome {
     let account = Arc::new(Account::new(0));
     {
@@ -300,7 +333,8 @@ pub fn large_pages() -> Outcome {
         check!(account.used() <= tables + 3 * PAGE);
         // Partial changes split them.
         ok!(space.unmap(at + LARGE_PAGE + 5 * PAGE, PAGE));
-        check!(ok!(space.resolve(at + LARGE_PAGE + 4 * PAGE)) == address + LARGE_PAGE + 4 * PAGE);
+        let (physical, _) = ok!(space.resolve(at + LARGE_PAGE + 4 * PAGE));
+        check!(physical == address + LARGE_PAGE + 4 * PAGE);
         check!(space.resolve(at + LARGE_PAGE + 5 * PAGE).is_err());
         ok!(space.protect(at + PAGE, PAGE, RO));
         check!(space.fault(at + PAGE, Access::Write).is_err());
@@ -375,7 +409,7 @@ pub fn random_mappings() -> Outcome {
                     check!(write.is_ok() == entry.is_some_and(|e| e.1));
                     let read = space.resolve(address);
                     check!(read.is_ok() == entry.is_some());
-                    if let (Ok(physical), Some((page, _))) = (read, entry) {
+                    if let (Ok((physical, _)), Some((page, _))) = (read, entry) {
                         check!(memory.frame(page).is_some_and(|f| f.physical == physical));
                     }
                 }

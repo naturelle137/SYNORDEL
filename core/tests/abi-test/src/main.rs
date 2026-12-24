@@ -103,6 +103,7 @@ const TESTS: &[(&str, Test)] = &[
     ("port-watch", ipc::watch),
     ("timer", ipc::timer),
     ("futex", ipc::futex),
+    ("futex-memory", ipc::futex_memory),
     ("threads", domains::threads),
     ("thread-errors", domains::thread_errors),
     ("profiles", domains::profiles),

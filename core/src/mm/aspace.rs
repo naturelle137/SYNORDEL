@@ -401,7 +401,10 @@ impl AddressSpace {
             let hidden = region.protection.is_none();
             region.protection = protection;
             if hidden {
-                self.populate(base, region, base, region.end)?;
+                // Without room for a table the pages come when they are
+                // touched. The change is complete either way, and others
+                // must forget what they know of the regions before this one.
+                let _ = self.populate(base, region, base, region.end);
             } else if !protection.is_none() {
                 let mode = region
                     .memory
@@ -446,8 +449,9 @@ impl AddressSpace {
         Ok(())
     }
 
-    /// Physical address of a readable word; the identity of a futex.
-    pub fn resolve(&self, address: u64) -> Result<u64> {
+    /// Physical address of a readable word, the identity of a futex, and the
+    /// memory that keeps this address from getting another meaning.
+    pub fn resolve(&self, address: u64) -> Result<(u64, Arc<Memory>)> {
         let regions = self.regions.lock();
         let (&base, region) = regions
             .map
@@ -460,7 +464,7 @@ impl AddressSpace {
         let frame = region
             .memory
             .commit(region.page + (address - base) / PAGE)?;
-        Ok(frame.physical + address % PAGE)
+        Ok((frame.physical + address % PAGE, region.memory.clone()))
     }
 
     /// Holds up every change of the address space, for the self-test.
