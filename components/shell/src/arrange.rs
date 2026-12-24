@@ -25,14 +25,21 @@ fn overlaps(a: (i32, i32), b: (i32, i32)) -> bool {
 
 /// The first free place of a plane of this height, column by column.
 pub fn free_place(taken: &[Tile], height: i32) -> (i32, i32) {
+    next_free_place(&mut 0, taken, height)
+}
+
+/// Like [`free_place`] for several tiles in a row: `from` is where the search
+/// for the one before has ended.
+pub fn next_free_place(from: &mut i32, taken: &[Tile], height: i32) -> (i32, i32) {
     let rows = ((height - 2 * MARGIN + GAP) / ROW).max(1);
-    for index in 0.. {
+    loop {
+        let index = *from;
         let place = (MARGIN + index / rows * COLUMN, MARGIN + index % rows * ROW);
         if !taken.iter().any(|tile| overlaps((tile.x, tile.y), place)) {
             return place;
         }
+        *from += 1;
     }
-    (MARGIN, MARGIN)
 }
 
 /// Orders objects. Those with relations stand from left to right as one leads

@@ -10,6 +10,7 @@ use core::time::Duration;
 use synordel_appkit::contracts::common::ObjectId;
 use synordel_appkit::contracts::storage::object_store::{Client, Event, Medium};
 use synordel_appkit::contracts::storage::{ObjectInfo, Query, StoreError};
+use synordel_appkit::query_all;
 use synordel_idl::CallError;
 use synordel_rt::time::{sleep, timeout};
 use synordel_rt::warn;
@@ -87,25 +88,13 @@ impl Library {
     }
 }
 
-async fn all(store: &Client, query: &Query) -> Reply<Vec<ObjectInfo>> {
-    let mut found = Vec::new();
-    loop {
-        let page = store.query_page(query, found.len() as u32).await?;
-        let empty = page.objects.is_empty();
-        found.extend(page.objects);
-        if !page.more || empty {
-            return Ok(found);
-        }
-    }
-}
-
 async fn read_members(store: &Client, id: ObjectId) -> Reply<Rc<Vec<ObjectId>>> {
     let query = Query {
         collection: Some(id),
         include_recovery: true,
         ..Query::default()
     };
-    let members = all(store, &query).await?;
+    let members = query_all(store, &query).await?;
     Ok(Rc::new(members.into_iter().map(|info| info.id).collect()))
 }
 
@@ -115,7 +104,7 @@ async fn read(store: &Client) -> Reply<Library> {
         ..Query::default()
     };
     let mut library = Library::default();
-    for info in all(store, &query).await? {
+    for info in query_all(store, &query).await? {
         library.objects.insert(info.id, Rc::new(info));
     }
     let containers: Vec<ObjectId> = library

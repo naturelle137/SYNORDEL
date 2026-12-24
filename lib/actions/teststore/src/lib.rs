@@ -18,7 +18,9 @@ use synordel_contracts::storage::{
     VersionInfo, data_object, object_store, transaction,
 };
 use synordel_contracts::{ClientEnd, Connection, Subscribers, pair};
+use synordel_rt::abi::MESSAGE_MAX_BYTES;
 use synordel_rt::exec::{self, JoinHandle};
+use synordel_rt::idl::wire::to_bytes;
 use synordel_rt::{Access as MapAccess, Channel, Memory, random, time};
 use synordel_store as engine;
 
@@ -202,6 +204,19 @@ fn query(query: Query) -> engine::Query {
         },
         limit: query.limit,
     }
+}
+
+/// As many objects as fit into a message, like the storage service.
+fn fitting(mut objects: Vec<ObjectInfo>) -> Vec<ObjectInfo> {
+    let mut room = MESSAGE_MAX_BYTES - 1024;
+    let too_many = objects.iter().position(|object| {
+        let size = to_bytes(object.clone()).map_or(usize::MAX, |bytes| bytes.len());
+        let left = room.checked_sub(size);
+        room = left.unwrap_or(0);
+        left.is_none()
+    });
+    objects.truncate(too_many.unwrap_or(objects.len()));
+    objects
 }
 
 impl TestStore {
@@ -428,7 +443,8 @@ impl object_store::Server for TestStore {
 
     async fn query(&self, _: &object_store::Context, request: Query) -> Reply<Vec<ObjectInfo>> {
         let found = self.engine()?.query(&query(request)).await;
-        Ok(found.map_err(error)?.into_iter().map(info).collect())
+        let found = found.map_err(error)?.into_iter().map(info);
+        Ok(fitting(found.collect()))
     }
 
     async fn open(
@@ -573,11 +589,13 @@ impl object_store::Server for TestStore {
         // Small, so that clients have to ask again.
         const PAGE: usize = 50;
         let found = self.engine()?.query(&query(request)).await;
-        let mut rest = found.map_err(error)?.into_iter().skip(skip as usize);
-        let objects = rest.by_ref().take(PAGE).map(info).collect();
+        let found = found.map_err(error)?;
+        let rest = found.get(skip as usize..).unwrap_or_default().iter();
+        let left = rest.len();
+        let objects = fitting(rest.take(PAGE).cloned().map(info).collect());
         Ok(QueryPageResult {
+            more: objects.len() < left,
             objects,
-            more: rest.next().is_some(),
         })
     }
 

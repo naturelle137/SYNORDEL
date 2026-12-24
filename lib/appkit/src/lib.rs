@@ -42,7 +42,9 @@ pub use components::{Recovery, end_component, plain_grants, state_badge, state_n
 pub use fonts::{FONTS, FontFiles};
 pub use link::{Connections, Link, Presence};
 pub use log::{LogLevel, LogLine};
-pub use objects::{MAIN, branch_name, glyph, kind_name, object_name, object_row, relation_name};
+pub use objects::{
+    MAIN, branch_name, glyph, kind_name, object_name, object_row, query_all, relation_name,
+};
 pub use problems::Explain;
 pub use surface::locale;
 

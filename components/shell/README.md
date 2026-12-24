@@ -20,7 +20,7 @@ Its properties are written by this component only:
 | Property | Content |
 |---|---|
 | `order` (Int), `active` (Time) | place among the tabs, last use |
-| `tiles` (Bytes) | first line `1`, then `<object id> <x> <y>` in logical pixels |
+| `tiles` (Bytes) | first line `1`, then `<object id> <x> <y>` in logical pixels, the one in front last; at most 400, further objects lie where there is room |
 | `views` (Bytes) | first line `1`, then `<component> <object id or -> <x> <y> <width> <height> <-, m, M>`, from the bottom to the top |
 
 - The number of a context for the compositor is made from its identity, so

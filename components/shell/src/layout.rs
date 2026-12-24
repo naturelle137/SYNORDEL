@@ -12,8 +12,9 @@ use synordel_appkit::values::{object_id, parse_object_id};
 
 /// First line of both values.
 const VERSION: &str = "1";
-/// More are not placed; properties of an object have 40 KiB together.
-const TILES: usize = 400;
+/// Places kept, those of the tiles moved last; properties of an object have
+/// 40 KiB together.
+pub const TILES: usize = 400;
 const VIEWS: usize = 64;
 /// Positions beyond any display.
 const FAR: i32 = 1 << 15;
@@ -66,7 +67,7 @@ pub fn read_tiles(value: &[u8]) -> Vec<Tile> {
 
 pub fn write_tiles(tiles: &[Tile]) -> Vec<u8> {
     let mut out = String::from(VERSION);
-    for tile in tiles.iter().take(TILES) {
+    for tile in &tiles[tiles.len().saturating_sub(TILES)..] {
         let id = object_id(&tile.object);
         out.push_str(&format!("\n{id} {} {}", tile.x, tile.y));
     }

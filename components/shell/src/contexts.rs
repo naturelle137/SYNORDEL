@@ -6,18 +6,18 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use core::time::Duration;
 
-use synordel_appkit::Explain;
 use synordel_appkit::contracts::common::{ObjectId, Origin, Property, Value};
 use synordel_appkit::contracts::storage::object_store::Client as Store;
 use synordel_appkit::contracts::storage::{ObjectInfo, Query, Relation, StoreError};
+use synordel_appkit::{Explain, query_all};
 use synordel_i18n::Locale;
 use synordel_idl::CallError;
 use synordel_rt::exec::select;
 use synordel_rt::time::{sleep, timeout, unix_time};
 use synordel_rt::{info, warn};
 
-use crate::arrange::{arrange, free_place};
-use crate::layout::{Tile, read_tiles, read_views, write_tiles};
+use crate::arrange::{arrange, next_free_place};
+use crate::layout::{TILES as TILES_KEPT, Tile, read_tiles, read_views, write_tiles};
 use crate::shell::Shell;
 use crate::state::{Context, Opening};
 
@@ -110,12 +110,12 @@ impl Shell {
             ..Query::default()
         };
         let mut contexts = Vec::new();
-        for info in store.query(&query).await? {
+        for info in query_all(store, &query).await? {
             let query = Query {
                 collection: Some(info.id),
                 ..Query::default()
             };
-            let members = store.query(&query).await?;
+            let members = query_all(store, &query).await?;
             contexts.push(self.read(&info, members));
         }
         contexts.sort_by_key(|(context, created)| (context.order, *created));
@@ -169,12 +169,18 @@ impl Shell {
                 continue;
             }
             let own = Rc::make_mut(context);
+            // Without room in the list they do not push out others.
+            let room = TILES_KEPT.saturating_sub(own.tiles.len());
+            let mut place = 0;
             // The oldest first, so that later ones follow below.
-            for object in missing.into_iter().rev() {
-                let (x, y) = free_place(&own.tiles, height);
-                own.tiles.push(Tile { object, x, y });
+            for (index, object) in missing.into_iter().rev().enumerate() {
+                let (x, y) = next_free_place(&mut place, &own.tiles, height);
+                let at = if index < room { own.tiles.len() } else { 0 };
+                own.tiles.insert(at, Tile { object, x, y });
             }
-            self.queue(own.id, TILES, Value::Bytes(write_tiles(&own.tiles)));
+            if room > 0 {
+                self.queue(own.id, TILES, Value::Bytes(write_tiles(&own.tiles)));
+            }
         }
         let before = {
             let state = self.state.borrow();
@@ -238,7 +244,7 @@ impl Shell {
                 ..Query::default()
             };
             // Objects made together have no order but that of their names.
-            let mut members = store.query(&query).await?;
+            let mut members = query_all(store, &query).await?;
             members.sort_by(|a, b| a.name.cmp(&b.name));
             let mut objects: Vec<ObjectId> = members.iter().map(|member| member.id).collect();
             let links = links_between(store, &objects).await?;
@@ -400,7 +406,9 @@ impl Shell {
             }
         }
         self.enter(id);
-        self.spawn(|shell| async move { shell.sync_context().await });
+        self.spawn(|shell| async move {
+            shell.sync_context().await;
+        });
     }
 
     /// The desktop shows this context now.
@@ -536,10 +544,11 @@ impl Shell {
             return Ok(None);
         }
         let height = self.plane_height();
+        let mut place = 0;
         for (index, object) in new.iter().enumerate() {
             let (x, y) = match at {
                 Some((x, y)) if index == 0 => (x.div_euclid(8) * 8, y.div_euclid(8) * 8),
-                _ => free_place(&tiles, height),
+                _ => next_free_place(&mut place, &tiles, height),
             };
             tiles.push(Tile {
                 object: *object,

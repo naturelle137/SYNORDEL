@@ -1,12 +1,30 @@
 //! Objects as every application shows them.
 
 use alloc::string::String;
+use alloc::vec::Vec;
 
-use synordel_contracts::storage::ObjectInfo;
+use synordel_contracts::storage::{ObjectInfo, Query, StoreError, object_store};
 use synordel_i18n::Locale;
+use synordel_idl::CallError;
 use synordel_ui::{Cx, Element, ElementExt, TextRole, Tone, icon, row, text};
 
 use crate::texts::Texts;
+
+/// All objects that match, however many messages that takes.
+pub async fn query_all(
+    store: &object_store::Client,
+    query: &Query,
+) -> Result<Vec<ObjectInfo>, CallError<StoreError>> {
+    let mut found = Vec::new();
+    loop {
+        let page = store.query_page(query, found.len() as u32).await?;
+        let is_empty = page.objects.is_empty();
+        found.extend(page.objects);
+        if !page.more || is_empty {
+            return Ok(found);
+        }
+    }
+}
 
 /// Icon for a kind of object. More specific kinds come first.
 pub fn glyph(kind: &str) -> &'static str {
