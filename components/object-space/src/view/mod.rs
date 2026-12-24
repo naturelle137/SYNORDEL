@@ -2,6 +2,7 @@
 
 mod center;
 mod details;
+mod exchange;
 mod questions;
 mod sidebar;
 mod words;
@@ -36,8 +37,17 @@ const FIND: Shortcut = Shortcut::ctrl('f');
 const NOTE: Shortcut = Shortcut::ctrl('n');
 const NEW_COLLECTION: Shortcut = Shortcut::ctrl('n').with_shift();
 
+/// Files of the folder have no details.
+fn is_outside(space: &ObjectSpace) -> bool {
+    space.place == Place::Exchange && !space.is_searching()
+}
+
+fn has_panel(space: &ObjectSpace) -> bool {
+    space.panel && !is_outside(space)
+}
+
 fn has_sidebar(space: &ObjectSpace, cx: &Cx) -> bool {
-    cx.width >= WIDE || !space.panel || cx.width >= NARROW && !space.panel
+    cx.width >= WIDE || !has_panel(space) || cx.width >= NARROW && !has_panel(space)
 }
 
 /// Width of the middle, for the arrangement of tiles without a place.
@@ -46,7 +56,7 @@ pub(crate) fn center_width(space: &ObjectSpace, cx: &Cx) -> i32 {
     if has_sidebar(space, cx) {
         width -= SIDEBAR;
     }
-    if space.panel {
+    if has_panel(space) {
         width -= DETAILS;
     }
     width
@@ -66,11 +76,15 @@ pub fn view(space: &ObjectSpace, cx: &Cx) -> Element<Message> {
                 .push(sidebar::view(space, cx).width(SIDEBAR).fill_height())
                 .push(vertical_divider());
         }
-        let middle = col![heading(space, cx)]
-            .push_some(warning(space, cx))
-            .push(center::view(space, cx).grow(1));
-        parts = parts.push(middle.element().grow(1).fill_height());
-        if space.panel {
+        let middle = match is_outside(space) {
+            true => exchange::view(space, cx),
+            false => col![heading(space, cx)]
+                .push_some(warning(space, cx))
+                .push(center::view(space, cx).grow(1))
+                .element(),
+        };
+        parts = parts.push(middle.grow(1).fill_height());
+        if has_panel(space) {
             parts = parts
                 .push(vertical_divider())
                 .push(details::view(space, cx).width(DETAILS).fill_height());
@@ -164,13 +178,17 @@ fn toolbar(space: &ObjectSpace, cx: &Cx) -> Element<Message> {
             )),
         field,
         spacer(),
-        looks,
-        button(t.create()).primary().icon("plus").menu(new),
-        icon_button("info", t.panel())
-            .selected(space.panel)
-            .on_press(Message::Panel(!space.panel))
-            .tooltip(hint(t.panel(), PANEL, cx.locale)),
     ]
+    .push_some((!is_outside(space)).then_some(looks))
+    .extend([
+        button(t.create()).primary().icon("plus").menu(new).into(),
+        icon_button("info", t.panel())
+            .selected(has_panel(space))
+            .enabled(!is_outside(space))
+            .on_press(Message::Panel(!space.panel))
+            .tooltip(hint(t.panel(), PANEL, cx.locale))
+            .into(),
+    ])
     .gap(8)
     .padding_xy(8, 6)
     .background(Tone::Plane)

@@ -29,7 +29,10 @@ found = { one = "{count} result for “{query}”", other = "{count} results for
 results = "Results"
 panel = "Details"
 
+show = "Show"
+
 [place]
+exchange = "Exchange folder"
 all = "All objects"
 recent = "Recently changed"
 notes = "Notes"
@@ -39,6 +42,7 @@ internal = "System objects"
 recovery = "Recovery"
 
 [group]
+outside = "On the PC"
 contexts = "Contexts"
 collections = "Collections"
 kinds = "Kinds"
@@ -202,3 +206,23 @@ relation = "Kind of relation (optional)"
 gather = "Add"
 create = "Create and add"
 relate = "Relate"
+
+[exchange]
+files = { zero = "No files", one = "{count} file", other = "{count} files" }
+outside = "These files are on the PC, not in the object store. Importing makes objects of them."
+import = "Import ({count:number} · {size})"
+import_all = "Import all ({count:number} · {size})"
+note = "Note"
+link = "Link"
+special = "Not a file"
+name = "Unusable name"
+unreadable = "Unreadable"
+large = "Too large"
+truncated = "There are more files; the first {count:number} are shown."
+loading = "Reading the folder …"
+missing = "No exchange folder connected"
+missing_hint = "Start Synordel on the PC with synordel-vm. It creates the folder Synordel-Austausch there and connects it."
+empty = "The folder is empty"
+empty_hint = "What you put into the folder Synordel-Austausch on the PC appears here by itself."
+failed = "The exchange folder does not answer"
+failed_hint = "It is tried again. The objects in Synordel are not affected."

@@ -26,9 +26,7 @@ use crate::catalogue::NOTE;
 use crate::objects::place;
 use crate::undo::Undo;
 
-/// Largest file that becomes an object; a copy of it passes through the memory
-/// of this service.
-pub const LARGEST: u64 = 64 << 20;
+pub use synordel_contracts::LARGEST_IMPORT as LARGEST;
 /// Largest text that becomes a note: the note application opens no more.
 const LARGEST_NOTE: u64 = 4 << 20;
 /// Content that goes into the transaction inside of a message.

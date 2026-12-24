@@ -33,6 +33,9 @@ macro_rules! contracts {
 /// Bit of `GrantSpec::mask` of a document: it may also be changed.
 pub const DOCUMENT_WRITE: u32 = 1;
 
+/// Largest file of the exchange folder that becomes an object.
+pub const LARGEST_IMPORT: u64 = 64 << 20;
+
 contracts! {
     actions "actions.sidl",
     block "block.sidl",
