@@ -8,14 +8,16 @@ mod words;
 
 use alloc::format;
 use alloc::string::String;
+use alloc::vec::Vec;
 
+use synordel_appkit::contracts::common::ObjectId;
 use synordel_appkit::contracts::storage::object_store::Place as Medial;
 use synordel_appkit::ui::*;
 use synordel_i18n::Locale;
 use synordel_objects_ui::drag;
 
 use crate::library::COLLECTION;
-use crate::place::{LOOKS, Look, Place};
+use crate::place::{LOOKS, Look, Place, can_be_erased};
 use crate::space::{Message, ObjectSpace, look_at};
 use crate::texts::Texts;
 
@@ -219,8 +221,10 @@ fn heading(space: &ObjectSpace, cx: &Cx) -> Element<Message> {
         }
         place => words::place_icon(place),
     };
-    let erase = (space.place == Place::Recovery && count > 0).then(|| {
-        let all = space.rows.iter().map(|info| info.id).collect();
+    let rows = space.rows.iter();
+    let erasable = rows.filter(|info| can_be_erased(&info.kind));
+    let all: Vec<ObjectId> = erasable.map(|info| info.id).collect();
+    let erase = (space.place == Place::Recovery && !all.is_empty()).then(|| {
         button(t.erase_all())
             .danger()
             .on_press(Message::AskErase(all))

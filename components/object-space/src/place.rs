@@ -8,7 +8,7 @@ use core::cmp::Ordering;
 use synordel_appkit::contracts::common::ObjectId;
 use synordel_appkit::contracts::storage::ObjectInfo;
 
-use crate::library::{COLLECTION, CONTEXT, Library, is_internal};
+use crate::library::{COLLECTION, CONTEXT, Library, is_container, is_internal};
 
 /// Objects under "Recent".
 const RECENT: usize = 50;
@@ -39,6 +39,11 @@ impl Kind {
             Kind::Internal => is_internal(kind),
         }
     }
+}
+
+/// What the system keeps for itself no action erases, even in Recovery.
+pub fn can_be_erased(kind: &str) -> bool {
+    !kind.starts_with("system/") || is_container(kind)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]

@@ -496,13 +496,28 @@ fn recovery_and_erasing_with_consent() {
             consent.answer(open[0].id, false).await.unwrap();
             app.settle().await;
             assert!(info(&inner, example.shopping).await.recovery);
+            // A context that was closed goes with the others; what the system
+            // keeps for itself stays and is in nobody's way.
+            let store = inner.store.client();
+            let context = inner.store.add("system/context", "Reise", "").await;
+            let own = inner.store.add("system/configuration", "Eigenes", "").await;
+            for id in [context, own] {
+                store.set_recovery(id, true).await.unwrap();
+            }
+            app.expect("Reise").await;
+            app.expect("Eigenes").await;
             // Agreed, it happens at once.
             app.press("Alles endgültig löschen …").await;
             app.settle().await;
             let open = consent.requests().await.unwrap();
             consent.answer(open[0].id, true).await.unwrap();
+            app.settle().await;
+            assert!(info(&inner, own).await.recovery);
+            store.set_recovery(own, false).await.unwrap();
             app.expect("Die Wiederherstellung ist leer").await;
-            assert!(inner.store.client().info(example.shopping).await.is_err());
+            for id in [example.shopping, context] {
+                assert!(store.info(id).await.is_err());
+            }
         })
         .await;
     });
