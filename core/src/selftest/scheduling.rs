@@ -185,6 +185,64 @@ impl Contest {
     }
 }
 
+/// Counters of a processor and of threads on it, read by a thread there. Only
+/// the processor itself knows what the host has taken from it: read from
+/// outside, a stretch in which it is stopped right now would count as time of
+/// whoever is running.
+struct Reading<'a> {
+    cpu: &'static percpu::PerCpu,
+    threads: &'a [Arc<Thread>],
+    used: SpinLock<Vec<u64>>,
+    /// Time the processor had, and the time of day.
+    available: AtomicU64,
+    now: AtomicU64,
+    done: Done,
+}
+
+impl Reading<'_> {
+    fn take(
+        cpu: &'static percpu::PerCpu,
+        bit: u64,
+        threads: &[Arc<Thread>],
+    ) -> Result<(Vec<u64>, u64, u64), &'static str> {
+        let reading = Reading {
+            cpu,
+            threads,
+            used: SpinLock::new(Vec::with_capacity(threads.len())),
+            available: AtomicU64::new(0),
+            now: AtomicU64::new(0),
+            done: Done::default(),
+        };
+        // Before everybody who competes, except for budgets that end soon.
+        spawn(
+            Reading::read,
+            &reading,
+            Effective::level(Class::Interactive, 15),
+            bit,
+        )?;
+        // Without a limit, as the thread uses what is on this stack.
+        while reading.done.wait(1).is_err() {}
+        let used = core::mem::take(&mut *reading.used.lock());
+        Ok((
+            used,
+            reading.available.load(Ordering::Relaxed),
+            reading.now.load(Ordering::Relaxed),
+        ))
+    }
+
+    /// The change to this thread has charged everybody before it.
+    fn read(&self) {
+        let load = |counter: &AtomicU64| counter.load(Ordering::Relaxed);
+        self.used
+            .lock()
+            .extend(self.threads.iter().map(|thread| load(&thread.cpu_ns)));
+        let available = load(&self.cpu.busy_ns) + load(&self.cpu.idle_ns);
+        self.available.store(available, Ordering::Relaxed);
+        self.now.store(time::now(), Ordering::Relaxed);
+        self.done.mark();
+    }
+}
+
 /// Lets threads with these profiles compete for one processor until they had
 /// about `ms` of it: a busy host may give a virtual machine very little.
 fn compete(profiles: &[Effective], ms: u64) -> Result<Contest, &'static str> {
@@ -196,21 +254,15 @@ fn compete(profiles: &[Effective], ms: u64) -> Result<Contest, &'static str> {
         threads.push(spawn(spin, &shared, profile.clone(), bit)?);
     }
     sched::sleep(5 * MS);
-    let read = || -> Vec<u64> {
-        threads
-            .iter()
-            .map(|t| {
-                let running = sched::running_time(|r| core::ptr::eq(r, &raw const **t));
-                t.cpu_ns.load(Ordering::Relaxed) + running
-            })
-            .collect()
-    };
-    let (before, start, stolen) = (read(), time::now(), cpu.steal.read());
-    let left = || (time::now() - start).saturating_sub(cpu.steal.read() - stolen);
-    while left() < ms * MS && time::now() - start < 20_000 * MS {
+    let (before, start, since) = Reading::take(cpu, bit, &threads)?;
+    let (after, available, elapsed) = loop {
         sched::sleep(ms * MS / 4);
-    }
-    let (after, elapsed, available) = (read(), time::now() - start, left());
+        let (after, available, now) = Reading::take(cpu, bit, &threads)?;
+        let (available, elapsed) = (available - start, now - since);
+        if available >= ms * MS || elapsed >= 20_000 * MS {
+            break (after, available, elapsed);
+        }
+    };
     shared.stop.store(true, Ordering::Relaxed);
     shared.done.wait(profiles.len() as u32)?;
     Ok(Contest {
