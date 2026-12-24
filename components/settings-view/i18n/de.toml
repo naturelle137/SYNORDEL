@@ -1,0 +1,97 @@
+title = "Konfiguration"
+pages = "Bereiche"
+waiting = "Wird geladen …"
+undo = "Rückgängig"
+close = "Schließen"
+reset = "Zurück auf Standard: {value}"
+
+[page]
+general = "Allgemein"
+appearance = "Darstellung"
+input = "Eingabe"
+intelligence = "Intelligenz"
+system = "Zeit"
+history = "Verlauf"
+about = "Über dieses System"
+
+[hint]
+general = "Alles, was du hier änderst, gilt sofort."
+appearance = "Alles, was du hier änderst, gilt sofort im ganzen System."
+input = "Tastatur und Schreiben."
+intelligence = "Was in diesem System für dich mitdenkt und was es darf."
+system = "Uhr und Kalender."
+history = "Jede Änderung der Konfiguration ist eine Version. Wähle eine aus, um zu sehen, was sich ändern würde."
+
+[value]
+on = "An"
+off = "Aus"
+empty = "leer"
+
+[set]
+done = "{setting}: {value}"
+no_store = "Die Einstellung konnte nicht gespeichert werden. Der Objektspeicher antwortet nicht."
+refused = "Dieser Wert ist hier nicht möglich."
+
+[attempt]
+title = "Ausprobieren"
+hint = "Tippe hier, um Belegung und Wiederholung zu prüfen. Der Text wird nicht gespeichert."
+place = "z und y, ä ö ü ß, eine Taste gedrückt halten"
+
+[fact]
+date = "Datum"
+time = "Uhrzeit"
+generation = "Generation"
+commit = "Stand des Quelltexts"
+uptime = "Läuft seit"
+processor = "Prozessor"
+cores = { one = "{count} Kern", other = "{count} Kerne" }
+memory = "Arbeitsspeicher"
+storage = "Platz für Objekte"
+of = "{free} von {all} frei"
+medium = "Datenträger"
+objects = "Objekte"
+versions = { one = "{count} Objekt mit {versions:number} Versionen", other = "{count} Objekte mit {versions:number} Versionen" }
+rules = "Feste Regeln statt Sprachmodell"
+rules_text = "In dieser Version gibt es kein Sprachmodell. Was du nach Strg+Leertaste schreibst, deuten Regeln für Deutsch und Englisch. Sie verstehen vieles, aber nicht alles, und raten nicht heimlich: Unsicheres siehst du als Plan, bevor etwas geschieht."
+local = "Alles bleibt auf diesem Gerät"
+local_text = "Diese Version hat keine Netzwerkverbindung. Weder deine Objekte noch deine Eingaben verlassen den Rechner."
+rights = "Verstehen gibt keine Rechte"
+rights_text = "Wer für dich handelt, bekommt einen Auftrag mit festen Grenzen. Der Aktionsdienst prüft jeden einzelnen Schritt daran."
+undo = "Umkehrbar oder mit Zustimmung"
+undo_text = "Fast alles lässt sich rückgängig machen. Was sich nicht zurücknehmen lässt, braucht jedes Mal deine Zustimmung."
+
+[log]
+title = "Zuletzt in deinem Auftrag"
+empty = "Bisher hast nur du selbst gehandelt. Sobald etwas anderes in deinem Auftrag handelt oder abgewiesen wird, steht es hier."
+
+[history]
+empty = "Noch keine Änderungen"
+empty_hint = "Alle Einstellungen stehen auf Standard. Die erste Änderung erscheint hier."
+
+[compare]
+title = "Zurück zu Version {number:number}?"
+current = "Das ist der jetzige Stand."
+same = "Diese Version unterscheidet sich nicht vom jetzigen Stand."
+restore = "Diesen Stand wiederherstellen"
+
+[about]
+version = "Version {version}"
+system = "System"
+machine = "Rechner"
+licence = "Lizenz"
+fonts = "Schriften"
+software = "Software von anderen"
+software_hint = "Diese Bausteine stecken in Kern, Startprogramm und Komponenten. Alles Übrige ist für Synordel geschrieben."
+
+[medium]
+present = "Vorhanden"
+no_disk = "Nur im Arbeitsspeicher: Es gibt keinen Datenträger. Beim Ausschalten geht alles verloren."
+no_partition = "Nur im Arbeitsspeicher: Kein Datenträger ist für Synordel eingerichtet. Beim Ausschalten geht alles verloren."
+foreign = "Nur im Arbeitsspeicher: Der Datenträger enthält etwas anderes. Beim Ausschalten geht alles verloren."
+newer = "Nur im Arbeitsspeicher: Der Datenträger stammt von einer neueren Version. Beim Ausschalten geht alles verloren."
+damaged = "Nur im Arbeitsspeicher: Der Objektspeicher auf dem Datenträger ist beschädigt. Beim Ausschalten geht alles verloren."
+failed = "Nur im Arbeitsspeicher: Der Datenträger lässt sich nicht lesen. Beim Ausschalten geht alles verloren."
+
+[licence]
+own = "Synordel ist freie Software unter der EUPL-1.2. Du darfst sie benutzen, ansehen, ändern und weitergeben."
+read = "Lizenz lesen"

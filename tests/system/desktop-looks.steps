@@ -1,0 +1,51 @@
+# The applications of the system on the desktop, then the other theme, the
+# other language and a larger scale while they are open.
+wait-line "synordel: desktop ready" 60s
+settle
+key esc
+settle
+double-click 180 96
+wait-line "synordel: ready note"
+wait 1s
+screenshot 01-note
+click 28 64
+wait-line "synordel: ready object-space"
+wait 1s
+screenshot 02-object-space
+key ctrl+alt+2
+settle
+double-click 980 180
+wait-line "synordel: ready image"
+wait 1s
+screenshot 03-image
+key ctrl+space
+type "helles design"
+key enter
+wait-line "1 steps done"
+wait 1s
+screenshot 04-light
+key ctrl+space
+type "sprache englisch"
+key enter
+wait-line "1 steps done"
+wait 1s
+key ctrl+space
+type "note"
+wait 400ms
+screenshot 05-english
+key esc
+wait 300ms
+key ctrl+space
+type "scale to 150"
+key enter
+wait-line "1 steps done"
+wait 1s
+screenshot 06-scaled
+key super
+wait 1200ms
+screenshot 07-overview
+key esc
+wait 300ms
+key ctrl+alt+1
+wait 700ms
+screenshot 08-first-context

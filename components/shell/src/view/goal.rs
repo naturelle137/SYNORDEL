@@ -1,0 +1,661 @@
+//! The intent overlay: one line for a goal, below it what fits, then the plan
+//! and what came of it.
+
+use alloc::rc::Rc;
+use alloc::string::String;
+use alloc::vec::Vec;
+
+use synordel_appkit::contracts::actions::Effect;
+use synordel_appkit::contracts::common::{ObjectId, Value};
+use synordel_appkit::contracts::intent::intent::{Plan, Step, Suggestion};
+use synordel_appkit::contracts::storage::ObjectInfo;
+use synordel_appkit::ui::*;
+use synordel_appkit::{effect_badge, glyph};
+
+use super::stage::Message as Outer;
+use super::widgets::solid;
+use crate::goal::{Achieved, Understanding, runs_at_once};
+use crate::shell::Shell;
+use crate::texts::Texts;
+
+pub const INPUT: &str = "goal";
+const WIDTH: i32 = 640;
+const ROW: i32 = 40;
+/// Rows below the line without scrolling.
+const ROWS: usize = 7;
+
+#[derive(Clone, Default)]
+enum Phase {
+    #[default]
+    Typing,
+    Thinking,
+    /// Plans to choose from and the chosen one.
+    Plans(Rc<Vec<Plan>>, usize),
+    Running(Rc<Vec<Plan>>, usize),
+    /// Something to read, and the chosen object.
+    Answer(Rc<Achieved>, usize),
+    /// A goal was not understood; the suggestions say what works.
+    Advice(String),
+    Trouble(String),
+}
+
+#[derive(Clone)]
+pub enum Message {
+    Input(String),
+    Suggested(String, Vec<Suggestion>),
+    Enter,
+    /// Takes the text of the chosen suggestion without running it.
+    Accept,
+    Take(usize),
+    Up,
+    Down,
+    Back,
+    Understood(String, Understanding),
+    Run,
+    Achieved(Result<Rc<Achieved>, String>),
+    Open(usize),
+    History(Vec<String>),
+}
+
+pub struct Goal {
+    shell: Rc<Shell>,
+    text: String,
+    focus: Option<ObjectId>,
+    suggestions: Rc<Vec<Suggestion>>,
+    /// Suggestion chosen with the arrow keys.
+    chosen: Option<usize>,
+    phase: Phase,
+    /// Earlier goals, the newest last, and the one in the line.
+    history: Vec<String>,
+    at: Option<usize>,
+    draft: String,
+}
+
+fn wrap(message: Message) -> Outer {
+    Outer::Goal(message)
+}
+
+impl Goal {
+    pub fn new(shell: Rc<Shell>) -> Goal {
+        Goal {
+            shell,
+            text: String::new(),
+            focus: None,
+            suggestions: Rc::default(),
+            chosen: None,
+            phase: Phase::Typing,
+            history: Vec::new(),
+            at: None,
+            draft: String::new(),
+        }
+    }
+
+    pub fn read_history(&self) -> Task<Outer> {
+        let shell = self.shell.clone();
+        Task::perform(async move { shell.read_goals().await }, |goals| {
+            wrap(Message::History(goals))
+        })
+    }
+
+    /// Begins anew, about what the user is looking at.
+    pub fn open(&mut self) -> Task<Outer> {
+        self.focus = self.shell.state.borrow().focus();
+        (self.at, self.chosen) = (None, None);
+        self.phase = Phase::Typing;
+        self.text.clear();
+        self.suggest().and(Task::focus(INPUT))
+    }
+
+    /// Nothing of it is left on the hidden layer.
+    pub fn close(&mut self) -> Task<Outer> {
+        self.text.clear();
+        self.suggestions = Rc::default();
+        self.phase = Phase::Typing;
+        Task::cancel("suggest").and(Task::cancel("understand"))
+    }
+
+    fn suggest(&self) -> Task<Outer> {
+        let (shell, text, focus) = (self.shell.clone(), self.text.clone(), self.focus);
+        let ask = async move {
+            let found = shell.suggestions(&text, focus).await;
+            (text, found)
+        };
+        Task::perform(ask, |(text, found)| wrap(Message::Suggested(text, found))).keyed("suggest")
+    }
+
+    fn set_text(&mut self, text: String) -> Task<Outer> {
+        self.text = text;
+        self.chosen = None;
+        self.phase = Phase::Typing;
+        self.suggest().and(Task::focus(INPUT))
+    }
+
+    fn understand(&mut self, text: String) -> Task<Outer> {
+        self.phase = Phase::Thinking;
+        self.chosen = None;
+        let (shell, focus) = (self.shell.clone(), self.focus);
+        let ask = async move {
+            let found = shell.understand(&text, focus).await;
+            (text, found)
+        };
+        Task::perform(ask, |(text, found)| wrap(Message::Understood(text, found)))
+            .keyed("understand")
+    }
+
+    fn run(&mut self, plans: Rc<Vec<Plan>>, at: usize) -> Task<Outer> {
+        let Some(plan) = plans.get(at).cloned() else {
+            return Task::none();
+        };
+        let mut history = core::mem::take(&mut self.history);
+        self.shell.remember_goal(&mut history, self.text.trim());
+        self.history = history;
+        self.phase = Phase::Running(plans, at);
+        let shell = self.shell.clone();
+        let work = async move {
+            let text = plan.understanding.clone();
+            let run = shell.carry_out(&plan);
+            shell.working(text, run).await.map(Rc::new)
+        };
+        // Not keyed: a plan that has begun is carried out, whatever happens to
+        // this view.
+        Task::perform(work, |result| wrap(Message::Achieved(result)))
+    }
+
+    fn enter(&mut self) -> Task<Outer> {
+        match self.phase.clone() {
+            Phase::Typing | Phase::Advice(_) | Phase::Trouble(_) => {
+                if let Some(at) = self.chosen {
+                    return self.take(at, true);
+                }
+                let text = String::from(self.text.trim());
+                if text.is_empty() {
+                    return Task::none();
+                }
+                self.understand(text)
+            }
+            // What cannot be undone needs more than another Enter.
+            Phase::Plans(plans, at) if plans[at].max_effect != Effect::Irreversible => {
+                self.run(plans, at)
+            }
+            Phase::Answer(answer, at) => match answer.objects.get(at) {
+                Some(_) => Task::message(wrap(Message::Open(at))),
+                None => Task::message(Outer::CloseGoal),
+            },
+            _ => Task::none(),
+        }
+    }
+
+    /// Puts a suggestion into the line; `run` if it is a whole goal.
+    fn take(&mut self, at: usize, run: bool) -> Task<Outer> {
+        let Some(suggestion) = self.suggestions.get(at) else {
+            return Task::none();
+        };
+        let text = suggestion.completion.clone();
+        let is_whole = !text.ends_with(' ') && !text.contains('…');
+        if run && is_whole {
+            self.text.clone_from(&text);
+            return self.understand(text);
+        }
+        self.set_text(text)
+    }
+
+    fn step(&mut self, down: bool) -> Task<Outer> {
+        let next = |at: usize, count: usize| match down {
+            true => (at + 1).min(count.saturating_sub(1)),
+            false => at.saturating_sub(1),
+        };
+        match &mut self.phase {
+            Phase::Plans(plans, at) => *at = next(*at, plans.len()),
+            Phase::Answer(answer, at) => *at = next(*at, answer.objects.len()),
+            Phase::Typing | Phase::Advice(_) | Phase::Trouble(_) => return self.step_line(down),
+            _ => {}
+        }
+        Task::none()
+    }
+
+    /// Down goes through the suggestions, up through what was asked before.
+    fn step_line(&mut self, down: bool) -> Task<Outer> {
+        let count = self.suggestions.len().min(ROWS);
+        if let Some(at) = self.at {
+            let next = if down { at + 1 } else { at.saturating_sub(1) };
+            return match self.history.get(next) {
+                Some(goal) => {
+                    let goal = goal.clone();
+                    self.at = Some(next);
+                    self.set_text(goal)
+                }
+                None => {
+                    self.at = None;
+                    let draft = core::mem::take(&mut self.draft);
+                    self.set_text(draft)
+                }
+            };
+        }
+        self.chosen = match (self.chosen, down) {
+            (None, true) if count > 0 => Some(0),
+            (Some(at), true) => Some((at + 1).min(count - 1)),
+            (Some(0), false) => None,
+            (Some(at), false) => Some(at - 1),
+            (None, false) => {
+                let Some(last) = self.history.len().checked_sub(1) else {
+                    return Task::none();
+                };
+                self.draft.clone_from(&self.text);
+                self.at = Some(last);
+                let goal = self.history[last].clone();
+                return self.set_text(goal);
+            }
+            (None, true) => None,
+        };
+        Task::none()
+    }
+
+    pub fn update(&mut self, message: Message) -> Task<Outer> {
+        match message {
+            Message::Input(text) => {
+                self.at = None;
+                self.text = text;
+                self.chosen = None;
+                self.phase = Phase::Typing;
+                return self.suggest().and(Task::cancel("understand"));
+            }
+            Message::Suggested(text, found) => {
+                if text == self.text {
+                    self.suggestions = Rc::new(found);
+                    let count = self.suggestions.len();
+                    self.chosen = self.chosen.filter(|at| *at < count);
+                }
+            }
+            Message::Enter => return self.enter(),
+            Message::Accept => {
+                if matches!(
+                    self.phase,
+                    Phase::Typing | Phase::Advice(_) | Phase::Trouble(_)
+                ) {
+                    return self.take(self.chosen.unwrap_or(0), false);
+                }
+            }
+            Message::Take(at) => {
+                if let Phase::Plans(_, chosen) = &mut self.phase {
+                    *chosen = at;
+                    return Task::focus(INPUT);
+                }
+                return self.take(at, true).and(Task::focus(INPUT));
+            }
+            Message::Up => return self.step(false),
+            Message::Down => return self.step(true),
+            Message::Back => return self.back(),
+            Message::Understood(text, found) => {
+                if text != self.text.trim() || !matches!(self.phase, Phase::Thinking) {
+                    return Task::none();
+                }
+                match found {
+                    Understanding::Plans(plans) => {
+                        let plans = Rc::new(plans);
+                        if runs_at_once(&plans) {
+                            return self.run(plans, 0);
+                        }
+                        self.phase = Phase::Plans(plans, 0);
+                    }
+                    Understanding::Advice(reason, suggestions) => {
+                        self.phase = Phase::Advice(reason);
+                        self.suggestions = Rc::new(suggestions);
+                    }
+                }
+            }
+            Message::Run => {
+                if let Phase::Plans(plans, at) = self.phase.clone() {
+                    return self.run(plans, at);
+                }
+            }
+            Message::Achieved(result) => {
+                let shown = matches!(self.phase, Phase::Running(..));
+                match result {
+                    Ok(done) if shown && done.is_answer() => self.phase = Phase::Answer(done, 0),
+                    Ok(done) => {
+                        self.shell.report_result(&done);
+                        if shown {
+                            return Task::message(Outer::CloseGoal);
+                        }
+                    }
+                    Err(problem) if shown => {
+                        self.suggestions = Rc::default();
+                        self.phase = Phase::Trouble(problem);
+                    }
+                    Err(problem) => self.shell.problem(problem),
+                }
+            }
+            Message::Open(at) => {
+                if let Phase::Answer(answer, _) = &self.phase
+                    && let Some(object) = answer.objects.get(at)
+                {
+                    self.shell.open_object(object);
+                    return Task::message(Outer::CloseGoal);
+                }
+            }
+            Message::History(goals) => {
+                // Those of this session are newer.
+                let own = core::mem::replace(&mut self.history, goals);
+                self.history.extend(own);
+            }
+        }
+        Task::none()
+    }
+
+    /// Esc: from the plan back to the line, from there out.
+    fn back(&mut self) -> Task<Outer> {
+        match self.phase {
+            Phase::Typing | Phase::Running(..) => Task::message(Outer::CloseGoal),
+            _ if self.text.is_empty() => Task::message(Outer::CloseGoal),
+            _ => {
+                self.phase = Phase::Typing;
+                self.suggest()
+                    .and(Task::focus(INPUT))
+                    .and(Task::cancel("understand"))
+            }
+        }
+    }
+
+    // ---- the view -----------------------------------------------------------
+
+    pub fn view(&self, cx: &Cx) -> Element<Outer> {
+        let t = Texts::new(cx.locale);
+        let name = self.shell.state.borrow().preferences.name.clone();
+        let placeholder = match name.is_empty() {
+            true => t.goal_placeholder().into(),
+            false => t.goal_placeholder_named(&name),
+        };
+        let line = text_field(self.text.as_str())
+            .bare()
+            .role(TextRole::Reading)
+            .label(t.goal_label())
+            .placeholder(placeholder)
+            .on_input(|text| wrap(Message::Input(text)))
+            .on_submit(wrap(Message::Enter))
+            .id(INPUT)
+            .autofocus()
+            .grow(1);
+        let busy = matches!(self.phase, Phase::Thinking | Phase::Running(..));
+        let busy = busy.then(|| working().element().width(40));
+        let head = row![icon("intent").size(24).tone(Tone::AccentText), line]
+            .push_some(busy)
+            .gap(12)
+            .padding_xy(20, 0)
+            .height(56);
+        let (body, foot) = match &self.phase {
+            Phase::Typing | Phase::Thinking => (self.view_suggestions(), self.keys_typing(&t)),
+            Phase::Plans(plans, at) => {
+                let foot = self.view_buttons(&plans[*at], &t);
+                (Some(view_plans(plans, *at, cx, &t)), Some(foot))
+            }
+            Phase::Running(plans, at) => (Some(view_plans(plans, *at, cx, &t)), None),
+            Phase::Answer(answer, at) => {
+                let close = (t.key_escape(), t.keys_close());
+                let foot = match answer.objects.is_empty() {
+                    true => keys(&[close]),
+                    false => keys(&[
+                        (t.key_enter(), t.keys_open()),
+                        ("↑ ↓", t.keys_choose()),
+                        close,
+                    ]),
+                };
+                (Some(view_answer(answer, *at, cx)), Some(foot))
+            }
+            Phase::Advice(reason) | Phase::Trouble(reason) => {
+                let sign = match self.phase {
+                    Phase::Advice(_) => icon("info").tone(Tone::AccentText),
+                    _ => icon("warning").tone(Tone::Warning),
+                };
+                let line = row![sign, text(reason.as_str()).wrap().element().grow(1),]
+                    .gap(16)
+                    .align_items(Align::Start)
+                    .padding_each(24, 14, 20, 14);
+                let more = self.view_suggestions().map(|list| {
+                    let heading = text(t.goal_instead())
+                        .role(TextRole::SmallLabel)
+                        .tone(Tone::TextSecondary);
+                    col![heading.padding_each(56, 0, 20, 4), list]
+                });
+                (
+                    Some(col![line].push_some(more).into()),
+                    self.keys_typing(&t),
+                )
+            }
+        };
+        let body = body.map(|body| col![divider(), body]);
+        let foot = foot.map(|foot| col![divider(), foot]);
+        let card = col![head]
+            .push_some(body)
+            .push_some(foot)
+            .width(WIDTH)
+            .background(Tone::Surface)
+            .border(Tone::LineStrong)
+            .cut(Cut::Window)
+            .shortcut(Shortcut::key(Key::Up), wrap(Message::Up))
+            .shortcut(Shortcut::key(Key::Down), wrap(Message::Down))
+            .shortcut(Shortcut::key(Key::Tab), wrap(Message::Accept))
+            .shortcut(Shortcut::key(Key::Enter).with_control(), wrap(Message::Run))
+            .shortcut(Shortcut::key(Key::Escape), wrap(Message::Back));
+        solid(card)
+    }
+
+    fn view_suggestions(&self) -> Option<Element<Outer>> {
+        if self.suggestions.is_empty() {
+            return None;
+        }
+        let rows = self.suggestions.iter().take(ROWS).enumerate();
+        let rows = rows.map(|(at, suggestion)| {
+            let chosen = self.chosen == Some(at);
+            let name = match suggestion.icon.as_str() {
+                "" => "intent",
+                name => name,
+            };
+            // The detail gives way first.
+            let content = row![
+                icon(name).two_tone(),
+                text(suggestion.title.as_str()).role(TextRole::Label),
+                text(suggestion.detail.as_str())
+                    .role(TextRole::Small)
+                    .tone(Tone::TextSecondary)
+                    .right()
+                    .element()
+                    .grow(1),
+            ]
+            .gap(14);
+            choice(content.element(), chosen, at)
+        });
+        Some(column(rows).padding_xy(0, 6))
+    }
+
+    fn keys_typing(&self, t: &Texts) -> Option<Element<Outer>> {
+        let up = if self.history.is_empty() {
+            "↓"
+        } else {
+            "↑ ↓"
+        };
+        Some(keys(&[
+            (t.key_enter(), t.keys_run()),
+            ("Tab", t.keys_accept()),
+            (up, t.keys_choose()),
+            (t.key_escape(), t.keys_close()),
+        ]))
+    }
+
+    fn view_buttons(&self, plan: &Plan, t: &Texts) -> Element<Outer> {
+        let (run, hint) = match plan.max_effect {
+            Effect::Irreversible => (button(t.goal_run_final()).danger(), t.goal_final_hint()),
+            _ => (button(t.goal_run()).primary(), t.key_enter()),
+        };
+        row![
+            text(t.goal_proposed(interpreter(&plan.interpreter, t)))
+                .role(TextRole::Small)
+                .tone(Tone::TextDisabled),
+            spacer(),
+            row![
+                badge(t.key_escape()).plain(),
+                button(t.goal_back()).on_press(wrap(Message::Back)),
+            ]
+            .gap(8),
+            row![badge(hint).plain(), run.on_press(wrap(Message::Run))].gap(8),
+        ]
+        .gap(16)
+        .padding_each(20, 10, 14, 10)
+    }
+}
+
+fn interpreter<'a>(name: &'a str, t: &Texts) -> &'a str {
+    match name {
+        "rules" => t.goal_rules(),
+        other => other,
+    }
+}
+
+/// A row that can be chosen by keys and by the pointer.
+fn choice(content: Element<Outer>, chosen: bool, at: usize) -> Element<Outer> {
+    let mark = custom(move |cx| {
+        if chosen {
+            let (size, half) = (cx.px(5) as f32, cx.size().h as f32 / 2.0);
+            let points = [(0.0, half - size), (size, half), (0.0, half + size)];
+            cx.polygon(&points, cx.color(Tone::Accent));
+        }
+    });
+    let plane = if chosen {
+        Tone::AccentPlane
+    } else {
+        Tone::Transparent
+    };
+    let row = row![
+        mark.natural_size(8, ROW),
+        content.grow(1).padding_each(16, 0, 20, 0)
+    ]
+    .height(ROW)
+    .background(plane);
+    pressable(row, "", wrap(Message::Take(at)))
+}
+
+/// Keys and what they do, at the lower edge.
+pub(super) fn keys(list: &[(&str, &str)]) -> Element<Outer> {
+    let pairs = list.iter().map(|(key, does)| {
+        row![
+            badge(*key).plain(),
+            text(*does).role(TextRole::Small).tone(Tone::TextSecondary),
+        ]
+        .gap(6)
+        .into()
+    });
+    row(pairs).gap(16).padding_xy(20, 0).height(36)
+}
+
+fn view_plans(plans: &[Plan], at: usize, cx: &Cx, t: &Texts) -> Element<Outer> {
+    if plans.len() > 1 {
+        let rows = plans.iter().enumerate().map(|(index, plan)| {
+            let content = row![
+                text(plan.understanding.as_str())
+                    .role(TextRole::Label)
+                    .element()
+                    .grow(1),
+                effect_badge(plan.max_effect, cx.locale),
+            ]
+            .gap(12);
+            choice(content.into(), index == at, index)
+        });
+        let heading = text(t.goal_which())
+            .role(TextRole::SmallLabel)
+            .tone(Tone::TextSecondary);
+        return col![heading.padding_each(24, 10, 20, 4), column(rows)].padding_each(0, 0, 0, 6);
+    }
+    let plan = &plans[at];
+    let one = plan.steps.len() == 1;
+    let steps = plan
+        .steps
+        .iter()
+        .enumerate()
+        .map(|(index, step)| view_step(index + 1, step, one, cx));
+    // The understanding of several steps is only all of them in one sentence.
+    let heading = (!one).then(|| {
+        text(t.goal_steps(plan.steps.len() as i64))
+            .role(TextRole::SmallLabel)
+            .tone(Tone::TextSecondary)
+            .padding_each(56, 12, 20, 4)
+    });
+    let steps = column(steps).gap(2);
+    col![]
+        .push_some(heading)
+        .push(steps)
+        .padding_each(0, if one { 10 } else { 0 }, 0, 12)
+}
+
+fn view_step(number: usize, step: &Step, one: bool, cx: &Cx) -> Element<Outer> {
+    let front: Element<Outer> = match one {
+        true => icon("action").two_tone().into(),
+        false => text(cx.locale.number(number as i64))
+            .role(TextRole::SmallLabel)
+            .tone(Tone::TextSecondary)
+            .centered()
+            .width(16),
+    };
+    row![
+        front,
+        text(step.description.as_str()).wrap().element().grow(1),
+        effect_badge(step.effect, cx.locale),
+    ]
+    .gap(18)
+    .padding_xy(22, 7)
+}
+
+fn view_answer(answer: &Achieved, at: usize, cx: &Cx) -> Element<Outer> {
+    let is_list = matches!(answer.value, Value::List(_)) && !answer.objects.is_empty();
+    if !is_list {
+        // A value is what was asked for, so it comes first and large.
+        let large = match &answer.value {
+            Value::Text(value) => Some(value.clone()),
+            Value::Time(time) => Some(cx.locale.time(*time)),
+            _ => None,
+        };
+        let large = large.map(|value| text(value).role(TextRole::Title).wrap().selectable());
+        let tone = match large {
+            Some(_) => Tone::TextSecondary,
+            None => Tone::Text,
+        };
+        let line = text(answer.summary.as_str()).tone(tone).wrap().selectable();
+        return col![]
+            .push_some(large)
+            .push(line)
+            .gap(4)
+            .padding_each(56, 14, 20, 16);
+    }
+    let rows = answer.objects.iter().enumerate().map(|(index, object)| {
+        let row = view_object(object, cx);
+        let chosen = index == at;
+        let plane = if chosen {
+            Tone::AccentPlane
+        } else {
+            Tone::Transparent
+        };
+        let row = row.height(ROW).background(plane);
+        pressable(row, object.name.as_str(), wrap(Message::Open(index)))
+    });
+    let heading = text(answer.summary.as_str())
+        .role(TextRole::SmallLabel)
+        .tone(Tone::TextSecondary);
+    col![
+        heading.padding_each(24, 10, 20, 4),
+        scroll(column(rows)).element().max_height(ROW * 8),
+    ]
+    .padding_each(0, 0, 0, 6)
+}
+
+fn view_object(object: &ObjectInfo, cx: &Cx) -> Element<Outer> {
+    row![
+        icon(glyph(&object.kind)).two_tone(),
+        text(object.name.as_str())
+            .role(TextRole::Label)
+            .element()
+            .grow(1),
+        text(cx.locale.relative(object.modified, cx.now))
+            .role(TextRole::Small)
+            .tone(Tone::TextSecondary),
+    ]
+    .gap(14)
+    .padding_xy(24, 0)
+}

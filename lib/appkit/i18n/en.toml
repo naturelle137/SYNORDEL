@@ -1,0 +1,100 @@
+# Texts that all applications share.
+
+[service]
+storage = "The object store"
+actions = "The action service"
+intent = "The intent service"
+settings = "The configuration"
+components = "The component manager"
+compositor = "The desktop"
+other = "A service"
+restarting = "{name} is restarting …"
+away = "{name} does not answer. You can restart it in “System”."
+
+[effect]
+observe = "Read only"
+reversible = "Reversible"
+irreversible = "Permanent"
+observe_hint = "Changes nothing"
+reversible_hint = "Can be undone"
+irreversible_hint = "Cannot be undone"
+
+[action]
+undo = "Undo"
+undone = "Undone"
+cancel = "Cancel"
+no_objects = "There is no suitable object"
+choose = "Choose"
+optional = "{label} (optional)"
+number_wanted = "This has to be a number"
+none_for_object = "No actions for this object"
+
+[kind]
+note = "Note"
+text = "Text"
+image = "Image"
+sound = "Sound"
+collection = "Collection"
+context = "Context"
+settings = "Configuration"
+history = "History"
+system = "System object"
+other = "Object"
+
+[relation]
+contains = "contains"
+inside = "is in"
+derived = "derived from"
+origin = "led to"
+about = "refers to"
+subject = "referred to by"
+related = "related to"
+back = "{kind} (reversed)"
+
+[branch]
+main = "Main branch"
+
+[value]
+true = "yes"
+false = "no"
+
+[store_error]
+not_found = "This object does not exist any more."
+conflict = "The object was changed elsewhere in the meantime. Load the new state."
+denied = "The permission for this is missing."
+no_space = "The storage is full. Erase objects in Recovery."
+corrupt = "Part of the data is damaged. An older version may still be readable."
+invalid = "These values do not fit together."
+device = "The storage device reports an error."
+
+[action_error]
+unknown_action = "There is no such action."
+bad_arguments = "These values do not fit the action."
+denied = "This action is not allowed here."
+needs_consent = "This action needs your consent."
+failed = "The action has failed."
+expired = "This cannot be undone any more."
+
+[call_error]
+disconnected = "The service was interrupted. Try again."
+other = "The service did not understand the request."
+
+[state]
+stopped = "Off"
+starting = "Starting"
+running = "Running"
+restarting = "Restarting"
+failed = "Failed"
+
+[component_error]
+unknown = "There is no such component."
+already_running = "This component is running already."
+failed = "The component did not start. The log has the reason."
+denied = "This is not possible with this component."
+
+[about]
+title = "About {name}"
+version = "Version {version}"
+generation = "Generation {generation:number} · commit {commit}"
+part_of = "Part of Synordel, free software under the EUPL-1.2."
+close = "Close"

@@ -1,0 +1,86 @@
+# Interpreter for goals
+
+Turns `Lege alle Notizen von heute in die Sammlung Archiv` into a plan of typed
+actions, in German and English, without a model. `components/intent` runs it;
+nothing here changes anything.
+
+| Module | Content |
+|---|---|
+| `phrase`, `catalogue` | phrases of all actions, matched against the words of a goal |
+| `reference` | words to objects: names, `die letzte Notiz`, `alles über Rom`, `diese` |
+| `moments`, `calc` | time expressions; calculator and units |
+| `rules` | readings of a goal, the best one wins; steps joined by `und`, `dann` |
+| `advice` | suggestions while typing, reasons when nothing is understood |
+| `index` | names, kinds, times and collections of all objects |
+
+## Phrases
+
+An action is understood because its descriptor has `phrases`. Applications add
+theirs when they register (`lib/actions`); without phrases the label works.
+
+```text
+de: (benenne|nenne) {object} (in|zu) {name} um
+en: rename [the] {object} to {name}
+```
+
+| Syntax | Meaning |
+|---|---|
+| `de:` `en:` | language, for suggestions; goals are understood in all of them |
+| `(a\|b c)` `[a]` | one of these; may be missing |
+| `{name}` | value of a parameter: objects are looked up, `choices` compared, texts taken as written |
+| `{collection!}` | only something that exists, even if the parameter has a `creator` |
+| `{object^}` `{object~}` | an object in Recovery; or also there |
+| `{text*}` | everything up to the end, word for word; only at the end |
+| `{?}` | a description of objects, spread over the parameters `text`, `kind`, `collection`, `tag`, `from`, `to`, `recovery`, `limit` |
+| `{?!}` | the same, but not just any words |
+| `{theme=dark}` | value the phrase itself gives; `{object=recovery}` = all objects in Recovery |
+| `-` as the only phrase | the action is not for goals in words |
+
+Upper and lower case, umlauts, endings (`öffne`, `öffnen`) and one or two typing
+errors do not matter; polite words are left out before, and spoken articles
+(`ne`, `nen`) are read like written ones. A phrase of slots only,
+such as `{object}`, counts only for a complete goal and a certain match. Write
+the infinitive at the end as a phrase of its own (`{object} löschen`).
+
+## Choice between readings
+
+Every reading has a rank: 100, plus 4 for each word of the phrase, minus
+typing errors, uncertain names, words in free texts and whatever had to be
+assumed. The best one is the first plan; others follow only if they are as
+good, for example two objects with the same name. `confidence` is the part of
+it that concerns the user: a plan below 90 rests on a guess, so the desktop
+should show it even if it could run at once.
+
+Names that several objects have, also in a list, give several plans, and the
+sentence says where each one is and when it was changed. If there are more than
+four combinations, nothing is chosen.
+
+A description of a set is taken literally if the action changes something: the
+name of the collection fits but for its form (no typing errors), names have the
+whole word, and what was found by content makes the plan a guess. What stands
+behind a name counts, too: `Einkauf zu Weihnachten` is not any `Einkauf`. A
+sentence counts what it does not name; only irreversible actions name up to 20
+objects.
+
+`neue Notiz` is what the goal itself makes or an object of that name, never the
+one in view.
+
+## Other interpreters
+
+`Interpreter` is the seam for models: it gets the goal and `Knowledge` and
+returns proposals. `Proposal::check` accepts only calls the catalogue knows,
+and execution needs a mandate from the action service like everything else.
+
+## Measured
+
+`tests/corpus/`: 320 German and 178 English goals, 189 mixed ones in
+`fresh.txt`; all have to be read as expected. Accuracy on goals the rules had
+never seen: 93 % (123 goals), 82 % (67 goals in freer words); of the 20 misses
+11 were refused, 6 would have made a wrong reversible change. Measure a new
+claim with new goals.
+
+`suggest` with 10,000 objects: median 2.4 ms, at most 3.6 ms (release build).
+
+Not understood, on purpose or not yet: conditions (`falls`), comparisons
+(`älter als ein Jahr`), exceptions (`alle außer`), recurring goals, numbers of
+objects above 8 for actions that take one object at a time.

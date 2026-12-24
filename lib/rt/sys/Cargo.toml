@@ -1,0 +1,9 @@
+[package]
+name = "synordel-sys"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Safe wrappers over the system calls, executor and synchronisation; emulated on the host"
+
+[dependencies]
+synordel-abi.workspace = true

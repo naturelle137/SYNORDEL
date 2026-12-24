@@ -1,0 +1,27 @@
+## Überall
+- Strg+Leertaste: sagen, was du tun willst. „Was kannst du?“ zeigt Beispiele
+- Strg+Z: die letzte Aktion rückgängig machen
+- Tab und Umschalt+Tab: zum nächsten oder vorigen Bedienelement
+- Enter: auswählen oder bestätigen
+- Esc: schließen oder zurück
+
+## Fenster und Kontexte
+- Strg+Tab: zum nächsten Fenster, gehalten: Übersicht
+- Strg+Alt+Pfeiltasten: Hälften, Viertel, ganze Fläche, minimieren
+- Strg+Alt+1 bis 9: zum Kontext mit dieser Nummer
+- Alt+F4: Fenster schließen
+
+## Objekte
+- Pfeiltasten: Auswahl bewegen
+- F2: umbenennen
+- Entf: löschen, bis zur Wiederherstellung
+- Strg+N: neue Notiz
+- Strg+F: suchen
+
+## Text
+- Umschalt+Pfeiltasten: markieren
+- Strg+C, Strg+X, Strg+V: kopieren, ausschneiden, einfügen
+- Strg+1, 2, 3: Titel, Überschrift, Zwischenüberschrift
+- Strg+S: eine Version behalten
+
+In einer virtuellen Maschine behält der Rechner darunter manche Tasten für sich, vor allem die Windows-Taste. Deshalb kommt Synordel ohne sie aus.

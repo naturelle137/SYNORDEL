@@ -1,0 +1,15 @@
+[package]
+name = "synordel-hello"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Example component: a counter service and a client of it"
+
+[package.metadata.synordel]
+name = "hello"
+# An example is not part of the system.
+test = true
+
+[dependencies]
+synordel-contracts.workspace = true
+synordel-rt.workspace = true

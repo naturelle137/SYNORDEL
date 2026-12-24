@@ -1,0 +1,94 @@
+#! only init pci display xhci compositor
+#! with system/test-surfaces.toml
+#! without demo-bad demo-speed
+# Windows, keys and pointer arrive where they belong. The clients are those of
+# components/demo-surface; they write to the log what reaches them.
+wait-seen "demo: windows are there"
+wait-seen "port 6: pointer"
+settle
+
+# ---- keys: German layout, accents, repetition, shortcuts
+click 420 300
+type "Grüße: äöüß ÄÖÜ @€µ {[]}\\|~ <>#'"
+key enter
+wait-line "demo: line \"Grüße: äöüß ÄÖÜ @€µ {[]}\\\\|~ <>#'\""
+# é, `a without such a letter: ´x, the accent itself
+key equal
+key e
+key shift+equal
+key a
+key equal
+key x
+type "^"
+key enter
+wait-line "demo: line \"éà´x^\""
+hold h 800ms
+wait-line "demo: repeated"
+key enter
+wait-line "demo: line \"hhhhh"
+# Z is where the American keyboard has Y
+key ctrl+y
+wait-line "demo: command ctrl+z"
+settle
+screenshot 1-text
+
+# ---- clipboard: only after a gesture that means "paste"
+type "kopie"
+key ctrl+c
+key ctrl+v
+wait-line "demo: pasted Some(\"kopie\")"
+key ctrl+x
+wait-line "demo: sneaked None"
+key enter
+wait-line "demo: line \"kopiekopie\""
+
+# ---- overlay: what is typed at once belongs to it already
+key ctrl+space
+type "Neue Notiz"
+settle
+screenshot 2-overlay
+key enter
+wait-line "demo: intent \"Neue Notiz\""
+type "zurück"
+key enter
+wait-line "demo: line \"zurück\""
+# A click beside it closes it and does nothing else
+key ctrl+space
+wait-line "demo: shortcut intent"
+wait 300ms
+click 420 500
+wait-line "demo: overlay left"
+wait 300ms
+
+# ---- dialog
+key f2
+settle
+screenshot 3-dialog
+key a
+settle
+
+# ---- pointer: drag, double click, wheel, popup
+drag 640 257 340 177
+drag 700 299 960 398
+settle
+click 800 500
+wait-line "demo: down"
+double-click 850 520
+wait-line "clicks 1"
+wait-line "clicks 2"
+drag 760 560 1000 640
+wait-line "demo: up"
+scroll 800 500 3
+wait-line "demo: wheel -360"
+click 840 480 right
+settle
+screenshot 4-popup
+click 860 500
+wait-line "demo: popup chosen"
+click 900 520 right
+wait-line "button 1"
+wait 200ms
+click 100 700
+wait-line "demo: popup closes"
+settle
+screenshot 5-pointer

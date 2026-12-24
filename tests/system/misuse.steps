@@ -1,0 +1,22 @@
+#! only init pci display xhci compositor
+#! with system/test-surfaces.toml
+#! without demo-speed
+# A component that breaks every rule: wrong buffers, memory it takes back, a
+# flood of pictures, garbage, no answers (components/demo-surface/src/bad.rs).
+# Everybody else goes on.
+wait-seen "demo: windows are there"
+wait-seen "port 6: pointer"
+wait-line "demo: bad window is done and does not answer any more"
+settle
+screenshot 1-three-windows
+key alt+f4
+wait-line "is silent"
+settle
+screenshot 2-silent
+# Now the button ends it.
+click 863 349
+wait-line "demo: 2 windows"
+click 420 300
+type "alles gut"
+key enter
+wait-line "demo: line \"alles gut\""

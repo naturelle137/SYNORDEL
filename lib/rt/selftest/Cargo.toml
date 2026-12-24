@@ -1,0 +1,10 @@
+[package]
+name = "synordel-rt-test"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Boot test of the component runtime; takes the place of init"
+
+[dependencies]
+synordel-rt.workspace = true
+synordel-contracts.workspace = true

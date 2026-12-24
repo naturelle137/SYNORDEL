@@ -1,0 +1,27 @@
+## Everywhere
+- Ctrl+Space: say what you want to do. “What can you do?” shows examples
+- Ctrl+Z: undo the last action
+- Tab and Shift+Tab: to the next or previous control
+- Enter: choose or confirm
+- Esc: close or go back
+
+## Windows and contexts
+- Ctrl+Tab: to the next window, held: overview
+- Ctrl+Alt+arrow keys: halves, quarters, full size, minimise
+- Ctrl+Alt+1 to 9: to the context with this number
+- Alt+F4: close the window
+
+## Objects
+- Arrow keys: move the selection
+- F2: rename
+- Delete: move to Recovery
+- Ctrl+N: new note
+- Ctrl+F: search
+
+## Text
+- Shift+arrow keys: select
+- Ctrl+C, Ctrl+X, Ctrl+V: copy, cut, paste
+- Ctrl+1, 2, 3: title, heading, subheading
+- Ctrl+S: keep a version
+
+In a virtual machine the computer below keeps some keys for itself, above all the Windows key. That is why Synordel does without it.

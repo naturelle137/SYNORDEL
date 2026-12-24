@@ -1,0 +1,54 @@
+change = "{setting}: {value}"
+on = "on"
+off = "off"
+nothing = "empty"
+percent = "{value:number}%"
+
+[locale]
+label = "Language"
+description = "Language of all texts of the system, and how numbers and dates are written."
+[name]
+label = "Your name"
+description = "How Synordel addresses you when you want to do something. Can stay empty."
+[theme]
+label = "Theme"
+description = "Colours of the interface."
+dark = "Dark"
+light = "Light"
+[scale]
+label = "Scale"
+description = "Size of text, icons and areas on the screen."
+[motion]
+label = "Motion"
+description = "Short transitions when things open, close and move. Off: everything changes at once."
+[keymap]
+label = "Keyboard layout"
+description = "Where the characters are on your keyboard."
+de = "German (QWERTZ)"
+us = "English, US (QWERTY)"
+[delay]
+label = "Delay before repeat"
+description = "How long you hold a key until it repeats."
+short = "Short (250 ms)"
+normal = "Normal (400 ms)"
+long = "Long (600 ms)"
+very_long = "Very long (1 s)"
+[rate]
+label = "Repeat speed"
+description = "How fast a key repeats while you hold it."
+slow = "Slow (10 per second)"
+normal = "Normal (30 per second)"
+fast = "Fast (50 per second)"
+[start]
+label = "View after start"
+description = "What you see when the system has started."
+context = "Object field of the context"
+object_space = "Object Space"
+[intelligence]
+label = "Use language models"
+description = "For later versions; this one has no language model. Off means that a model is never asked."
+[zone]
+label = "Time zone"
+description = "For the clock, dates and words such as “today”."
+central_europe = "Central Europe (Berlin, Vienna, Zurich)"
+utc = "Coordinated Universal Time (UTC)"

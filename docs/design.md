@@ -1,0 +1,116 @@
+# Desktop design
+
+Precise, sovereign, timeless technological minimalism. Sources:
+`docs/concept/brand.md`, `docs/concept/iconography.md`. This file
+fixes what the interface looks like and how it behaves.
+
+## Signature
+
+- **45° and 90° only.** The brand mark is cut at 45°; so are surfaces: a
+  window has square corners with one chamfer (12 px) at the top left, controls
+  a 5 px chamfer at top left and bottom right, selection markers are small
+  45° squares. No rounded corners, shadows, gradients, blur or glow.
+- **Separation by line and plane:** 1 px lines, neighbouring planes differ by
+  one step of the neutral scale. The focused window has a 1 px Blue outline
+  and a Blue chamfer edge; others a neutral line.
+- **Blue is scarce:** focus, selection, primary action, active state. Never
+  decoration. State never by colour alone: shape, icon or text as well.
+- **Quiet motion:** 120–160 ms, ease-out, position and opacity only; off with
+  the setting `appearance.motion`.
+
+## Tokens (`lib/ui` theme, the only place with values)
+
+| Token | Dark | Light |
+|---|---|---|
+| canvas (desktop) | `#0B1118` | `#E4EAF0` |
+| plane (bars, sidebars) | `#101820` Ink | `#EDF2F6` |
+| surface (window content) | `#16202A` | `#F4F7FA` Frost |
+| raised (cards, inputs) | `#1D2935` | `#FFFFFF` |
+| hover | `#253443` | `#E3EBF3` |
+| line | `#2B3A49` | `#CBD6E0` |
+| line-strong | `#41546A` | `#A5B2C0` Silver |
+| text | `#F4F7FA` Frost | `#101820` Ink |
+| text-secondary | `#A5B2C0` Silver | `#52606D` |
+| text-disabled | `#667482` Slate | `#8794A1` |
+| accent (fills, marks) | `#397FCB` Blue | `#397FCB` Blue |
+| accent-fill (primary button, text on it) | `#2E6DB5` | `#2E6DB5` |
+| accent-text (small text, icons) | `#71ADF0` Light Blue | `#2E6DB5` Deep Blue |
+| accent-plane (selection) | `#1B3350` | `#D6E6F7` |
+| warning / danger / success | `#E0A458` / `#E5746B` / `#6DBE95` | `#8F5A0A` / `#B3372E` / `#22704B` |
+
+Text on surface at least 4.5:1, icons and lines that carry meaning 3:1.
+Spacing 4 · 8 · 12 · 16 · 24 · 32. Row height 32, control height 32, bar 36,
+title bar 36. Everything scales with the display scale (100–300 %).
+
+## Type
+
+Inter 13/18 interface, 12/16 secondary, 15/22 reading text; weight 400, 500
+for labels, 600 for headings. Manrope 600 for view headings (20/26) and the
+brand. JetBrains Mono 13/20 in the console and for identifiers. Greyscale
+antialiasing, kerning on, tabular figures in tables and the clock.
+
+## Desktop
+
+- **Boot:** Ink, mark in Blue, wordmark SYNORDEL (Manrope 500, +150) in Frost,
+  below it a 2 px line that grows with real start progress. No spinner. The
+  desktop replaces it without a mode change or flash.
+- **Top bar (36):** mark (opens overview) · contexts as text tabs, the active
+  one with a 45° marker on the lower edge; drag changes the order, right button
+  renames and closes, `+` creates; too many become narrower, then `+n` ·
+  centre: title of the focused view, or "What would you like to do?"; a click
+  opens the intent overlay · right: running tasks and waiting requests with the
+  log of actions, keyboard layout, clock with calendar.
+- **Rail (left, 56):** Object Space, applications for objects, then those for
+  the system; Configuration and power at the bottom. A bar at the edge marks
+  what runs: long and blue = focused, short and blue = in this context, short
+  and grey = elsewhere. A press starts, focuses, goes through several views,
+  minimises the only one. Label beside it on hover.
+- **Desktop plane = object field of the context:** the objects of the current
+  context as tiles (240 x 56: type glyph, or for images a small picture; name;
+  relative time) on an 8 px grid over a sparse point raster. Open with a double
+  click, move by dragging. Relations of the selected objects are lines with
+  their name, which go around other tiles. What is created on the desktop
+  appears here. An empty context
+  says in one sentence what to do and shows the intent shortcut.
+- **Beside the bars** things open with a gap of 4, one at a time; a press
+  elsewhere or Esc closes them.
+- **Windows** are views of objects: title bar with type icon, object name,
+  secondary text (state such as "Version 7 · saved"), buttons minimise,
+  maximise, close as 12 px 45°/90° glyphs. Move, resize at all edges, snap to
+  halves and quarters, double click maximises.
+- **Intent (Ctrl+Space, also click in the bar):** overlay with its top at 22 %
+  of the height, so that it grows downwards without moving; 640 wide, above a
+  light veil. One input line; below it suggestions while typing (Down chooses,
+  Tab takes over, Up brings back earlier goals); Enter shows the plan: numbered
+  steps with effect (observe, reversible, irreversible), who proposed it. Enter
+  runs it, Esc goes back. Reversible one-step plans for at most three objects
+  run at once. A plan that cannot be undone runs with Ctrl+Enter or its button
+  only. Answers stay in the overlay, value first and large; everything else
+  closes it and is reported.
+- **Reports** at the bottom, 520 wide, for 8 s (longer while the pointer is on
+  them): every reversible action with "Undo", one at a time, earlier ones are in
+  the log; parts of the system that have restarted; problems with what to do.
+  Ctrl+Z on the plane takes back the last movement or action.
+- **Reports in applications** look the same and follow the same rule, 64 above
+  the lower edge: clear of a status line and of a report of the desktop.
+- **Overview (mark, Super, Ctrl+Tab held):** a lane for each context with live
+  pictures of its views; arrows choose, Enter shows. After Ctrl+Tab letting go
+  of Ctrl shows the chosen one.
+- **Consent:** somebody else wants something irreversible: a dialog with who and
+  what; the first button, Enter and Esc refuse, a click beside it puts it off. Agreed, it happens at once; an
+  application does not ask a second time.
+- **First start:** one card with three points, gone with Enter or Esc.
+- **Start:** what was open is back in its context and place.
+- **Keyboard:** everything reachable without pointer; visible focus: 2 px
+  accent outline with 2 px gap.
+
+Shortcuts use Ctrl/Alt combinations because hosts of virtual machines grab
+Super; Super works in addition on real hardware.
+
+## Words
+
+No office metaphors: object, collection, context, view, relation, version,
+branch, recovery, action, intent (German: Objekt, Sammlung, Kontext, Sicht,
+Beziehung, Version, Zweig, Wiederherstellung, Aktion, Absicht). German uses
+"du", short sentences, no exclamation marks. Errors say what happened and what
+to do.

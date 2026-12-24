@@ -1,0 +1,33 @@
+# Texts of the toolkit itself.
+close = "Schließen"
+cancel = "Abbrechen"
+clear = "Leeren"
+increase = "Erhöhen"
+decrease = "Verringern"
+no_data = "Noch keine Werte"
+zoom_in = "Vergrößern"
+zoom_out = "Verkleinern"
+zoom_fit = "Einpassen"
+
+[edit]
+undo = "Rückgängig"
+redo = "Wiederholen"
+cut = "Ausschneiden"
+copy = "Kopieren"
+paste = "Einfügen"
+select_all = "Alles auswählen"
+
+[key]
+control = "Strg"
+alt = "Alt"
+shift = "Umschalt"
+enter = "Enter"
+backspace = "Rück"
+space = "Leer"
+insert = "Einfg"
+delete = "Entf"
+home = "Pos1"
+end = "Ende"
+page_up = "Bild auf"
+page_down = "Bild ab"
+menu = "Menü"

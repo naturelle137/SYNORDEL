@@ -1,0 +1,10 @@
+[package]
+name = "synordel-idl"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Runtime part of the contracts: wire format, client and server core"
+
+[dependencies]
+synordel-idl-macros.workspace = true
+synordel-sys.workspace = true

@@ -1,0 +1,30 @@
+use "common.sidl";
+
+/// Reference contract: uses every feature of the language once. Served by
+/// `components/hello` and by the conformance tests of `lib/contracts`.
+contract synordel.example.Counter version 1 {
+    struct Info { name: string, value: u64, tags: list<string>, note: option<string> }
+    enum Mode { Idle, Running }
+    union Reading { None, Text(string), Pair(Info) }
+    error CounterError { Overflow, Busy }
+
+    method info() -> Info;
+    method add(amount: u64) -> u64 ! CounterError;
+    /// Adds after `delay_ns`. Other requests of the same client are answered
+    /// in the meantime.
+    method add_later(amount: u64, delay_ns: u64) -> u64 ! CounterError;
+    method describe(reading: Reading, extra: list<Property>, digest: [u8; 32]) -> string;
+    /// Writes the value as little-endian `u64` to the start of `buffer` and
+    /// returns a second connection to the same counter.
+    method share(buffer: memory) -> (value: u64, peer: client<Counter>) ! CounterError;
+    /// Reports all further changes to the given observer as well.
+    method observe(observer: client<CounterObserver>);
+    oneway hint(mode: Mode);
+
+    event changed(value: u64);
+}
+
+/// Implemented by whoever wants to be told about changes.
+contract synordel.example.CounterObserver version 1 {
+    method changed(value: u64);
+}

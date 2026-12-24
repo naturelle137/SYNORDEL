@@ -1,0 +1,21 @@
+[package]
+name = "synordel-appkit"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Connects applications with an interface to the services of Synordel"
+
+[features]
+# Emulated desktop for host tests, module `testing`.
+testing = ["synordel-ui/std", "dep:png"]
+
+[dependencies]
+synordel-contracts.workspace = true
+synordel-i18n.workspace = true
+synordel-idl.workspace = true
+synordel-rt.workspace = true
+synordel-ui.workspace = true
+png = { version = "0.18", optional = true }
+
+[dev-dependencies]
+synordel-appkit = { path = ".", features = ["testing"] }

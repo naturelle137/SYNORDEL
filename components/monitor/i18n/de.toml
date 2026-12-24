@@ -1,0 +1,102 @@
+name = "System"
+waiting = "Werte werden gelesen …"
+
+[tab]
+components = "Komponenten"
+access = "Zugriffe"
+performance = "Leistung"
+log = "Protokoll"
+
+[metric]
+processors = "Prozessoren"
+memory = "Arbeitsspeicher"
+messages = "Nachrichten"
+storage = "Objektspeicher"
+of = "von {total}"
+cores = { one = "{count} Kern", other = "{count} Kerne" }
+core = "Kern {number:number}"
+per_second = "{count:number}/s"
+between = "insgesamt"
+saved = "{size:size} gespart"
+unknown = "–"
+seconds_ago = "vor {seconds:number} s"
+now = "jetzt"
+
+[column]
+name = "Komponente"
+state = "Zustand"
+processor = "Prozessor"
+memory = "Speicher"
+restarts = "Neustarts"
+
+[detail]
+choose = "Wähle eine Komponente"
+choose_hint = "Hier steht dann, was sie braucht und was sie darf."
+limit = "{used} von {limit}"
+no_limit = "{used}, ohne Grenze"
+messages = "Nachrichten"
+threads = "Threads"
+instances = "Instanzen"
+restarts = "Neustarts"
+may = "Darf"
+may_nothing = "Hat keine Berechtigungen."
+own = "Läuft, solange das System läuft."
+declared_restart = "Startet nach einem Absturz von selbst neu."
+declared_demand = "Startet, wenn jemand sie braucht."
+declared_application = "Startet, wenn du sie öffnest."
+
+[action]
+restart = "Neu starten"
+end = "Beenden"
+end_hint = "Wie ein Absturz: Die Komponente hat keine Zeit, etwas zu sichern."
+restart_hint = "Geordnet beenden und wieder starten"
+cancel = "Abbrechen"
+about = "Über System"
+more = "Mehr"
+
+[ask]
+title = "„{name}“ beenden?"
+text = "Was darin nicht gespeichert ist, geht verloren. Der Rest des Systems läuft weiter."
+
+[report]
+back = "„{name}“ wurde beendet und war nach {time} wieder da. Alles andere lief weiter."
+stopped = "„{name}“ wurde beendet. Sie startet, sobald sie gebraucht wird."
+closed = "„{name}“ wurde beendet. Alles andere läuft weiter."
+gone = "„{name}“ wurde beendet und kommt nicht zurück. Der Grund steht im Protokoll."
+restarted = "„{name}“ wurde neu gestartet."
+crashed = "„{name}“ ist abgestürzt und läuft wieder. Alles andere lief weiter."
+failed = "„{name}“ stürzt immer wieder ab und bleibt aus. Der Grund steht im Protokoll."
+milliseconds = "{value} ms"
+
+[access]
+users = "Wird genutzt von"
+uses = "Darf"
+no_users = "Wird von niemandem genutzt"
+hint = "Jede Komponente hat nur die Rechte, die hier stehen. Etwas anderes kann sie nicht erreichen."
+through = "über {name}"
+kernel = "Recht des Kerns"
+device = "Gerät"
+data = "Feste Daten des Systems"
+document = "Von dir gewählt"
+list = "Komponenten"
+
+[storage]
+used = "Belegt"
+saved = "Durch gemeinsame Inhalte gespart"
+objects = "Objekte"
+versions = "Versionen"
+memory_only = "Die Objekte liegen nur im Arbeitsspeicher und gehen beim Ausschalten verloren."
+away = "Der Objektspeicher antwortet nicht."
+
+[log]
+filter = "Protokoll durchsuchen"
+all_sources = "Alle Komponenten"
+all = "Alles"
+warnings = "Warnungen"
+errors = "Fehler"
+follow = "Mitlaufen"
+copy = "Kopieren"
+copied = { one = "{count} Zeile kopiert", other = "{count} Zeilen kopiert" }
+nothing = "Keine Zeile passt"
+nothing_hint = "Ändere die Suche oder zeige alle Zeilen."
+show_all = "Alles zeigen"

@@ -1,0 +1,20 @@
+[package]
+name = "synordel-settings-view"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Application \"Configuration\": all settings, their history, the system and its licences"
+
+[package.metadata.synordel]
+name = "configuration"
+
+[dependencies]
+synordel-appkit.workspace = true
+synordel-i18n.workspace = true
+synordel-idl.workspace = true
+synordel-objects-ui.workspace = true
+synordel-rt.workspace = true
+
+[dev-dependencies]
+synordel-appkit = { workspace = true, features = ["testing"] }
+synordel-objects-ui = { workspace = true, features = ["testing"] }

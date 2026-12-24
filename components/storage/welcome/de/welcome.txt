@@ -1,0 +1,17 @@
+Synordel kennt keine Dateien, Ordner und Pfade. Alles, womit du arbeitest, ist ein Objekt: eine Notiz, ein Bild, eine Sammlung. Diese vier Ideen genügen für den Anfang.
+
+## Absicht
+Drücke Strg+Leertaste und schreibe, was du erreichen willst, zum Beispiel „neue Notiz“ oder „öffne Pflanzplan“. Du siehst zuerst, was geschehen soll. Erst danach geschieht es.
+
+## Objekte
+Ein Objekt hat einen Namen, Eigenschaften und Beziehungen zu anderen Objekten. Es kann in mehreren Sammlungen sein und ist trotzdem nur einmal da. Du findest es über seinen Namen oder über ein Wort aus seinem Inhalt.
+
+## Versionen
+Speichern überschreibt nichts. Jede Fassung bleibt als Version erhalten, auch über einen Neustart hinweg. Öffne die Notiz „Pflanzplan“ und sieh dir ihre Versionen an: Du kannst zu jeder zurückkehren. Auf einem Zweig probierst du etwas aus, ohne die bisherige Fassung zu verändern.
+
+## Wiederherstellung
+Was du löschst, liegt in der Wiederherstellung und kommt von dort vollständig zurück. Ganz weg ist nur, was du dort endgültig löschst.
+
+Ein Programm sieht nur die Objekte, die du ihm gibst. Wenn du eine Notiz öffnest, bekommt es genau diese Notiz und nichts sonst.
+
+Diese Notiz gehört dir. Du kannst sie ändern oder löschen.

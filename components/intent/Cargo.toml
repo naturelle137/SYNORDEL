@@ -1,0 +1,21 @@
+[package]
+name = "synordel-intent"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Intent service: goals in the user's words become plans and are carried out"
+
+[package.metadata.synordel]
+name = "intent"
+
+[dependencies]
+synordel-action-kit.workspace = true
+synordel-contracts.workspace = true
+synordel-i18n.workspace = true
+synordel-interpreter.workspace = true
+synordel-rt.workspace = true
+
+[dev-dependencies]
+synordel-actions = { path = "../actions" }
+synordel-settings = { path = "../settings" }
+synordel-teststore.workspace = true

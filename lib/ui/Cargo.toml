@@ -1,0 +1,24 @@
+[package]
+name = "synordel-ui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "User interface toolkit of Synordel"
+
+[features]
+# Host tools and tests: module `testing`, and AVX2 detection of synordel-gfx.
+std = ["synordel-gfx/std"]
+
+[dependencies]
+synordel-gfx.workspace = true
+synordel-i18n.workspace = true
+libm = "0.2"
+unicode-segmentation = "1.12"
+
+[dev-dependencies]
+# Turns the test support on for the own tests and examples.
+synordel-ui = { path = ".", features = ["std"] }
+png = "0.18"
+
+[[example]]
+name = "gallery"

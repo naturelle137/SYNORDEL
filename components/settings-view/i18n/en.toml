@@ -1,0 +1,97 @@
+title = "Configuration"
+pages = "Areas"
+waiting = "Loading …"
+undo = "Undo"
+close = "Close"
+reset = "Back to default: {value}"
+
+[page]
+general = "General"
+appearance = "Appearance"
+input = "Input"
+intelligence = "Intelligence"
+system = "Time"
+history = "History"
+about = "About this system"
+
+[hint]
+general = "Everything you change here takes effect at once."
+appearance = "Everything you change here takes effect at once in the whole system."
+input = "Keyboard and typing."
+intelligence = "What thinks along with you in this system, and what it may do."
+system = "Clock and calendar."
+history = "Every change of the configuration is a version. Choose one to see what would change."
+
+[value]
+on = "On"
+off = "Off"
+empty = "empty"
+
+[set]
+done = "{setting}: {value}"
+no_store = "The setting could not be saved. The object store does not answer."
+refused = "This value is not possible here."
+
+[attempt]
+title = "Try it"
+hint = "Type here to check layout and repetition. The text is not saved."
+place = "z and y, quotes, hold a key down"
+
+[fact]
+date = "Date"
+time = "Time"
+generation = "Generation"
+commit = "Source revision"
+uptime = "Running for"
+processor = "Processor"
+cores = { one = "{count} core", other = "{count} cores" }
+memory = "Memory"
+storage = "Space for objects"
+of = "{free} of {all} free"
+medium = "Disk"
+objects = "Objects"
+versions = { one = "{count} object with {versions:number} versions", other = "{count} objects with {versions:number} versions" }
+rules = "Fixed rules, no language model"
+rules_text = "This version has no language model. What you write after Ctrl+Space is read by rules for German and English. They understand a lot but not everything, and they do not guess in secret: whatever is uncertain is shown as a plan before anything happens."
+local = "Everything stays on this device"
+local_text = "This version has no network connection. Neither your objects nor what you type leave the computer."
+rights = "Understanding gives no rights"
+rights_text = "Whoever acts for you gets a mandate with fixed limits. The action service checks every single step against it."
+undo = "Reversible, or with your consent"
+undo_text = "Almost everything can be undone. Whatever cannot be taken back needs your consent each time."
+
+[log]
+title = "Done on your behalf lately"
+empty = "So far only you have acted yourself. As soon as something else acts on your behalf or is refused, it is listed here."
+
+[history]
+empty = "No changes yet"
+empty_hint = "All settings are at their defaults. The first change appears here."
+
+[compare]
+title = "Back to version {number:number}?"
+current = "This is the current state."
+same = "This version does not differ from the current state."
+restore = "Restore this state"
+
+[about]
+version = "Version {version}"
+system = "System"
+machine = "Computer"
+licence = "Licence"
+fonts = "Fonts"
+software = "Software of others"
+software_hint = "These parts are in the kernel, the loader and the components. Everything else was written for Synordel."
+
+[medium]
+present = "Present"
+no_disk = "Only in memory: there is no disk. Everything is lost when the computer is switched off."
+no_partition = "Only in memory: no disk is set up for Synordel. Everything is lost when the computer is switched off."
+foreign = "Only in memory: the disk contains something else. Everything is lost when the computer is switched off."
+newer = "Only in memory: the disk was written by a newer version. Everything is lost when the computer is switched off."
+damaged = "Only in memory: the object store on the disk is damaged. Everything is lost when the computer is switched off."
+failed = "Only in memory: the disk cannot be read. Everything is lost when the computer is switched off."
+
+[licence]
+own = "Synordel is free software under the EUPL-1.2. You may use, study, change and share it."
+read = "Read the licence"

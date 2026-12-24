@@ -1,0 +1,18 @@
+[package]
+name = "synordel-monitor"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Application \"System\": components, processors, memory, storage and the log"
+
+[package.metadata.synordel]
+name = "monitor"
+
+[dependencies]
+synordel-appkit.workspace = true
+synordel-i18n.workspace = true
+synordel-idl.workspace = true
+synordel-rt.workspace = true
+
+[dev-dependencies]
+synordel-appkit = { workspace = true, features = ["testing"] }

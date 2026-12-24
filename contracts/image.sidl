@@ -1,0 +1,38 @@
+use "common.sidl";
+
+/// Turns a compressed picture into pixels. Served by one component for each
+/// format, which has no permissions: whoever breaks it with a prepared file
+/// has gained nothing but the pixels it returns.
+contract synordel.media.ImageDecoder version 1 {
+    enum Colors { Grey, GreyAlpha, Rgb, RgbAlpha, Palette }
+    /// What the file says about itself.
+    struct ImageInfo {
+        size: Size,
+        /// Of one channel, or of the index into the palette.
+        bits: u32,
+        colors: Colors,
+        interlaced: bool,
+        /// Pixels per metre, horizontal and vertical.
+        density: option<Size>,
+    }
+    struct Decoded {
+        info: ImageInfo,
+        /// Premultiplied B8G8R8A8 without gaps between the rows, `size` pixels.
+        pixels: memory, size: Size,
+        /// Rows of the file that could be read. Fewer than `info.size.height`
+        /// if the file is damaged; the others are transparent.
+        rows: u32,
+    }
+    error DecodeError {
+        /// Another format, or a variant nobody uses.
+        Unsupported,
+        /// Not a single row can be read.
+        Damaged,
+        /// More pixels or bytes than the decoder accepts.
+        TooLarge,
+    }
+
+    /// `data` holds `length` bytes of the file. With `limit` the picture is
+    /// made smaller, never larger, until it fits, with its proportions kept.
+    method decode(data: memory, length: u64, limit: option<Size>) -> Decoded ! DecodeError;
+}

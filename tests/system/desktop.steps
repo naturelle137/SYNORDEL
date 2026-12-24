@@ -1,0 +1,105 @@
+# From the first start to switching off, as a new user does it: greeting,
+# objects, a goal with undo, a plan, contexts, overview, and the next start.
+wait-line "synordel: desktop ready" 60s
+settle
+screenshot 01-greeting
+key esc
+settle
+screenshot 02-first
+
+# ---- a goal: suggestions, the result on the plane, and back
+key ctrl+space
+wait 300ms
+screenshot 03-goal
+type "erstelle eine notiz Einkauf mit dem text Milch"
+wait 300ms
+screenshot 04-goal-typed
+key enter
+wait-line "synordel_intent::service: 1 steps done"
+settle
+screenshot 05-goal-done
+click 836 762
+settle
+screenshot 06-undone
+
+# ---- a plan is shown first; an answer stays
+key ctrl+space
+type "erstelle eine notiz Rom und lege sie in die sammlung Reisen"
+key enter
+wait 500ms
+screenshot 07-plan
+key enter
+wait-line "synordel_intent::service: 3 steps done"
+settle
+key ctrl+space
+type "17 * 23"
+key enter
+wait 500ms
+screenshot 08-answer
+key esc
+key esc
+settle
+
+# ---- relations, menus
+key ctrl+alt+2
+settle
+click 560 136
+settle
+screenshot 09-relations
+click 560 136 right
+settle
+screenshot 10-menu
+key esc
+
+# ---- another context with a view of its own
+click 327 18
+wait 200ms
+type "Garten"
+key enter
+settle
+screenshot 11-empty
+key ctrl+space
+type "öffne konsole"
+key enter
+wait-line "synordel: ready console"
+wait 700ms
+key ctrl+alt+pageup
+settle
+key ctrl+space
+type "starte system"
+key enter
+wait-line "synordel: ready monitor"
+wait 700ms
+key super
+wait 1s
+screenshot 12-overview
+key esc
+wait 500ms
+
+# ---- the bars
+# "System" below draws every second, so the picture never settles.
+click 1210 18
+wait 700ms
+screenshot 13-calendar
+key esc
+click 28 772
+wait 700ms
+screenshot 14-power
+key down
+key down
+key enter
+wait 1s
+screenshot 15-end
+click 786 382
+
+# ---- the next day: nobody is greeted, the views are where they were
+again
+wait-line "synordel: desktop ready" 60s
+# In any order.
+wait-seen "synordel: ready monitor"
+wait-seen "synordel: ready console"
+wait 1500ms
+screenshot 16-again
+key ctrl+alt+3
+wait 700ms
+screenshot 17-other

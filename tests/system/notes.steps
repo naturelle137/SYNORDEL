@@ -1,0 +1,124 @@
+# A note from its first letter: typed, closed, opened again, an old version
+# seen and restored; then its component, the store and the machine end.
+wait-line "synordel: desktop ready" 60s
+settle
+key esc
+settle
+key ctrl+space
+type "öffne objektraum"
+wait 300ms
+key enter
+wait-line "synordel: ready object-space"
+settle
+key ctrl+n
+wait-line "opened version 1"
+wait 300ms
+screenshot 01-new
+type "# Reise nach Rom"
+key enter
+type "Bahn oder Flug? Im Mai ist es noch nicht zu heiß."
+key enter
+key enter
+type "- Hotel in Trastevere"
+key enter
+type "Fahrräder leihen"
+wait 200ms
+screenshot 02-typed
+# A pause makes a version, and the note gets its name.
+wait-line "version 2 saved" 20s
+wait 300ms
+screenshot 03-saved
+key enter
+type "Karten für das Kolosseum"
+# Closing does the same at once.
+key alt+f4
+wait-line "version 3 saved"
+wait-line "exited with code 0"
+settle
+screenshot 04-object-space
+key enter
+wait-line "opened version 3"
+wait 300ms
+key ctrl+shift+h
+wait 700ms
+screenshot 05-versions
+click 907 315
+wait 700ms
+screenshot 06-old
+click 490 232
+wait-line "version 4 is current now"
+wait 500ms
+screenshot 07-restored
+
+# ---- the component ends in the middle: the text is a draft by then
+key ctrl+end
+key enter
+type "Nichts geht verloren."
+key ctrl+space
+type "starte system"
+wait 300ms
+key enter
+wait-line "synordel: ready monitor"
+wait 1s
+type "noti"
+wait 300ms
+key ctrl+e
+wait 500ms
+key tab
+key enter
+wait-line "is ended on request"
+key alt+f4
+wait 700ms
+screenshot 08-ended
+key enter
+wait 700ms
+screenshot 09-back
+wait-line " saved" 20s
+
+# ---- the store ends: the next text waits for it and is kept
+key ctrl+space
+type "starte system"
+wait 300ms
+key enter
+wait-line "synordel: ready monitor"
+wait 1s
+type "objekt"
+# After the object space
+key down
+wait 300ms
+key ctrl+e
+wait-line "storage is ended on request"
+key alt+f4
+wait 700ms
+key ctrl+end
+type " Auch das nicht."
+key ctrl+s
+wait-line " saved" 20s
+wait 300ms
+screenshot 10-store
+# The action service, which never looks at the events of the store, has noticed
+# its end, too.
+key ctrl+space
+type "erstelle eine notiz Danach mit dem text Alles da"
+wait 300ms
+key enter
+wait-line "synordel_intent::service: 1 steps done"
+# The overlay goes away.
+wait 1500ms
+
+# ---- the machine is switched off right after the last letter
+type " Ende."
+click 28 772
+settle
+key down
+key down
+key enter
+settle
+click 786 382
+wait-line "version 7 saved"
+again
+wait-line "synordel: desktop ready" 60s
+# The desktop opens the views again that were open.
+wait-line "opened version 7"
+wait 1s
+screenshot 11-next-day

@@ -1,0 +1,894 @@
+# The desired state of the system: every component and everything it may do.
+# `cargo xtask image` checks this file and compiles it into the bundle;
+# `components/init` turns it into running components. A component gets what is
+# listed here and nothing else.
+#
+# Fields of a component:
+#   id            name in this file, in the log and for `Components`
+#   program       bundle entry, default "component/<id>"
+#   label         { de, en }, for the desktop
+#   icon          name from the system icon set
+#   class         "deadline" (compositor), "interactive" (on the way from input
+#                 to picture), "normal" (default), "background"
+#   memory        limit, such as "64 MiB"; its use is an error of the component
+#   restart       "always": again after every end, with growing pauses; after
+#                 seven repetitions in a row it stays off. "never" (default)
+#   autostart     true: at boot. Otherwise when the first client connects
+#   application   true: started by the user; `multiple` allows several
+#                 instances, `opens` lists the kinds of objects ("image/*")
+#   provides      contracts it serves
+#   pci           { class, subclass, interface }: driver, one instance for each
+#                 matching function
+#
+# Grants ([[component.grant]]) have a name, under which the program finds them,
+# and `description` = { de, en }, which the desktop shows. Kinds:
+#   service       connection to `contract` of component `provider`
+#   authority     kernel permissions, `rights` = [...], see abi::authority
+#   device        the PCI function (drivers)
+#   document      the object the user has chosen (applications), to read it;
+#                 with `rights` = ["write"] also to change it
+#   framebuffer   the picture memory of the firmware
+#   bundle        bundle entry `provider`, read-only
+#   boot-info     addresses of firmware tables
+#
+# Rules: the smallest set that works. `log` belongs to every component, or
+# nobody learns why it has failed.
+
+version = "0.1.0"
+
+# Entries of the bundle besides programs, granted with `kind = "bundle"`.
+[files]
+"font/inter-regular" = "brand/generated/fonts/inter-regular.ttf"
+"font/inter-medium" = "brand/generated/fonts/inter-medium.ttf"
+"font/inter-semibold" = "brand/generated/fonts/inter-semibold.ttf"
+"font/manrope-semibold" = "brand/generated/fonts/manrope-semibold.ttf"
+"font/jetbrainsmono-regular" = "brand/generated/fonts/jetbrainsmono-regular.ttf"
+
+# ---- component manager -------------------------------------------------------
+
+[[component]]
+id = "init"
+label = { de = "Komponentenverwaltung", en = "Component manager" }
+icon = "component"
+provides = ["synordel.system.Components"]
+# Started by Core, so its limit and class are not up to this file.
+memory = "unlimited"
+restart = "never"
+
+[[component.grant]]
+name = "authority"
+kind = "authority"
+rights = ["domains", "mmio", "io-ports", "interrupts", "dma", "scheduling", "system-info", "power", "log", "log-read", "clock"]
+description = { de = "Alle Rechte des Kernels verteilen", en = "Hand out all permissions of the kernel" }
+
+# ---- drivers -----------------------------------------------------------------
+
+[[component]]
+id = "pci"
+label = { de = "Gerätebus", en = "Device bus" }
+icon = "component"
+class = "interactive"
+# Pays for the memory that drivers share with their devices.
+memory = "512 MiB"
+restart = "always"
+autostart = true
+provides = ["synordel.device.PciBus"]
+
+[[component.grant]]
+name = "hardware"
+kind = "authority"
+rights = ["mmio", "interrupts", "dma"]
+description = { de = "Geräte an Treiber vergeben", en = "Lend devices to drivers" }
+
+[[component.grant]]
+name = "boot"
+kind = "boot-info"
+description = { de = "Adresse des Gerätebusses", en = "Address of the device bus" }
+
+[[component.grant]]
+name = "log"
+kind = "authority"
+rights = ["log"]
+description = { de = "Ins Systemprotokoll schreiben", en = "Write to the system log" }
+
+[[component]]
+id = "display"
+program = "component/display-gop"
+label = { de = "Bildschirm", en = "Display" }
+icon = "component"
+class = "interactive"
+memory = "16 MiB"
+restart = "always"
+autostart = true
+provides = ["synordel.device.Display"]
+
+[[component.grant]]
+name = "framebuffer"
+kind = "framebuffer"
+description = { de = "Das Bild auf dem Bildschirm ändern", en = "Change the picture on the screen" }
+
+[[component.grant]]
+name = "log"
+kind = "authority"
+rights = ["log"]
+description = { de = "Ins Systemprotokoll schreiben", en = "Write to the system log" }
+
+[[component]]
+id = "nvme"
+label = { de = "Datenträger", en = "Disk" }
+icon = "storage"
+class = "interactive"
+# Memory for transfers belongs to the device bus.
+memory = "8 MiB"
+restart = "always"
+autostart = true
+provides = ["synordel.device.Block"]
+pci = { class = 1, subclass = 8, interface = 2 }
+
+[[component.grant]]
+name = "device"
+kind = "device"
+description = { de = "Einen Datenträger steuern", en = "Control one disk" }
+
+[[component.grant]]
+name = "log"
+kind = "authority"
+rights = ["log"]
+description = { de = "Ins Systemprotokoll schreiben", en = "Write to the system log" }
+
+[[component]]
+id = "xhci"
+label = { de = "Eingabegeräte", en = "Input devices" }
+icon = "keyboard"
+class = "interactive"
+# Memory for transfers belongs to the device bus.
+memory = "8 MiB"
+restart = "always"
+autostart = true
+pci = { class = 12, subclass = 3, interface = 48 }
+
+[[component.grant]]
+name = "device"
+kind = "device"
+description = { de = "USB-Geräte steuern", en = "Control USB devices" }
+
+[[component.grant]]
+name = "compositor"
+kind = "service"
+provider = "compositor"
+contract = "synordel.input.Sink"
+description = { de = "Tasten und Zeiger an die Fensterverwaltung melden", en = "Report keys and pointer to the compositor" }
+
+[[component.grant]]
+name = "log"
+kind = "authority"
+rights = ["log"]
+description = { de = "Ins Systemprotokoll schreiben", en = "Write to the system log" }
+
+# ---- services ----------------------------------------------------------------
+
+[[component]]
+id = "storage"
+label = { de = "Objektspeicher", en = "Object store" }
+icon = "object-space"
+# Caches take 24 MiB, a large change 32 MiB, a store in memory 64 MiB. The rest
+# is for content on its way to clients.
+memory = "256 MiB"
+restart = "always"
+autostart = true
+provides = ["synordel.storage.ObjectStore"]
+
+[[component.grant]]
+name = "disk"
+kind = "service"
+provider = "nvme"
+contract = "synordel.device.Block"
+description = { de = "Alle Datenträger lesen und beschreiben", en = "Read and write all disks" }
+
+[[component.grant]]
+name = "log"
+kind = "authority"
+rights = ["log"]
+description = { de = "Ins Systemprotokoll schreiben", en = "Write to the system log" }
+
+# ---- desktop -----------------------------------------------------------------
+
+[[component]]
+id = "compositor"
+label = { de = "Fensterverwaltung", en = "Compositor" }
+icon = "view"
+class = "deadline"
+# Holds a copy of the picture of every window.
+memory = "512 MiB"
+restart = "always"
+autostart = true
+provides = ["synordel.desktop.Compositor", "synordel.desktop.ShellControl", "synordel.input.Sink"]
+
+[[component.grant]]
+name = "display"
+kind = "service"
+provider = "display"
+contract = "synordel.device.Display"
+description = { de = "Den Bildschirm benutzen", en = "Use the display" }
+
+[[component.grant]]
+name = "font/inter-regular"
+kind = "bundle"
+provider = "font/inter-regular"
+description = { de = "Schrift lesen", en = "Read a font" }
+
+[[component.grant]]
+name = "font/inter-medium"
+kind = "bundle"
+provider = "font/inter-medium"
+description = { de = "Schrift lesen", en = "Read a font" }
+
+[[component.grant]]
+name = "log"
+kind = "authority"
+rights = ["log"]
+description = { de = "Ins Systemprotokoll schreiben", en = "Write to the system log" }
+
+# ---- settings and actions ----------------------------------------------------
+
+[[component]]
+id = "settings"
+label = { de = "Einstellungsdienst", en = "Settings service" }
+icon = "configuration"
+class = "interactive"
+memory = "16 MiB"
+restart = "always"
+autostart = true
+provides = ["synordel.system.Settings"]
+
+# The configuration is an object with versions. There is no smaller part of the
+# store in which a component could keep one object of its own.
+[[component.grant]]
+name = "storage"
+kind = "service"
+provider = "storage"
+contract = "synordel.storage.ObjectStore"
+description = { de = "Die Konfiguration im Objektspeicher lesen und ändern", en = "Read and change the configuration in the object store" }
+
+[[component.grant]]
+name = "log"
+kind = "authority"
+rights = ["log"]
+description = { de = "Ins Systemprotokoll schreiben", en = "Write to the system log" }
+
+[[component]]
+id = "actions"
+label = { de = "Aktionsdienst", en = "Action service" }
+icon = "action"
+class = "interactive"
+memory = "64 MiB"
+restart = "always"
+autostart = true
+provides = ["synordel.system.Actions", "synordel.system.Consent"]
+
+[[component.grant]]
+name = "storage"
+kind = "service"
+provider = "storage"
+contract = "synordel.storage.ObjectStore"
+description = { de = "Objekte im Auftrag anlegen, ändern und löschen", en = "Create, change and erase objects on request" }
+
+[[component.grant]]
+name = "components"
+kind = "service"
+provider = "init"
+contract = "synordel.system.Components"
+description = { de = "Anwendungen starten, Komponenten neu starten, das System beenden", en = "Start applications, restart components, end the system" }
+
+[[component.grant]]
+name = "settings"
+kind = "service"
+provider = "settings"
+contract = "synordel.system.Settings"
+description = { de = "Einstellungen im Auftrag ändern", en = "Change settings on request" }
+
+[[component.grant]]
+name = "log"
+kind = "authority"
+rights = ["log"]
+description = { de = "Ins Systemprotokoll schreiben", en = "Write to the system log" }
+
+[[component]]
+id = "intent"
+label = { de = "Absichtsdienst", en = "Intent service" }
+icon = "intent"
+class = "interactive"
+memory = "128 MiB"
+restart = "always"
+autostart = true
+provides = ["synordel.system.Intent"]
+
+# Only reads. The contract has no part of the store without changes.
+[[component.grant]]
+name = "storage"
+kind = "service"
+provider = "storage"
+contract = "synordel.storage.ObjectStore"
+description = { de = "Namen und Inhalte aller Objekte lesen, um zu verstehen, was gemeint ist", en = "Read names and contents of all objects to understand what is meant" }
+
+[[component.grant]]
+name = "actions"
+kind = "service"
+provider = "actions"
+contract = "synordel.system.Actions"
+description = { de = "Bestätigte Pläne ausführen lassen", en = "Have confirmed plans carried out" }
+
+[[component.grant]]
+name = "settings"
+kind = "service"
+provider = "settings"
+contract = "synordel.system.Settings"
+description = { de = "Sprache und Zeitzone lesen", en = "Read language and time zone" }
+
+[[component.grant]]
+name = "log"
+kind = "authority"
+rights = ["log"]
+description = { de = "Ins Systemprotokoll schreiben", en = "Write to the system log" }
+
+# ---- the desktop's own parts -------------------------------------------------
+
+[[component]]
+id = "shell"
+label = { de = "Desktop", en = "Desktop" }
+icon = "field-view"
+class = "interactive"
+# A picture of the whole screen for the plane and one for what opens above it.
+memory = "256 MiB"
+restart = "always"
+autostart = true
+
+[[component.grant]]
+name = "shell"
+kind = "service"
+provider = "compositor"
+contract = "synordel.desktop.ShellControl"
+description = { de = "Leisten und Fenster verwalten", en = "Manage bars and windows" }
+
+# Contexts are objects. There is no smaller part of the store in which a
+# component could keep only those.
+[[component.grant]]
+name = "storage"
+kind = "service"
+provider = "storage"
+contract = "synordel.storage.ObjectStore"
+description = { de = "Kontexte und ihre Objekte lesen und ordnen", en = "Read and arrange contexts and their objects" }
+
+[[component.grant]]
+name = "components"
+kind = "service"
+provider = "init"
+contract = "synordel.system.Components"
+description = { de = "Anwendungen starten, Komponenten beobachten", en = "Start applications, watch components" }
+
+[[component.grant]]
+name = "settings"
+kind = "service"
+provider = "settings"
+contract = "synordel.system.Settings"
+description = { de = "Einstellungen anwenden", en = "Apply settings" }
+
+[[component.grant]]
+name = "actions"
+kind = "service"
+provider = "actions"
+contract = "synordel.system.Actions"
+description = { de = "Aktionen ausführen, die du wählst", en = "Carry out the actions you choose" }
+
+[[component.grant]]
+name = "consent"
+kind = "service"
+provider = "actions"
+contract = "synordel.system.Consent"
+description = { de = "Deine Zustimmung weitergeben", en = "Pass on your consent" }
+
+[[component.grant]]
+name = "intent"
+kind = "service"
+provider = "intent"
+contract = "synordel.system.Intent"
+description = { de = "Deine Absichten verstehen lassen", en = "Have your intents understood" }
+
+[[component.grant]]
+name = "decoder"
+kind = "service"
+provider = "decoder-png"
+contract = "synordel.media.ImageDecoder"
+description = { de = "Kleine Bilder für die Fläche entpacken lassen", en = "Have small pictures for the plane decoded" }
+
+[[component.grant]]
+name = "font/inter-regular"
+kind = "bundle"
+provider = "font/inter-regular"
+description = { de = "Schriften lesen", en = "Read fonts" }
+
+[[component.grant]]
+name = "font/inter-medium"
+kind = "bundle"
+provider = "font/inter-medium"
+description = { de = "Schriften lesen", en = "Read fonts" }
+
+[[component.grant]]
+name = "font/inter-semibold"
+kind = "bundle"
+provider = "font/inter-semibold"
+description = { de = "Schriften lesen", en = "Read fonts" }
+
+[[component.grant]]
+name = "font/manrope-semibold"
+kind = "bundle"
+provider = "font/manrope-semibold"
+description = { de = "Schriften lesen", en = "Read fonts" }
+
+[[component.grant]]
+name = "font/jetbrainsmono-regular"
+kind = "bundle"
+provider = "font/jetbrainsmono-regular"
+description = { de = "Schriften lesen", en = "Read fonts" }
+
+[[component.grant]]
+name = "log"
+kind = "authority"
+rights = ["log"]
+description = { de = "Ins Systemprotokoll schreiben", en = "Write to the system log" }
+
+# ---- applications -----------------------------------------------------------
+
+[[component]]
+id = "monitor"
+label = { de = "System", en = "System" }
+icon = "cpu"
+class = "interactive"
+memory = "128 MiB"
+application = true
+
+[[component.grant]]
+name = "components"
+kind = "service"
+provider = "init"
+contract = "synordel.system.Components"
+description = { de = "Komponenten ansehen, beenden und neu starten", en = "See, end and restart components" }
+
+# For its fill only. The contract has no smaller part for that.
+[[component.grant]]
+name = "storage"
+kind = "service"
+provider = "storage"
+contract = "synordel.storage.ObjectStore"
+description = { de = "Den Objektspeicher öffnen, um seine Belegung zu lesen", en = "Open the object store to read how full it is" }
+
+[[component.grant]]
+name = "statistics"
+kind = "authority"
+rights = ["system-info"]
+description = { de = "Kennzahlen aller Komponenten lesen", en = "Read the statistics of all components" }
+
+[[component.grant]]
+name = "manifest"
+kind = "bundle"
+provider = "system/manifest"
+description = { de = "Die Rechte aller Komponenten lesen", en = "Read the permissions of all components" }
+
+[[component.grant]]
+name = "compositor"
+kind = "service"
+provider = "compositor"
+contract = "synordel.desktop.Compositor"
+description = { de = "Fenster anzeigen", en = "Show windows" }
+
+[[component.grant]]
+name = "font/inter-regular"
+kind = "bundle"
+provider = "font/inter-regular"
+description = { de = "Schriften lesen", en = "Read fonts" }
+
+[[component.grant]]
+name = "font/inter-medium"
+kind = "bundle"
+provider = "font/inter-medium"
+description = { de = "Schriften lesen", en = "Read fonts" }
+
+[[component.grant]]
+name = "font/inter-semibold"
+kind = "bundle"
+provider = "font/inter-semibold"
+description = { de = "Schriften lesen", en = "Read fonts" }
+
+[[component.grant]]
+name = "font/manrope-semibold"
+kind = "bundle"
+provider = "font/manrope-semibold"
+description = { de = "Schriften lesen", en = "Read fonts" }
+
+[[component.grant]]
+name = "font/jetbrainsmono-regular"
+kind = "bundle"
+provider = "font/jetbrainsmono-regular"
+description = { de = "Schriften lesen", en = "Read fonts" }
+
+[[component.grant]]
+name = "log"
+kind = "authority"
+rights = ["log"]
+description = { de = "Ins Systemprotokoll schreiben", en = "Write to the system log" }
+
+[[component]]
+id = "console"
+label = { de = "Konsole", en = "Console" }
+icon = "console"
+class = "interactive"
+memory = "128 MiB"
+application = true
+multiple = true
+
+# Bound to the mandate of the user at most; "mandate" narrows it.
+[[component.grant]]
+name = "actions"
+kind = "service"
+provider = "actions"
+contract = "synordel.system.Actions"
+description = { de = "Aktionen ausführen, die du eingibst", en = "Carry out the actions you type" }
+
+[[component.grant]]
+name = "storage"
+kind = "service"
+provider = "storage"
+contract = "synordel.storage.ObjectStore"
+description = { de = "Objekte auflisten und lesen, den Verlauf speichern", en = "List and read objects, keep the history" }
+
+[[component.grant]]
+name = "components"
+kind = "service"
+provider = "init"
+contract = "synordel.system.Components"
+description = { de = "Zustand der Komponenten und das Protokoll lesen", en = "Read the state of the components and the log" }
+
+[[component.grant]]
+name = "compositor"
+kind = "service"
+provider = "compositor"
+contract = "synordel.desktop.Compositor"
+description = { de = "Fenster anzeigen", en = "Show windows" }
+
+[[component.grant]]
+name = "font/inter-regular"
+kind = "bundle"
+provider = "font/inter-regular"
+description = { de = "Schriften lesen", en = "Read fonts" }
+
+[[component.grant]]
+name = "font/inter-medium"
+kind = "bundle"
+provider = "font/inter-medium"
+description = { de = "Schriften lesen", en = "Read fonts" }
+
+[[component.grant]]
+name = "font/inter-semibold"
+kind = "bundle"
+provider = "font/inter-semibold"
+description = { de = "Schriften lesen", en = "Read fonts" }
+
+[[component.grant]]
+name = "font/manrope-semibold"
+kind = "bundle"
+provider = "font/manrope-semibold"
+description = { de = "Schriften lesen", en = "Read fonts" }
+
+[[component.grant]]
+name = "font/jetbrainsmono-regular"
+kind = "bundle"
+provider = "font/jetbrainsmono-regular"
+description = { de = "Schriften lesen", en = "Read fonts" }
+
+[[component.grant]]
+name = "log"
+kind = "authority"
+rights = ["log"]
+description = { de = "Ins Systemprotokoll schreiben", en = "Write to the system log" }
+
+[[component]]
+id = "object-space"
+label = { de = "Objektraum", en = "Object space" }
+icon = "object-space"
+memory = "256 MiB"
+class = "interactive"
+application = true
+multiple = true
+opens = ["system/collection", "system/context"]
+
+[[component.grant]]
+name = "storage"
+kind = "service"
+provider = "storage"
+contract = "synordel.storage.ObjectStore"
+description = { de = "Alle Objekte ansehen, ihre Plätze in Kontexten und Feldern ändern", en = "See all objects, change their places in contexts and fields" }
+
+[[component.grant]]
+name = "actions"
+kind = "service"
+provider = "actions"
+contract = "synordel.system.Actions"
+description = { de = "Objekte in deinem Namen ändern, mit Rückgängig", en = "Change objects in your name, with undo" }
+
+[[component.grant]]
+name = "decoder"
+kind = "service"
+provider = "decoder-png"
+contract = "synordel.media.ImageDecoder"
+description = { de = "Bilder für die Vorschau entpacken lassen", en = "Have pictures for the preview decoded" }
+
+[[component.grant]]
+name = "document"
+kind = "document"
+description = { de = "Die Sammlung, die du geöffnet hast", en = "The collection you have opened" }
+
+[[component.grant]]
+name = "compositor"
+kind = "service"
+provider = "compositor"
+contract = "synordel.desktop.Compositor"
+description = { de = "Fenster anzeigen", en = "Show windows" }
+
+[[component.grant]]
+name = "font/inter-regular"
+kind = "bundle"
+provider = "font/inter-regular"
+description = { de = "Schriften lesen", en = "Read fonts" }
+
+[[component.grant]]
+name = "font/inter-medium"
+kind = "bundle"
+provider = "font/inter-medium"
+description = { de = "Schriften lesen", en = "Read fonts" }
+
+[[component.grant]]
+name = "font/inter-semibold"
+kind = "bundle"
+provider = "font/inter-semibold"
+description = { de = "Schriften lesen", en = "Read fonts" }
+
+[[component.grant]]
+name = "font/manrope-semibold"
+kind = "bundle"
+provider = "font/manrope-semibold"
+description = { de = "Schriften lesen", en = "Read fonts" }
+
+[[component.grant]]
+name = "font/jetbrainsmono-regular"
+kind = "bundle"
+provider = "font/jetbrainsmono-regular"
+description = { de = "Schriften lesen", en = "Read fonts" }
+
+[[component.grant]]
+name = "log"
+kind = "authority"
+rights = ["log"]
+description = { de = "Ins Systemprotokoll schreiben", en = "Write to the system log" }
+
+[[component]]
+id = "note"
+label = { de = "Notizen", en = "Notes" }
+icon = "note"
+memory = "128 MiB"
+class = "interactive"
+application = true
+multiple = true
+opens = ["text/*"]
+
+[[component.grant]]
+name = "document"
+kind = "document"
+rights = ["write"]
+description = { de = "Die Notiz lesen und ändern, die du geöffnet hast, und keine andere", en = "Read and change the note you have opened, and no other" }
+
+[[component.grant]]
+name = "compositor"
+kind = "service"
+provider = "compositor"
+contract = "synordel.desktop.Compositor"
+description = { de = "Fenster anzeigen", en = "Show windows" }
+
+[[component.grant]]
+name = "font/inter-regular"
+kind = "bundle"
+provider = "font/inter-regular"
+description = { de = "Schriften lesen", en = "Read fonts" }
+
+[[component.grant]]
+name = "font/inter-medium"
+kind = "bundle"
+provider = "font/inter-medium"
+description = { de = "Schriften lesen", en = "Read fonts" }
+
+[[component.grant]]
+name = "font/inter-semibold"
+kind = "bundle"
+provider = "font/inter-semibold"
+description = { de = "Schriften lesen", en = "Read fonts" }
+
+[[component.grant]]
+name = "font/manrope-semibold"
+kind = "bundle"
+provider = "font/manrope-semibold"
+description = { de = "Schriften lesen", en = "Read fonts" }
+
+[[component.grant]]
+name = "font/jetbrainsmono-regular"
+kind = "bundle"
+provider = "font/jetbrainsmono-regular"
+description = { de = "Schriften lesen", en = "Read fonts" }
+
+[[component.grant]]
+name = "log"
+kind = "authority"
+rights = ["log"]
+description = { de = "Ins Systemprotokoll schreiben", en = "Write to the system log" }
+
+[[component]]
+id = "image"
+label = { de = "Bilder", en = "Pictures" }
+icon = "image"
+# A picture of 48 million pixels twice, and the window.
+memory = "512 MiB"
+class = "interactive"
+application = true
+multiple = true
+opens = ["image/png"]
+
+[[component.grant]]
+name = "document"
+kind = "document"
+description = { de = "Das Bild lesen, das du geöffnet hast, und kein anderes", en = "Read the picture you have opened, and no other" }
+
+[[component.grant]]
+name = "decoder"
+kind = "service"
+provider = "decoder-png"
+contract = "synordel.media.ImageDecoder"
+description = { de = "Das Bild entpacken lassen", en = "Have the picture decoded" }
+
+[[component.grant]]
+name = "compositor"
+kind = "service"
+provider = "compositor"
+contract = "synordel.desktop.Compositor"
+description = { de = "Fenster anzeigen", en = "Show windows" }
+
+[[component.grant]]
+name = "font/inter-regular"
+kind = "bundle"
+provider = "font/inter-regular"
+description = { de = "Schriften lesen", en = "Read fonts" }
+
+[[component.grant]]
+name = "font/inter-medium"
+kind = "bundle"
+provider = "font/inter-medium"
+description = { de = "Schriften lesen", en = "Read fonts" }
+
+[[component.grant]]
+name = "font/inter-semibold"
+kind = "bundle"
+provider = "font/inter-semibold"
+description = { de = "Schriften lesen", en = "Read fonts" }
+
+[[component.grant]]
+name = "font/manrope-semibold"
+kind = "bundle"
+provider = "font/manrope-semibold"
+description = { de = "Schriften lesen", en = "Read fonts" }
+
+[[component.grant]]
+name = "font/jetbrainsmono-regular"
+kind = "bundle"
+provider = "font/jetbrainsmono-regular"
+description = { de = "Schriften lesen", en = "Read fonts" }
+
+[[component.grant]]
+name = "log"
+kind = "authority"
+rights = ["log"]
+description = { de = "Ins Systemprotokoll schreiben", en = "Write to the system log" }
+
+[[component]]
+id = "configuration"
+label = { de = "Konfiguration", en = "Configuration" }
+icon = "configuration"
+memory = "64 MiB"
+class = "interactive"
+application = true
+
+[[component.grant]]
+name = "settings"
+kind = "service"
+provider = "settings"
+contract = "synordel.system.Settings"
+description = { de = "Einstellungen ansehen und ändern", en = "See and change settings" }
+
+# Only reads. The contract has no part for one object of a known kind.
+[[component.grant]]
+name = "storage"
+kind = "service"
+provider = "storage"
+contract = "synordel.storage.ObjectStore"
+description = { de = "Die Versionen der Konfiguration und die Belegung lesen", en = "Read the versions of the configuration and how full the store is" }
+
+[[component.grant]]
+name = "actions"
+kind = "service"
+provider = "actions"
+contract = "synordel.system.Actions"
+description = { de = "Eine frühere Konfiguration wiederherstellen, das Protokoll der Aktionen lesen", en = "Restore an earlier configuration, read the log of actions" }
+
+[[component.grant]]
+name = "components"
+kind = "service"
+provider = "init"
+contract = "synordel.system.Components"
+description = { de = "Version, Prozessor und Speicher ansehen", en = "See version, processor and memory" }
+
+[[component.grant]]
+name = "compositor"
+kind = "service"
+provider = "compositor"
+contract = "synordel.desktop.Compositor"
+description = { de = "Fenster anzeigen", en = "Show windows" }
+
+[[component.grant]]
+name = "font/inter-regular"
+kind = "bundle"
+provider = "font/inter-regular"
+description = { de = "Schriften lesen", en = "Read fonts" }
+
+[[component.grant]]
+name = "font/inter-medium"
+kind = "bundle"
+provider = "font/inter-medium"
+description = { de = "Schriften lesen", en = "Read fonts" }
+
+[[component.grant]]
+name = "font/inter-semibold"
+kind = "bundle"
+provider = "font/inter-semibold"
+description = { de = "Schriften lesen", en = "Read fonts" }
+
+[[component.grant]]
+name = "font/manrope-semibold"
+kind = "bundle"
+provider = "font/manrope-semibold"
+description = { de = "Schriften lesen", en = "Read fonts" }
+
+[[component.grant]]
+name = "font/jetbrainsmono-regular"
+kind = "bundle"
+provider = "font/jetbrainsmono-regular"
+description = { de = "Schriften lesen", en = "Read fonts" }
+
+[[component.grant]]
+name = "log"
+kind = "authority"
+rights = ["log"]
+description = { de = "Ins Systemprotokoll schreiben", en = "Write to the system log" }
+
+# ---- decoders ----------------------------------------------------------------
+# Files come from anywhere: whoever interprets them may do nothing else.
+
+[[component]]
+id = "decoder-png"
+label = { de = "PNG-Decoder", en = "PNG decoder" }
+icon = "image"
+# The largest file and its pixels.
+memory = "384 MiB"
+restart = "always"
+provides = ["synordel.media.ImageDecoder"]
+
+[[component.grant]]
+name = "log"
+kind = "authority"
+rights = ["log"]
+description = { de = "Ins Systemprotokoll schreiben", en = "Write to the system log" }

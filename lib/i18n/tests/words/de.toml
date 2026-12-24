@@ -1,0 +1,9 @@
+# Test catalogue.
+title = "Notizen"
+type = "Typ"
+greeting = "Hallo {name}, {{ok}}"
+used = "{free:size} von {total:size} frei ({share:percent})"
+objects = { zero = "Keine Objekte", one = "Ein Objekt in {place}", other = "{count} Objekte in {place}" }
+
+[menu]
+copy = "Kopieren"

@@ -1,0 +1,20 @@
+[problem]
+too_large = "Der Inhalt ist zu groß, um ihn hier zu zeigen."
+not_text = "Der Inhalt ist kein Text."
+unsupported = "Dieses Bildformat kann Synordel noch nicht lesen. Lesbar ist PNG."
+damaged = "Das Bild ist beschädigt und lässt sich nicht lesen."
+decoder = "Das Bild konnte nicht gelesen werden."
+
+[summary]
+added = "Ergänzt: „{text}“"
+removed = "Entfernt: „{text}“"
+changed = "Geändert: „{text}“"
+emptied = "Text geleert"
+format = "Leerzeilen geändert"
+
+[version]
+number = "Version {number:number}"
+created = "Angelegt"
+changed = "Geändert"
+current = "Aktuell"
+now = "gerade eben"

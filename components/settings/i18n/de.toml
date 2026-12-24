@@ -1,0 +1,54 @@
+change = "{setting}: {value}"
+on = "an"
+off = "aus"
+nothing = "leer"
+percent = "{value:number} %"
+
+[locale]
+label = "Sprache"
+description = "Sprache aller Texte des Systems und Schreibweise von Zahlen und Daten."
+[name]
+label = "Dein Name"
+description = "So spricht Synordel dich an, wenn du etwas tun möchtest. Kann leer bleiben."
+[theme]
+label = "Design"
+description = "Farben der Oberfläche."
+dark = "Dunkel"
+light = "Hell"
+[scale]
+label = "Skalierung"
+description = "Größe von Text, Symbolen und Flächen auf dem Bildschirm."
+[motion]
+label = "Bewegung"
+description = "Kurze Übergänge beim Öffnen, Schließen und Verschieben. Aus: Alles ändert sich sofort."
+[keymap]
+label = "Tastaturbelegung"
+description = "Anordnung der Zeichen auf deiner Tastatur."
+de = "Deutsch (QWERTZ)"
+us = "Englisch, USA (QWERTY)"
+[delay]
+label = "Wartezeit der Wiederholung"
+description = "Wie lange du eine Taste hältst, bis sie sich wiederholt."
+short = "Kurz (250 ms)"
+normal = "Normal (400 ms)"
+long = "Lang (600 ms)"
+very_long = "Sehr lang (1 s)"
+[rate]
+label = "Tempo der Wiederholung"
+description = "Wie schnell sich eine gehaltene Taste wiederholt."
+slow = "Langsam (10 pro Sekunde)"
+normal = "Normal (30 pro Sekunde)"
+fast = "Schnell (50 pro Sekunde)"
+[start]
+label = "Ansicht nach dem Start"
+description = "Was du siehst, wenn das System gestartet ist."
+context = "Objektfeld des Kontexts"
+object_space = "Objektraum"
+[intelligence]
+label = "Sprachmodelle verwenden"
+description = "Gilt für spätere Versionen, diese hat kein Sprachmodell. Aus bedeutet, dass nie eines gefragt wird."
+[zone]
+label = "Zeitzone"
+description = "Für Uhr, Datumsangaben und Wörter wie „heute“."
+central_europe = "Mitteleuropa (Berlin, Wien, Zürich)"
+utc = "Weltzeit (UTC)"

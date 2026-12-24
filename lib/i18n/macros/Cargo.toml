@@ -1,0 +1,9 @@
+[package]
+name = "synordel-i18n-macros"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "catalogue!: message files to typed functions"
+
+[lib]
+proc-macro = true

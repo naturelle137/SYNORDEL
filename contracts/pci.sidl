@@ -1,0 +1,35 @@
+struct PciAddress { bus: u8, device: u8, function: u8 }
+struct PciInfo { address: PciAddress, vendor: u16, device: u16, class: u8, subclass: u8, interface: u8 }
+error PciError { NoSuchFunction, InUse, NoSuchBar, NoInterrupts, NoMemory, Device }
+
+/// One PCI Express function handed to its driver. The bus service owns
+/// configuration space; the driver sees only its own function.
+contract synordel.device.PciFunction version 1 {
+    method info() -> PciInfo;
+    /// Register memory of a BAR, uncached. `index` 0 to 5; a 64-bit BAR has the
+    /// index of its lower half.
+    method map_bar(index: u8) -> (memory: memory, size: u64) ! PciError;
+    /// The device may still hold addresses it got from an earlier driver:
+    /// reset it first.
+    method enable_bus_mastering() ! PciError;
+    /// Allocates `count` MSI-X (or MSI) vectors, programmed and enabled. Once
+    /// per opened function; `InUse` afterwards. MSI has one vector. Messages are
+    /// writes to memory: the device sends them only as bus master.
+    method interrupts(count: u32) -> list<interrupt> ! PciError;
+    /// Contiguous memory reachable by this device, zeroed. It may be shared
+    /// with clients and stays valid memory after the function was released.
+    method allocate_dma(size: u64) -> (memory: memory, bus_address: u64) ! PciError;
+    method read_config(offset: u16, width: u8) -> u32 ! PciError;
+}
+
+/// Held by `init`, which starts the matching driver for each function.
+contract synordel.device.PciBus version 1 {
+    method functions() -> list<PciInfo>;
+    /// Exclusive: a function belongs to one driver at a time. The capability
+    /// ends with its channel: register memory and interrupts are revoked, bus
+    /// mastering stops and the function is reset if it supports that. Opening
+    /// waits for the end of an earlier owner that is gone, and resets a device
+    /// that was at work when the bus service started. Bridges and unknown
+    /// addresses are `NoSuchFunction`.
+    method open(address: PciAddress) -> client<PciFunction> ! PciError;
+}

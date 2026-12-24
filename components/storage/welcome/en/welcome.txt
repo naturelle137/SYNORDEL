@@ -1,0 +1,17 @@
+Synordel has no files, folders or paths. Everything you work with is an object: a note, a picture, a collection. These four ideas are enough to begin with.
+
+## Intent
+Press Ctrl+Space and write what you want to achieve, for example “new note” or “open planting plan”. First you see what is going to happen. Only then does it happen.
+
+## Objects
+An object has a name, properties and relations to other objects. It can be in several collections and still exists only once. You find it by its name or by a word from its content.
+
+## Versions
+Saving overwrites nothing. Every state is kept as a version, also after a restart. Open the note “Planting plan” and look at its versions: you can return to each of them. On a branch you try something out without changing the state you had.
+
+## Recovery
+What you delete goes to Recovery and comes back from there complete. Only what you explicitly erase there is gone for good.
+
+A program sees only the objects you give it. When you open a note, it gets exactly this note and nothing else.
+
+This note is yours. You can change or delete it.

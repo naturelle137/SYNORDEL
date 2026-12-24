@@ -1,0 +1,16 @@
+/// Input drivers push events to the compositor. Keys are USB HID usages
+/// (page 7); layouts are applied by the compositor, not the driver.
+contract synordel.input.Sink version 1 {
+    enum Button { Left, Right, Middle, Back, Forward }
+
+    oneway key(usage: u16, down: bool);
+    oneway pointer_relative(dx: i32, dy: i32);
+    /// 0..=65535 over the whole desktop.
+    oneway pointer_absolute(x: u32, y: u32);
+    oneway button(button: Button, down: bool);
+    /// Positive = away from the user; one notch = 120.
+    oneway wheel(vertical: i32, horizontal: i32);
+
+    /// Lights of all keyboards. Also sent to every new driver.
+    event lights(num_lock: bool, caps_lock: bool, scroll_lock: bool);
+}

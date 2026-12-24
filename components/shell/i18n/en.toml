@@ -1,0 +1,240 @@
+[context]
+new = "New context"
+numbered = "New context {number:number}"
+start = "Start"
+first = "Created during setup"
+added = "Put on the plane"
+removed = "Taken off the plane"
+created = "Context {name} created."
+closed = "Context {name} closed."
+last = "One context always stays open."
+unknown = "There is no such context."
+show_done = { one = "The object is now in {name}.", other = "{count} objects are now in {name}." }
+show_same = "That is in {name} already."
+hide_done = { one = "The object is no longer in {name}. You still find it in the object space.", other = "{count} objects are no longer in {name}. You still find them in the object space." }
+hide_same = "That is not in {name}."
+
+[parameter]
+name = "Name"
+object = "Object"
+context = "Context"
+
+[action]
+create_label = "Create context"
+create_description = "Creates a new, empty context and shows it."
+create_sentence = "Create context[ {{name}}]"
+open_label = "Switch context"
+open_description = "Shows another context with its objects and views."
+open_sentence = "Switch to context {{context}}"
+close_label = "Close context"
+close_description = "Closes a context with its views. Its objects are kept."
+close_sentence = "Close [context {{context}}|this context]"
+show_label = "Show in context"
+show_description = "Puts objects on the plane of a context."
+show_sentence = "Show {{object}} [in context {{context}}|in this context]"
+hide_label = "Take out of the context"
+hide_description = "Takes objects off the plane. The objects are kept."
+hide_sentence = "Take {{object}} [out of context {{context}}|out of this context]"
+overview_label = "Show overview"
+overview_description = "Shows all open views in all contexts."
+overview_sentence = "Show the overview"
+
+[window]
+none = "No window is open here."
+close_label = "Close window"
+close_description = "Closes the window in front. What was written in it is kept."
+close_sentence = "Close window"
+maximize_label = "Maximise window"
+maximize_description = "Shows the window in front on the whole plane."
+maximize_sentence = "Maximise window"
+minimize_label = "Minimise window"
+minimize_description = "Moves the window in front out of the way. It stays open."
+minimize_sentence = "Minimise window"
+
+[bar]
+ask = "What would you like to do?"
+goal = "Say what you would like to do"
+overview = "Overview"
+activity = "Activity"
+requests = { one = "{count} request is waiting for you", other = "{count} requests are waiting for you" }
+keymap = "Keyboard layout"
+calendar = "Calendar"
+volatile = "Objects are in memory only"
+
+[rail]
+power = "Shut down and restart"
+
+[menu]
+open = "Open"
+rename = "Rename …"
+more = "More actions"
+hide = "Take out of the context"
+discard = "Delete"
+selected = { one = "{count} object", other = "{count} objects" }
+new_note = "New note"
+new_collection = "New collection …"
+arrange = "Arrange by relations"
+rename_context = "Rename context …"
+undo = "Undo the last action"
+left = "Move left"
+right = "Move right"
+close_context = "Close context"
+show = "Show"
+move_to = "To another context"
+close = "Close"
+
+[empty]
+title = "This context is empty"
+hint = "Say what you have in mind. Whatever comes of it will be here."
+action = "What would you like to do?"
+
+[name]
+placeholder = "Name"
+change = "New name"
+rename = "Rename"
+create = "Create"
+
+[application]
+start = "Start"
+new = "New view"
+close = "Close all views"
+details = "Look at it in “System”"
+
+[power]
+restart = "Restart …"
+off = "Shut down …"
+
+[keymap]
+title = "Keyboard layout"
+de = "German"
+us = "English (US)"
+
+[calendar]
+week = "Wk"
+before = "Previous month"
+after = "Next month"
+today = "Today"
+
+[activity]
+title = "Activity"
+empty = "This is where you see what you and your agents have done. Almost everything can be undone."
+undone = "undone"
+refused = "not allowed"
+asks = "{holder} is asking you"
+look = "Look"
+
+[answer]
+undo = "Undo"
+details = "Look"
+reopen = "Open again"
+end = "End it"
+close = "Close"
+
+[undo]
+done = "Undone."
+gone = "That can no longer be undone."
+changed = "That is no longer possible: some of it has been changed since."
+
+[open]
+nothing = "There is no application that opens “{name}”."
+running = "“{name}” is running already."
+failed = "“{name}” does not start."
+
+[window]
+silent = "“{title}” does not respond."
+
+[overview]
+title = "Overview"
+new = "New context"
+empty = "No open views"
+views = { one = "{count} view", other = "{count} views" }
+objects = { zero = "empty", one = "{count} object", other = "{count} objects" }
+
+[goal]
+label = "What would you like to do?"
+placeholder = "What would you like to do?"
+placeholder_named = "What would you like to do, {name}?"
+unknown = "I did not understand that."
+instead = "This works, for example"
+which = "Which one do you mean?"
+run = "Run"
+run_final = "Run for good"
+back = "Back"
+steps = { one = "One step", other = "A plan in {count} steps" }
+final_hint = "Ctrl+Enter"
+proposed = "Proposed by {who}"
+rules = "fixed rules"
+expired = "The plan is too old. Say once more what you would like."
+denied = "This plan is not allowed."
+failed = "That did not work. Nothing was changed."
+history = "Recent intents"
+
+[key]
+goal = "Ctrl+Space"
+enter = "Enter"
+escape = "Esc"
+
+[keys]
+run = "run"
+open = "open"
+show = "show"
+accept = "take over"
+choose = "choose"
+close = "close"
+
+[consent]
+title = "{holder} asks for your consent"
+text = "This cannot be undone. Nothing happens unless you say yes."
+allow = "Allow once"
+refuse = "Refuse"
+given = "Allowed. {holder} can try it again now."
+refused = "Refused. {holder} has changed nothing."
+expired = "This request has expired."
+
+[end]
+off = "Shut down the computer?"
+off_do = "Shut down"
+restart = "Restart the system?"
+restart_do = "Restart"
+text = "Everything is saved. What is open now will be back in its place at the next start."
+volatile = "Your objects are in memory only. They will be lost."
+cancel = "Cancel"
+
+[greeting]
+title = "Welcome to Synordel"
+subtitle = "Three things, and you know your way around."
+objects = "Everything is an object"
+objects_text = "A double click opens it. Lines show what belongs together."
+goal = "Say what you have in mind"
+goal_text = "Press {keys}, type, done. You see beforehand what will happen."
+safe = "Nothing gets lost"
+safe_text = "Saving happens by itself, and every version is kept. Ctrl+Z takes it back."
+try = "Try it now"
+start = "Let’s go"
+
+[health]
+restarted = "{name} was restarted. Nothing was lost."
+failed = "{name} no longer starts. “System” shows the reason."
+ended = "“{name}” ended unexpectedly. What was saved is still there."
+input = "The input driver"
+display = "The display driver"
+disk = "The disk driver"
+devices = "The device manager"
+storage = "The object store"
+compositor = "The window manager"
+settings = "The settings service"
+actions = "The action service"
+intent = "The intent service"
+
+[volatile]
+warning = "Your objects are lost when the computer is switched off: {why}"
+no_disk = "There is no disk."
+no_partition = "No disk is set up for Synordel."
+foreign = "The disk holds something else, which is not overwritten."
+newer = "The disk belongs to a newer version of Synordel."
+damaged = "The object store on the disk is damaged."
+failed = "The disk cannot be read."
+
+[problem]
+gone = "The service was interrupted. Please try again."
+setting = "The setting could not be saved."

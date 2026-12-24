@@ -1,0 +1,20 @@
+[package]
+name = "synordel-note"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Application for notes: an editor that never loses text and shows every version"
+
+[package.metadata.synordel]
+name = "note"
+
+[dependencies]
+synordel-appkit.workspace = true
+synordel-i18n.workspace = true
+synordel-idl.workspace = true
+synordel-objects-ui.workspace = true
+synordel-rt.workspace = true
+
+[dev-dependencies]
+synordel-appkit = { workspace = true, features = ["testing"] }
+synordel-objects-ui = { workspace = true, features = ["testing"] }

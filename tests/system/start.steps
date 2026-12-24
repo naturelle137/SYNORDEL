@@ -1,0 +1,3 @@
+# The system starts with all its components.
+wait-line "synordel: ready pci"
+wait-line "synordel: all components started"

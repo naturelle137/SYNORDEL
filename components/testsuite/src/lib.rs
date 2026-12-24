@@ -1,0 +1,68 @@
+//! Tests of the running system from inside. One program for the components
+//! of `system/test.toml`; the id decides what it does:
+//!
+//! | Id | Role |
+//! |---|---|
+//! | `testsuite` | runs the tests, reports on the serial port, switches off |
+//! | `test-app` | does what its argument `mode` says |
+//! | `test-load` | writes to the object store, checks it after a loss of power |
+//! | `test-poor`, `test-failing`, `test-circle-*` | see there |
+//! | `test-edu`, `test-network` | drivers for devices of QEMU |
+#![no_std]
+
+extern crate alloc;
+
+mod app;
+mod drivers;
+mod goals;
+mod load;
+mod own;
+mod probes;
+mod storage;
+pub mod store;
+mod suite;
+
+use alloc::format;
+use alloc::string::String;
+use core::fmt::Debug;
+
+use synordel_rt::{Startup, error};
+
+/// `Err` with the reason of a failure.
+type Outcome<T = ()> = Result<T, String>;
+
+macro_rules! check {
+    ($condition:expr) => {
+        check!($condition, "{}", stringify!($condition))
+    };
+    ($condition:expr, $($message:tt)+) => {
+        if !$condition {
+            return Err(alloc::format!($($message)+));
+        }
+    };
+}
+pub(crate) use check;
+
+fn text(error: impl Debug) -> String {
+    format!("{error:?}")
+}
+
+/// Exit code of the component.
+pub async fn run(startup: Startup) -> i32 {
+    match startup.component() {
+        "testsuite" => return suite::run(startup).await,
+        "test-app" => return app::run(startup).await,
+        "test-load" => return load::component(startup).await,
+        "test-poor" => probes::poor(startup).await,
+        "test-failing" => return 3,
+        "test-circle-1" => probes::circle(startup, 2).await,
+        "test-circle-2" => probes::circle(startup, 1).await,
+        "test-edu" => drivers::edu(startup).await,
+        "test-network" => drivers::network(startup).await,
+        other => {
+            error!("unknown role {other}");
+            return 1;
+        }
+    }
+    0
+}

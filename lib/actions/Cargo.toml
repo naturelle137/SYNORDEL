@@ -1,0 +1,11 @@
+[package]
+name = "synordel-action-kit"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Typed actions: descriptors, arguments, sentences and the provider side"
+
+[dependencies]
+synordel-contracts.workspace = true
+synordel-i18n.workspace = true
+synordel-rt.workspace = true

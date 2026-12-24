@@ -1,0 +1,7 @@
+/// Offered by components of the system tests (`components/testsuite`), which
+/// are only part of test images.
+contract synordel.test.Probe version 1 {
+    /// Runs a check inside of this component; the answer is the reason of a
+    /// failure.
+    method run(check: string) -> option<string>;
+}

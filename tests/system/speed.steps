@@ -1,0 +1,7 @@
+#! only init pci display xhci compositor
+#! with system/test-surfaces.toml
+#! without demo-windows demo-bad
+# Time from a key to the picture with six large windows. More than the period
+# of the display is a failure; the numbers are in the log.
+wait-line "test desktop-latency" 60s
+screenshot 1-windows

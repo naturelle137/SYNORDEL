@@ -1,0 +1,102 @@
+name = "System"
+waiting = "Reading values …"
+
+[tab]
+components = "Components"
+access = "Access"
+performance = "Performance"
+log = "Log"
+
+[metric]
+processors = "Processors"
+memory = "Memory"
+messages = "Messages"
+storage = "Object store"
+of = "of {total}"
+cores = { one = "{count} core", other = "{count} cores" }
+core = "Core {number:number}"
+per_second = "{count:number}/s"
+between = "in total"
+saved = "{size:size} saved"
+unknown = "–"
+seconds_ago = "{seconds:number} s ago"
+now = "now"
+
+[column]
+name = "Component"
+state = "State"
+processor = "Processor"
+memory = "Memory"
+restarts = "Restarts"
+
+[detail]
+choose = "Choose a component"
+choose_hint = "This place then shows what it needs and what it may do."
+limit = "{used} of {limit}"
+no_limit = "{used}, no limit"
+messages = "Messages"
+threads = "Threads"
+instances = "Instances"
+restarts = "Restarts"
+may = "May"
+may_nothing = "Has no permissions."
+own = "Runs as long as the system does."
+declared_restart = "Starts again by itself after a crash."
+declared_demand = "Starts when somebody needs it."
+declared_application = "Starts when you open it."
+
+[action]
+restart = "Restart"
+end = "End"
+end_hint = "Like a crash: the component has no time to save anything."
+restart_hint = "Finish in an orderly way and start again"
+cancel = "Cancel"
+about = "About System"
+more = "More"
+
+[ask]
+title = "End “{name}”?"
+text = "Anything not saved in it is lost. The rest of the system keeps running."
+
+[report]
+back = "“{name}” was ended and was back after {time}. Everything else kept running."
+stopped = "“{name}” was ended. It starts as soon as it is needed."
+closed = "“{name}” was ended. Everything else keeps running."
+gone = "“{name}” was ended and does not come back. The log has the reason."
+restarted = "“{name}” was restarted."
+crashed = "“{name}” crashed and is running again. Everything else kept running."
+failed = "“{name}” crashes again and again and stays off. The log has the reason."
+milliseconds = "{value} ms"
+
+[access]
+users = "Used by"
+uses = "May"
+no_users = "Used by nobody"
+hint = "Every component has only the permissions shown here. It cannot reach anything else."
+through = "through {name}"
+kernel = "Permission of the kernel"
+device = "Device"
+data = "Fixed data of the system"
+document = "Chosen by you"
+list = "Components"
+
+[storage]
+used = "Used"
+saved = "Saved by shared content"
+objects = "Objects"
+versions = "Versions"
+memory_only = "The objects are only in memory and are lost when you switch off."
+away = "The object store does not answer."
+
+[log]
+filter = "Search the log"
+all_sources = "All components"
+all = "All"
+warnings = "Warnings"
+errors = "Errors"
+follow = "Follow"
+copy = "Copy"
+copied = { one = "{count} line copied", other = "{count} lines copied" }
+nothing = "No line matches"
+nothing_hint = "Change the search or show all lines."
+show_all = "Show all"

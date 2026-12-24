@@ -1,0 +1,21 @@
+# Architektur
+
+Synordel besteht aus isolierten Diensten. Jeder besitzt nur die Rechte, die er beim Start bekommt, und gibt sie nur weiter, wenn du es willst.
+
+## Grundsätze
+
+- Alles ist ein Objekt mit Typ, Eigentümer und Rechten.
+- Ein Fehler in einem Dienst hält das System nicht an: `init` startet ihn neu.
+- Rechte wandern über Kanäle und lassen sich zurückziehen.
+
+> Die Absicht des Menschen ist die einzige Quelle von Autorität.
+
+Der Compositor teilt Flächen im Format `B8G8R8A8` mit den Anwendungen. Eine Anwendung sieht weder andere Flächen noch den Bildschirm und bekommt Tasten nur, solange sie den Fokus hat.
+
+## Offene Fragen
+
+1. Wie lange bleiben Rechte an einem Objekt nach dem Schließen der Sicht bestehen?
+2. Welche Versionen überleben das Aufräumen, und wer entscheidet darüber?
+3. Dürfen Agenten Rechte weitergeben, die sie nur geliehen haben?
+
+Die Messwerte liegen neben dieser Notiz. Der Vergleich mit dem ersten Entwurf zeigt, dass kopierfreie Übergabe bei großen Objekten den Unterschied macht, bei kleinen dagegen die Zahl der Aufrufe.

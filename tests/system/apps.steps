@@ -1,0 +1,68 @@
+#! with system/test-apps.toml
+#! without shell
+# Console and "System" in the running system, by keyboard only. Lines of the
+# console prove themselves by what they start: `component.open` gets its
+# argument through objects, tags, a chain and a variable.
+wait-line "synordel: ready testsuite"
+wait-line "the desktop is there" 60s
+wait 500ms
+type "object.create_note monitor | object.tag bootprobe"
+key enter
+wait 1s
+type "ziel = objects tag:bootprobe | get name"
+key enter
+wait 500ms
+type "comp"
+# The first suggestions are commands with these letters; Tab takes one.
+type "onent.op"
+key tab
+type "$ziel"
+key enter
+wait-line "synordel: ready monitor"
+wait 2s
+screenshot monitor
+
+# ---- the driver of the display ends and comes back while its picture is used
+# Six letters arrive together, more a busy host could tear apart.
+type "bilds"
+wait 300ms
+key ctrl+e
+wait-line "display is ended on request"
+wait-line "synordel: ready display"
+wait 1s
+screenshot display-ended
+
+# ---- the compositor ends: both windows come back with their content
+wait 1s
+type "fens"
+wait 300ms
+key ctrl+e
+wait-line "compositor is ended on request"
+wait-line "synordel: ready compositor"
+wait-line "the desktop is there" 60s
+wait 1s
+key ctrl+2
+wait 500ms
+screenshot access
+key ctrl+3
+wait 500ms
+screenshot performance
+key ctrl+4
+wait 1500ms
+screenshot log
+key alt+f4
+wait-line "exited with code 0"
+wait 500ms
+
+# ---- the console has kept its variable
+type "component.open $ziel"
+key enter
+wait-line "synordel: ready monitor"
+wait 1s
+key alt+f4
+wait-line "exited with code 0"
+wait 500ms
+type "undo"
+key enter
+wait 1s
+screenshot console

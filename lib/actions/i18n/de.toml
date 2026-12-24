@@ -1,0 +1,18 @@
+[problem]
+unknown = "Die Aktion „{action}“ gibt es nicht."
+unknown_argument = "Die Aktion kennt keine Angabe „{name}“."
+twice = "Die Angabe „{name}“ kommt zweimal vor."
+missing = "Es fehlt: {label}."
+wrong_type = "Diese Angabe passt nicht: {label}."
+not_allowed = "Dieser Wert ist hier nicht möglich: {label}."
+nothing_chosen = "Es ist nichts ausgewählt: {label}."
+too_many = "Das geht nur mit einem Objekt: {label}."
+[list]
+two = "{first} und {second}"
+more = "{first} und {count} weitere"
+objects = { zero = "keine Objekte", one = "{count} Objekt", other = "{count} Objekte" }
+on = "an"
+off = "aus"
+today = "heute"
+yesterday = "gestern"
+quoted = "„{text}“"

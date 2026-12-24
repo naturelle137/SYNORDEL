@@ -1,0 +1,8 @@
+[alias]
+xtask = "run --quiet --package xtask --release --"
+
+# blake3 compiles (unused) SSE code for the loader's target without SSE; the
+# report about it would appear after every build. Checked when the pinned
+# toolchain changes.
+[future-incompat-report]
+frequency = "never"

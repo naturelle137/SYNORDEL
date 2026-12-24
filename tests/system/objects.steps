@@ -1,0 +1,91 @@
+# Objects from making to erasing: a collection, dragging, tags, a search,
+# Recovery and back, erasing with the consent of the desktop.
+wait-line "synordel: desktop ready" 60s
+settle
+key esc
+settle
+key ctrl+space
+type "öffne objektraum"
+wait 300ms
+key enter
+wait-line "synordel: ready object-space"
+settle
+key ctrl+shift+n
+wait 300ms
+type "Garten"
+wait 200ms
+screenshot 01-new-collection
+key enter
+wait-line "done: collection.create"
+settle
+screenshot 02-collection
+# A row of the list onto it in the sidebar.
+drag 430 380 160 383 500ms
+wait-line "done: collection.add"
+click 160 383
+settle
+screenshot 03-in-collection
+# Ctrl+Z: keys are named after the US keyboard.
+key ctrl+y
+wait 700ms
+screenshot 04-undone
+
+# ---- search
+key ctrl+f
+type "lavendel"
+wait 700ms
+screenshot 05-search
+key esc
+wait 300ms
+
+# ---- to Recovery and back
+click 200 143
+settle
+click 430 348
+key delete
+wait-line "done: object.discard"
+settle
+click 200 566
+settle
+click 430 220
+settle
+screenshot 06-recovery
+# The button "Wiederherstellen".
+click 1009 180
+wait-line "done: object.recover"
+settle
+screenshot 07-recovered
+
+# ---- and for good, with the word of the user in the dialog of the desktop
+click 200 143
+settle
+click 430 348
+key delete
+wait-line "done: object.discard"
+settle
+click 200 566
+settle
+click 430 220
+key delete
+settle
+screenshot 08-consent
+click 779 433
+wait-line "done: object.erase"
+settle
+screenshot 09-erased
+
+# ---- the next day everything is as it was
+click 28 772
+settle
+key down
+key down
+key enter
+settle
+click 786 382
+again
+wait-line "synordel: desktop ready" 60s
+wait-line "synordel: ready object-space"
+settle
+click 200 383
+settle
+screenshot 11-next-day

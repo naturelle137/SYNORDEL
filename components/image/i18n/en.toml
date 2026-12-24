@@ -1,0 +1,42 @@
+title = "Picture"
+reading = "Reading the picture …"
+smaller = "Smaller"
+larger = "Larger"
+fit = "Fit"
+fit_hint = "Show the whole picture"
+original = "Original size"
+original_hint = "One pixel of the picture on one of the screen"
+information = "Information"
+try_again = "Try again"
+gone = "This picture was erased."
+recovery = "This picture is in Recovery. You can bring it back in the object space."
+damaged = "The picture is damaged. {rows:number} of {all:number} rows are readable."
+
+[none]
+title = "No picture is open"
+hint = "Open a picture in the object space."
+
+[failed]
+title = "The picture cannot be shown"
+
+[info]
+name = "Name"
+size = "Dimensions"
+pixels = "{width} × {height} pixels ({millions} MP)"
+colors = "Colours"
+depth = "{colors}, {bits:number} bits"
+density = "Resolution"
+per_inch = "{value} dots per inch"
+kind = "Kind"
+bytes = "Size"
+created = "Created"
+modified = "Changed"
+version = "Versions"
+tags = "Tags"
+
+[colors]
+grey = "Greyscale"
+grey_alpha = "Greyscale with transparency"
+rgb = "Colour"
+rgb_alpha = "Colour with transparency"
+palette = "Colour palette"

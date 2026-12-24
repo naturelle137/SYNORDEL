@@ -1,0 +1,21 @@
+[package]
+name = "synordel-actions"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Action service: every function of the system behind one checked, audited and undoable interface"
+
+[package.metadata.synordel]
+name = "actions"
+
+[dependencies]
+synordel-action-kit.workspace = true
+synordel-contracts.workspace = true
+synordel-i18n.workspace = true
+# Only the calculator.
+synordel-interpreter.workspace = true
+synordel-rt.workspace = true
+
+[dev-dependencies]
+synordel-settings = { path = "../settings" }
+synordel-teststore.workspace = true

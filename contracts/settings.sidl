@@ -1,0 +1,31 @@
+use "common.sidl";
+
+/// Declarative user configuration. Stored as a versioned object, so every
+/// change can be seen in its history and undone.
+contract synordel.system.Settings version 1 {
+    enum Group { General, Appearance, Input, Intelligence, System }
+    struct Choice { value: Value, label: string }
+    struct Setting {
+        /// `appearance.theme`, `general.locale`, `input.keymap`, …
+        key: string,
+        group: Group, label: string, description: string,
+        value: Value, default: Value,
+        /// Allowed values, empty = free.
+        choices: list<Choice>,
+    }
+    error SettingsError { UnknownKey, BadValue, Storage }
+
+    /// Keys: `general.locale`, `general.name`, `appearance.theme`,
+    /// `appearance.scale`, `appearance.motion`, `input.keymap`,
+    /// `input.repeat_delay`, `input.repeat_rate`, `desktop.start_view`,
+    /// `intelligence.enabled`, `system.time_zone`.
+    method all() -> list<Setting>;
+    method get(key: string) -> Value ! SettingsError;
+    method set(key: string, value: Value) ! SettingsError;
+
+    /// Language of labels and descriptions for this connection, BCP 47; the
+    /// setting `general.locale` by default.
+    oneway set_locale(locale: string);
+
+    event changed(key: string, value: Value);
+}

@@ -1,0 +1,13 @@
+[package]
+name = "synordel-rt"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Component runtime of Synordel"
+
+[dependencies]
+synordel-abi.workspace = true
+synordel-contracts.workspace = true
+synordel-idl.workspace = true
+synordel-idl-macros.workspace = true
+synordel-sys.workspace = true

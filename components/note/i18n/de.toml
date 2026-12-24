@@ -1,0 +1,97 @@
+title = "Notiz"
+name = "Name der Notiz"
+text = "Text der Notiz"
+text_empty = "Schreib los. „- “ beginnt eine Liste, „# “ eine Überschrift."
+opening = "Wird geöffnet …"
+undo = "Rückgängig"
+cancel = "Abbrechen"
+try_again = "Noch einmal versuchen"
+draft_back = "Dein letzter Text ist wieder da."
+merged = "Die Notiz wurde auch an anderer Stelle geändert. Beide Änderungen sind jetzt enthalten."
+restored_message = "Version {number:number} wiederhergestellt"
+other_version = "Andere Fassung übernommen"
+own_version = "Eigene Fassung"
+adopted = "Die andere Fassung ist da. Deine steht in den Versionen."
+restored = "Version {number:number} ist wieder aktuell."
+branched = "Zweig „{name}“ angelegt. Du schreibst jetzt darauf."
+switched = "Du bist jetzt auf: {name}"
+new_branch = "Neuer Zweig"
+words = { one = "{count} Wort", other = "{count} Wörter" }
+words_selected = "{selected:number} von {all:number} Wörtern"
+characters = { one = "{count} Zeichen", other = "{count} Zeichen" }
+find = "Suchen"
+versions = "Versionen"
+versions_hint = "Frühere Fassungen ansehen"
+versions_close = "Versionen schließen"
+version_short = "V{number:number}"
+slider = "Version auswählen"
+
+[none]
+title = "Keine Notiz geöffnet"
+hint = "Öffne eine Notiz im Objektraum oder sag nach Strg+Leertaste „neue Notiz“."
+
+[closed]
+title = "Die Notiz lässt sich nicht öffnen"
+
+[state]
+saved = "Version {number:number} · gesichert"
+draft = "Version {number:number} · Entwurf gesichert"
+changed = "Version {number:number} · geändert"
+unsaved = "Version {number:number} · nicht gesichert"
+conflict = "Version {number:number} · zwei Fassungen"
+gone = "endgültig gelöscht"
+
+[warning]
+recovery = "Diese Notiz liegt in der Wiederherstellung. Im Objektraum kannst du sie zurückholen."
+gone = "Diese Notiz wurde endgültig gelöscht. Den Text hier kannst du noch kopieren."
+conflict = "Diese Stelle wurde gleichzeitig woanders geändert. Welche Fassung soll gelten? Die andere bleibt als Version erhalten."
+unsaved = "Dein Text ist noch nicht gesichert. {reason}"
+
+[conflict]
+mine = "Meine behalten"
+theirs = "Andere übernehmen"
+
+[make]
+structure = "Struktur"
+title = "Titel"
+heading = "Überschrift"
+subheading = "Zwischenüberschrift"
+quote = "Zitat"
+numbers = "Nummerierte Liste"
+item = "Liste"
+task = "Aufgabe"
+task_hint = "Aufgabe anlegen oder abhaken"
+
+[finder]
+nothing = "Nichts gefunden"
+position = "{at:number} von {count:number}"
+previous = "Voriger Treffer"
+next = "Nächster Treffer"
+replace = "Ersetzen"
+by = "Ersetzen durch"
+replace_one = "Diesen ersetzen"
+replace_all = "Alle ersetzen"
+replaced = { one = "{count} Stelle ersetzt.", other = "{count} Stellen ersetzt." }
+close = "Suche schließen"
+
+[look]
+title = "Version {number:number} · {time}"
+marked = "Farbig: Zeilen, die jetzt anders sind oder fehlen"
+same = "Alle Zeilen stehen auch im jetzigen Text."
+text = "Text der früheren Version"
+restore = "Wiederherstellen"
+branch = "Zweig ab hier"
+back = "Zurück zum jetzigen Text"
+
+[branch]
+name = "Name des Zweigs"
+here = "Auf einem Zweig probierst du etwas aus. Die bisherige Fassung bleibt, wie sie ist."
+from = "Der Zweig beginnt bei Version {number:number}. Die bisherige Fassung bleibt, wie sie ist."
+start = "Zweig anlegen"
+exists = "Den Zweig „{name}“ gibt es schon."
+
+[close]
+title = "Text ist nicht gesichert"
+text = "Der Objektspeicher hat den letzten Text nicht angenommen. Wenn du jetzt schließt, geht er verloren."
+stay = "Offen lassen"
+anyway = "Schließen"

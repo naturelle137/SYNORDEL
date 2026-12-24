@@ -1,0 +1,100 @@
+# Texts that all applications share.
+
+[service]
+storage = "Der Objektspeicher"
+actions = "Der Aktionsdienst"
+intent = "Die Absichtserkennung"
+settings = "Die Konfiguration"
+components = "Die Komponentenverwaltung"
+compositor = "Die Oberfläche"
+other = "Ein Dienst"
+restarting = "{name} startet neu …"
+away = "{name} antwortet nicht. In „System“ kannst du den Dienst neu starten."
+
+[effect]
+observe = "Nur ansehen"
+reversible = "Umkehrbar"
+irreversible = "Endgültig"
+observe_hint = "Ändert nichts"
+reversible_hint = "Lässt sich rückgängig machen"
+irreversible_hint = "Lässt sich nicht rückgängig machen"
+
+[action]
+undo = "Rückgängig"
+undone = "Rückgängig gemacht"
+cancel = "Abbrechen"
+no_objects = "Kein passendes Objekt vorhanden"
+choose = "Auswählen"
+optional = "{label} (optional)"
+number_wanted = "Hier gehört eine Zahl hin"
+none_for_object = "Keine Aktionen für dieses Objekt"
+
+[kind]
+note = "Notiz"
+text = "Text"
+image = "Bild"
+sound = "Klang"
+collection = "Sammlung"
+context = "Kontext"
+settings = "Konfiguration"
+history = "Verlauf"
+system = "Systemobjekt"
+other = "Objekt"
+
+[relation]
+contains = "enthält"
+inside = "liegt in"
+derived = "entstanden aus"
+origin = "daraus entstanden"
+about = "bezieht sich auf"
+subject = "darauf bezieht sich"
+related = "verbunden mit"
+back = "{kind} (umgekehrt)"
+
+[branch]
+main = "Hauptzweig"
+
+[value]
+true = "ja"
+false = "nein"
+
+[store_error]
+not_found = "Dieses Objekt gibt es nicht mehr."
+conflict = "Das Objekt wurde inzwischen an anderer Stelle geändert. Lade die neue Fassung."
+denied = "Dafür fehlt die Berechtigung."
+no_space = "Der Speicher ist voll. Entferne Objekte aus der Wiederherstellung."
+corrupt = "Ein Teil der Daten ist beschädigt. Eine ältere Version kann noch lesbar sein."
+invalid = "Die Angaben passen nicht zusammen."
+device = "Das Speichergerät meldet einen Fehler."
+
+[action_error]
+unknown_action = "Diese Aktion gibt es nicht."
+bad_arguments = "Die Angaben passen nicht zur Aktion."
+denied = "Diese Aktion ist hier nicht erlaubt."
+needs_consent = "Diese Aktion braucht deine Zustimmung."
+failed = "Die Aktion ist fehlgeschlagen."
+expired = "Das lässt sich nicht mehr rückgängig machen."
+
+[call_error]
+disconnected = "Der Dienst wurde unterbrochen. Versuche es noch einmal."
+other = "Der Dienst hat die Anfrage nicht verstanden."
+
+[state]
+stopped = "Aus"
+starting = "Startet"
+running = "Läuft"
+restarting = "Startet neu"
+failed = "Ausgefallen"
+
+[component_error]
+unknown = "Diese Komponente gibt es nicht."
+already_running = "Diese Komponente läuft schon."
+failed = "Die Komponente ist nicht gestartet. Der Grund steht im Protokoll."
+denied = "Das ist bei dieser Komponente nicht möglich."
+
+[about]
+title = "Über {name}"
+version = "Version {version}"
+generation = "Generation {generation:number} · Stand {commit}"
+part_of = "Teil von Synordel, freie Software unter der EUPL-1.2."
+close = "Schließen"

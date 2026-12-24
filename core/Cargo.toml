@@ -1,0 +1,22 @@
+[package]
+name = "synordel-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Synordel Core: the capability microkernel"
+
+[[bin]]
+name = "synordel-core"
+path = "src/main.rs"
+test = false
+bench = false
+doctest = false
+
+[dependencies]
+synordel-abi.workspace = true
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+undocumented_unsafe_blocks = "warn"

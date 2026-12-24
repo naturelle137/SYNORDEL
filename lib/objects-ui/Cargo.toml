@@ -1,0 +1,23 @@
+[package]
+name = "synordel-objects-ui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "What applications that show objects share: contents, versions, search marks, places in a field, dragging"
+
+[features]
+# A small system in memory for tests of applications.
+testing = ["dep:synordel-teststore", "dep:synordel-actions", "dep:synordel-settings", "synordel-appkit/testing"]
+
+[dependencies]
+synordel-actions = { path = "../../components/actions", optional = true }
+synordel-appkit.workspace = true
+synordel-i18n.workspace = true
+synordel-idl.workspace = true
+synordel-rt.workspace = true
+synordel-settings = { path = "../../components/settings", optional = true }
+synordel-teststore = { workspace = true, optional = true }
+unicode-normalization = { version = "0.1", default-features = false }
+
+[dev-dependencies]
+synordel-appkit = { workspace = true, features = ["testing"] }
