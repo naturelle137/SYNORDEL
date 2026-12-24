@@ -90,7 +90,8 @@ and execution needs a mandate from the action service like everything else.
 ## Measured
 
 `tests/corpus/`: 320 German and 178 English goals, 189 mixed ones in
-`fresh.txt`; all have to be read as expected. Accuracy on goals the rules had
+`fresh.txt`, 32 about collections in `collections-*.txt`; all have to be read as
+expected. Accuracy on goals the rules had
 never seen: 93 % (123 goals), 82 % (67 goals in freer words); of the 20 misses
 11 were refused, 6 would have made a wrong reversible change. Measure a new
 claim with new goals.
