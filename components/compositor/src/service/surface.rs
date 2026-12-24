@@ -169,7 +169,7 @@ impl contract::Server for Server {
 
     async fn set_object(&self, _: &Context, object: Option<ObjectId>, icon: String) {
         self.shared
-            .change(|desktop| desktop.set_object(self.id, object, icon));
+            .change(|desktop| desktop.set_object(self.id, object, &icon));
     }
 
     async fn copy_large(&self, _: &Context, text: LargeText) -> Result<(), SurfaceError> {

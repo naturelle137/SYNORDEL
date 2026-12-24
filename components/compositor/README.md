@@ -29,14 +29,17 @@ Looks: `docs/design.md`.
 - **New sizes:** a window keeps its frame until the component has drawn the new
   size, at most 100 ms; while an edge is dragged any size on the way is shown.
 - **Keyboard:** the visible overlay, else the surface the user has chosen, else
-  the topmost window, else the background. Who loses it gets releases for all
-  held keys, who gets it presses for held modifiers. Panels take it only with
-  Ctrl+Alt+Tab.
+  the topmost window, else the background. A new window gets it, but one of
+  another component stays directly below the active window if that got text
+  within the last second (Enter, a click and shortcuts of the desktop end it).
+  Who loses it gets releases for all held keys, who gets it presses for held
+  modifiers. Panels take it only with Ctrl+Alt+Tab.
 - **Shortcut for an overlay** (`intent`, `overview`): following keys wait up to
   3 s for the overlay, so typing on is safe.
 - **Clipboard:** `copy` within 10 s after a key or click in a window of the same
-  connection; `paste` once within 2 s after Ctrl+V, Shift+Insert, Enter, Space
-  or a click. Other typing opens nothing.
+  connection; `paste` once within 2 s after Ctrl+V, Shift+Insert or a click, and
+  after Enter or Space once the user has turned to the window (click, choice,
+  Menu, F10, Tab). Other typing opens nothing.
 - **Closing:** `close_requested`; nothing at all from the component for 5 s, or
   a full channel = `responding: false`, event `unresponsive`, warning in the
   title bar. The next close removes the window. Any request makes it
@@ -44,6 +47,8 @@ Looks: `docs/design.md`.
 - **Start:** the loader's picture stays untouched, only its line grows, until
   the background and all panels have a picture (400 ms after the background at
   the latest; without a shell windows appear after 8 s).
+- **List for the shell** (`windows`): always fits into a message. At most 256
+  windows, with very many of them shorter titles; an icon only if it exists.
 - **Input drivers** come and go: keys and buttons of a closed `Sink` are
   released.
 

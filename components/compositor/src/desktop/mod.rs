@@ -232,7 +232,6 @@ impl Desktop {
             title: decor::one_line(&options.title),
             subtitle: String::new(),
             icon: synordel_gfx::Icon::named(&options.icon),
-            icon_name: options.icon,
             object: options.object,
             context: self.context,
             dialog,
@@ -515,9 +514,14 @@ impl Desktop {
             let behind = window.returns == contract::Returns::Behind;
             surface.appear(now, motion);
             self.windows_changed = true;
-            // The one the user had in front may be there already.
-            if self.is_shown(id) && !(behind && self.active().is_some()) {
-                self.choose(id);
+            if self.is_shown(id) {
+                if let Some(active) = self.typing_beside(id) {
+                    // Words that are being typed do not end up in it.
+                    self.put_below(id, active);
+                } else if !(behind && self.active().is_some()) {
+                    // The one the user had in front may be there already.
+                    self.raise(id);
+                }
             }
             let size = self.surfaces[&id].picture.size();
             self.settle_size(id, size);

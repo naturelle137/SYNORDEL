@@ -282,6 +282,36 @@ fn from_the_start_to_a_window() {
 }
 
 #[test]
+fn a_huge_name_of_an_icon_does_not_hide_the_windows() {
+    block_on(async {
+        let machine = start().await;
+        let (shell, _background) = machine.background(0xff00_0000).await;
+        let windows = machine.windows();
+        let options = Options {
+            title: "Fenster".into(),
+            icon: "x".repeat(65_000),
+            size: Size {
+                width: 200,
+                height: 100,
+            },
+            ..Options::default()
+        };
+        let surface = windows.create_surface(&options).await.unwrap();
+        let mut board = Board::new(surface.into_client()).await;
+        board.show(0xff00_0001).await.unwrap();
+        assert_eq!(shell.windows().await.unwrap()[0].icon, "");
+        let set = |icon: &str| board.surface.set_object(None, icon);
+        set(&"x".repeat(65_000)).unwrap();
+        assert_eq!(shell.windows().await.unwrap()[0].icon, "");
+        set("note").unwrap();
+        // Another connection: nothing says which message is read first.
+        while shell.windows().await.unwrap()[0].icon != "note" {
+            sleep(Duration::from_millis(1)).await;
+        }
+    });
+}
+
+#[test]
 fn pictures_keep_pace_with_the_display() {
     block_on(async {
         let machine = start().await;

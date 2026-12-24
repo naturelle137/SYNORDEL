@@ -34,6 +34,9 @@ pub struct Gesture {
     pub any: Option<Duration>,
     /// Last one that can mean "paste". Used up by one paste.
     pub paste: Option<Duration>,
+    /// The user has turned to this window: clicked, chosen it or used a key
+    /// that is not for typing. Before that a key may be meant for another one.
+    pub turned: bool,
 }
 
 pub struct Surface {
@@ -89,7 +92,6 @@ pub enum Closing {
 pub struct Window {
     pub title: String,
     pub subtitle: String,
-    pub icon_name: String,
     pub icon: Option<Icon>,
     pub object: Option<ObjectId>,
     pub context: u32,

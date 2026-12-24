@@ -23,6 +23,10 @@ const CLOSE_LIMIT: Duration = Duration::from_secs(5);
 /// How long a key or click permits access to the clipboard.
 const COPY_LIMIT: Duration = Duration::from_secs(10);
 const PASTE_LIMIT: Duration = Duration::from_secs(2);
+/// Windows in the list for the shell and the text of their titles: it has to
+/// fit into one message.
+const LISTED: usize = 256;
+const LIST_TEXT: usize = 24 << 10;
 /// Shift between new windows, logical pixels.
 const CASCADE: i32 = 32;
 /// Distance of notices to the edges.
@@ -353,8 +357,27 @@ impl Desktop {
         self.surfaces.get(&chosen)?.window().map(|_| chosen)
     }
 
-    /// Gives the keyboard to a surface; windows come to the front.
+    /// The user chooses a surface.
     pub(super) fn choose(&mut self, id: Id) {
+        self.turn_to(id);
+        self.raise(id);
+    }
+
+    pub(super) fn turn_to(&mut self, id: Id) {
+        if let Some(surface) = self.surfaces.get_mut(&id) {
+            surface.gesture.turned = true;
+        }
+    }
+
+    /// Moves a window directly below another one, without the keyboard.
+    pub(super) fn put_below(&mut self, id: Id, other: Id) {
+        self.order.retain(|known| *known != id);
+        let at = self.order.iter().position(|known| *known == other);
+        self.order.insert(at.unwrap_or(0), id);
+    }
+
+    /// Gives the keyboard to a surface; windows come to the front.
+    pub(super) fn raise(&mut self, id: Id) {
         if let Some(at) = self.order.iter().position(|other| *other == id)
             && at + 1 != self.order.len()
         {
@@ -426,15 +449,17 @@ impl Desktop {
             .ok_or(ShellError::NoSuchWindow)
     }
 
-    /// All windows with a picture, the topmost first.
+    /// All windows with a picture, the topmost first. With very many of them
+    /// long titles are cut.
     pub fn windows(&self) -> Vec<shell_control::Window> {
+        let longest = LIST_TEXT / self.order.len().clamp(1, LISTED);
         let list = self.order.iter().rev().filter_map(|id| {
             let surface = &self.surfaces[id];
             let window = surface.window().filter(|_| surface.mapped)?;
             Some(shell_control::Window {
                 id: u64::from(*id),
-                title: window.title.clone(),
-                icon: window.icon_name.clone(),
+                title: window.title[..window.title.floor_char_boundary(longest)].into(),
+                icon: window.icon.map_or("", |icon| icon.name()).into(),
                 component: surface.owner.component.clone(),
                 object: window.object,
                 context: window.context,
@@ -446,7 +471,7 @@ impl Desktop {
                 responding: window.closing != Closing::Silent,
             })
         });
-        list.collect()
+        list.take(LISTED).collect()
     }
 
     /// Shows a window and gives it the keyboard, wherever it was.
@@ -886,11 +911,10 @@ impl Desktop {
         self.change_window(id, |window| window.subtitle = decor::one_line(text));
     }
 
-    pub fn set_object(&mut self, id: Id, object: Option<ObjectId>, icon: String) {
+    pub fn set_object(&mut self, id: Id, object: Option<ObjectId>, icon: &str) {
         self.change_window(id, |window| {
             window.object = object;
-            window.icon = Icon::named(&icon);
-            window.icon_name = icon;
+            window.icon = Icon::named(icon);
         });
         self.windows_changed = true;
     }

@@ -292,6 +292,7 @@ impl Desktop {
 
     fn button_down(&mut self, button: u32) {
         self.end_placing();
+        self.stop_typing();
         // Further buttons belong to what the first one has begun.
         match self.pointer.action {
             Action::None => {}

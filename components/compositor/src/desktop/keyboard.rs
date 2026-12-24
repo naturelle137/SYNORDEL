@@ -23,6 +23,10 @@ const OVERVIEW_DELAY: Duration = Duration::from_millis(350);
 /// normally some milliseconds, on a very busy computer more than a second.
 const OVERLAY_LIMIT: Duration = Duration::from_secs(3);
 const WAITING_KEYS: usize = 64;
+/// Whoever has typed text within this time goes on typing.
+const TYPING: Duration = Duration::from_secs(1);
+const F10: u16 = 0x43;
+const MENU: u16 = 0x65;
 /// Steps of placing with the arrow keys, logical pixels; with Ctrl one pixel.
 const PLACE_STEP: i32 = 16;
 
@@ -61,6 +65,8 @@ pub(super) struct Keys {
     cycle: Option<Cycle>,
     waiting: Option<(Duration, Vec<(u16, bool)>)>,
     placing: Option<Placing>,
+    /// Who got the last key and when, if that was one of a text.
+    typing: Option<(Id, Duration)>,
 }
 
 impl Keys {
@@ -75,6 +81,7 @@ impl Keys {
             cycle: None,
             waiting: None,
             placing: None,
+            typing: None,
         }
     }
 }
@@ -117,6 +124,7 @@ impl Desktop {
         }
         if self.shortcut(&stroke, modifiers) {
             self.keys.repeat = None;
+            self.stop_typing();
             return;
         }
         if !usage::is_modifier(usage) && !usage::is_lock(usage) {
@@ -135,10 +143,13 @@ impl Desktop {
         if let Some(surface) = self.surfaces.get_mut(&id)
             && !usage::is_modifier(usage)
         {
-            surface.gesture.any = Some(now);
-            if means_paste(&stroke, modifiers) {
-                surface.gesture.paste = Some(now);
+            let gesture = &mut surface.gesture;
+            gesture.any = Some(now);
+            gesture.turned |= means_window(&stroke);
+            if means_paste(&stroke, modifiers, gesture.turned) {
+                gesture.paste = Some(now);
             }
+            self.keys.typing = is_typing(&stroke, modifiers).then_some((id, now));
         }
         if !repeat {
             self.keys.delivered.push((usage, stroke.usage, id));
@@ -234,6 +245,21 @@ impl Desktop {
         if self.keys.placing.as_ref().is_some_and(|p| p.window == id) {
             self.keys.placing = None;
         }
+    }
+
+    /// The user does something else, and may wait for a new window.
+    pub(super) fn stop_typing(&mut self) {
+        self.keys.typing = None;
+    }
+
+    /// The active window if the user is just typing in it, and `id` belongs to
+    /// another component.
+    pub(super) fn typing_beside(&self, id: Id) -> Option<Id> {
+        let (window, time) = self.keys.typing?;
+        let is_typing = self.focus == Some(window) && self.now.saturating_sub(time) <= TYPING;
+        let owner = |id| self.surfaces.get(&id).map(|s| s.owner.connection);
+        let active = self.active().filter(|active| *active == window);
+        active.filter(|active| is_typing && owner(*active) != owner(id))
     }
 
     // ---- time -------------------------------------------------------------
@@ -421,6 +447,7 @@ impl Desktop {
             (Some(at), true) => (at + count - 1) % count,
             (None, _) => 0,
         };
+        self.turn_to(areas[next]);
         self.focus_on(Some(areas[next]));
     }
 
@@ -497,12 +524,27 @@ impl Desktop {
     }
 }
 
-/// Keys that can mean "paste" to a component: the usual shortcuts, and those
-/// that choose an entry of a menu. Ordinary typing is none of them.
-fn means_paste(stroke: &Stroke, modifiers: Modifiers) -> bool {
+/// Text and its correction. Enter ends a line, often a command.
+fn is_typing(stroke: &Stroke, modifiers: Modifiers) -> bool {
+    match stroke.usage {
+        usage::ENTER | usage::PAD_ENTER => false,
+        usage::BACKSPACE | usage::DELETE => true,
+        _ => !stroke.text.is_empty() && !modifiers.control && !modifiers.super_key,
+    }
+}
+
+/// Keys for a menu or another button, which nobody uses while typing.
+fn means_window(stroke: &Stroke) -> bool {
+    matches!(stroke.usage, MENU | F10 | usage::TAB)
+}
+
+/// Keys that can mean "paste" to a component: the usual shortcuts, and, once
+/// the user has turned to the window, those that choose an entry of a menu.
+/// Ordinary typing is none of them.
+fn means_paste(stroke: &Stroke, modifiers: Modifiers, turned: bool) -> bool {
     match stroke.usage {
         usage::INSERT => modifiers.shift,
-        usage::ENTER | usage::PAD_ENTER | usage::SPACE => true,
+        usage::ENTER | usage::PAD_ENTER | usage::SPACE => turned,
         _ => modifiers.control && !modifiers.alt && stroke.text.eq_ignore_ascii_case("v"),
     }
 }

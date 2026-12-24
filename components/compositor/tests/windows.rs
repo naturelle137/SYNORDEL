@@ -16,6 +16,7 @@ const C: u16 = 0x06;
 const V: u16 = 0x19;
 /// Z on a German keyboard
 const Z: u16 = 0x1C;
+const MENU: u16 = 0x65;
 
 /// Work area of `Stage::with_shell`.
 const AREA: Rect = Rect::new(56, 36, 944, 664);
@@ -722,6 +723,15 @@ fn the_clipboard_needs_the_user() {
     assert_eq!(paste(&mut stage, second).as_deref(), Some("Text"));
     // Once for each time
     assert_eq!(paste(&mut stage, second), None);
+    // Nobody has chosen this window yet: that may be the end of a word meant
+    // for the first one.
+    for key in [SPACE, ENTER] {
+        stage.chord(&[key]);
+        assert_eq!(paste(&mut stage, second), None);
+    }
+    stage.chord(&[MENU]);
+    stage.chord(&[ENTER]);
+    assert!(paste(&mut stage, second).is_some());
     for keys in [&[LEFT_SHIFT, INSERT][..], &[ENTER], &[LEFT_CONTROL, V]] {
         stage.chord(keys);
         assert!(paste(&mut stage, second).is_some());
@@ -734,6 +744,41 @@ fn the_clipboard_needs_the_user() {
     let content = stage.desktop.content(second).unwrap();
     stage.click(content.x + 9, content.y + 9);
     assert!(paste(&mut stage, second).is_some());
+}
+
+#[test]
+fn a_new_window_does_not_take_the_words_of_the_user() {
+    let mut stage = Stage::with_shell();
+    let window = |stage: &mut Stage, connection| {
+        stage.window_of(connection, "Neu", 300, 200, SurfaceRole::Window)
+    };
+    let note = window(&mut stage, 2);
+    assert_eq!(stage.focused(), Some(note));
+    stage.chord(&[A]);
+    let background = window(&mut stage, 3);
+    assert_eq!(stage.focused(), Some(note));
+    // Directly below the one in front.
+    let listed =
+        |stage: &Stage| -> Vec<u64> { stage.desktop.windows().iter().map(|w| w.id).collect() };
+    assert_eq!(listed(&stage), [note, background].map(u64::from));
+    stage.check("a window below");
+    // Its own windows are what the user waits for.
+    let question = window(&mut stage, 2);
+    assert_eq!(stage.focused(), Some(question));
+    // After a pause, or after Enter, it was probably asked for.
+    stage.chord(&[A]);
+    stage.wait(1001);
+    let asked = window(&mut stage, 4);
+    assert_eq!(stage.focused(), Some(asked));
+    stage.chord(&[A]);
+    stage.chord(&[ENTER]);
+    let started = window(&mut stage, 5);
+    assert_eq!(stage.focused(), Some(started));
+    // So was one after a click, on the bar for example.
+    stage.chord(&[A]);
+    stage.click(500, 10);
+    let clicked = window(&mut stage, 6);
+    assert_eq!(stage.focused(), Some(clicked));
 }
 
 #[test]
@@ -954,6 +999,43 @@ fn components_cannot_take_everything() {
             .act(|d| d.create_window(Stage::owner(8), nonsense))
             .is_err()
     );
+}
+
+#[test]
+fn the_list_of_windows_fits_into_a_message() {
+    let mut stage = Stage::with_shell();
+    let mut last = 0;
+    for number in 0..500 {
+        let options = synordel_contracts::compositor::compositor::Options {
+            title: "\u{1f600}".repeat(20_000),
+            size: Size {
+                width: 1,
+                height: 1,
+            },
+            icon: "x".repeat(60_000),
+            ..Default::default()
+        };
+        let owner = Stage::owner(2 + number / 60);
+        last = stage.act(|d| d.create_window(owner, options)).unwrap();
+        let object = |d: &mut Desktop| d.set_object(last, None, &"y".repeat(60_000));
+        stage.act(object);
+        stage.admit(last);
+        stage.draw_size(last, 1, 1);
+    }
+    let windows = stage.desktop.windows();
+    assert_eq!(windows[0].id, u64::from(last));
+    // Numbers, lengths and flags of a window need about 80 bytes.
+    let bytes = windows.iter().map(|window| {
+        assert!(window.icon.is_empty() && !window.title.is_empty());
+        window.title.len() + window.component.len() + 100
+    });
+    let bytes: usize = bytes.sum();
+    assert!(bytes < 64 << 10, "{bytes}");
+    // A window as usual keeps all of it.
+    let mut stage = Stage::with_shell();
+    let id = stage.window("Ein langer Titel", 300, 200);
+    let info = stage.window_info(id);
+    assert_eq!((&*info.title, &*info.icon), ("Ein langer Titel", "note"));
 }
 
 #[test]
