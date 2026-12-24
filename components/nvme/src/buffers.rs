@@ -1,7 +1,9 @@
 //! Memory for transfers that the device can reach and a client has mapped.
 //!
 //! The bus service keeps such memory until the driver ends, so a buffer that
-//! is given back is used again. Its client loses access first.
+//! is given back is used again. Its last client loses access before that, and
+//! not when a connection ends: a driver that ends closes all of them, and its
+//! clients would find holes in their address space instead of an error.
 
 use alloc::rc::Rc;
 use alloc::vec::Vec;
@@ -24,6 +26,27 @@ struct Block {
     memory: Memory,
     bus: u64,
     size: u64,
+    /// Access of the last client.
+    lease: Option<Lease>,
+}
+
+impl Block {
+    /// The client loses access. Cannot fail for a lease of this domain; if it
+    /// did, the client could still write to the memory.
+    fn withdraw(&self) -> Result<(), BlockError> {
+        let result = self.lease.as_ref().map_or(Ok(()), Lease::revoke);
+        result.map_err(|_| BlockError::NotReady)
+    }
+
+    /// The next client must not see what the last one has moved.
+    fn clear(&self) -> Result<(), BlockError> {
+        const ZEROS: [u8; PAGE] = [0; PAGE];
+        for offset in (0..self.size as usize).step_by(PAGE) {
+            let cleared = self.memory.write(offset, &ZEROS);
+            cleared.map_err(|_| BlockError::NotReady)?;
+        }
+        Ok(())
+    }
 }
 
 pub struct Pool {
@@ -35,7 +58,6 @@ pub struct Pool {
 /// last holder is gone it returns to the pool.
 pub struct Buffer {
     block: Option<Block>,
-    lease: Lease,
     unused: Rc<RefCell<Vec<Block>>>,
 }
 
@@ -58,9 +80,10 @@ impl Pool {
             let fitting = unused.iter().position(|block| block.size == size);
             fitting.map(|index| unused.swap_remove(index))
         };
-        let block = match reused {
+        let mut block = match reused {
             Some(block) => {
-                clear(&block)?;
+                block.withdraw()?;
+                block.clear()?;
                 block
             }
             None => {
@@ -72,6 +95,7 @@ impl Pool {
                     memory: new.memory,
                     bus: new.bus_address,
                     size,
+                    lease: None,
                 }
             }
         };
@@ -79,26 +103,21 @@ impl Pool {
             .memory
             .lease(CLIENT)
             .map_err(|_| BlockError::NotReady)?;
+        block.lease = Some(lease);
         let buffer = Buffer {
             block: Some(block),
-            lease,
             unused: self.unused.clone(),
         };
         Ok((buffer, shared))
     }
 }
 
-/// The next client must not see what the last one has moved.
-fn clear(block: &Block) -> Result<(), BlockError> {
-    const ZEROS: [u8; PAGE] = [0; PAGE];
-    for offset in (0..block.size as usize).step_by(PAGE) {
-        let cleared = block.memory.write(offset, &ZEROS);
-        cleared.map_err(|_| BlockError::NotReady)?;
-    }
-    Ok(())
-}
-
 impl Buffer {
+    /// Ends the access of the client, which has given the buffer back.
+    pub fn withdraw(&self) -> Result<(), BlockError> {
+        self.block.as_ref().map_or(Ok(()), Block::withdraw)
+    }
+
     /// Address for the device and size of `length` bytes from `offset` on.
     pub fn range(&self, offset: u64, length: u64) -> Result<(u64, u32), BlockError> {
         let block = self.block.as_ref().ok_or(BlockError::BadBuffer)?;
@@ -115,12 +134,6 @@ impl Buffer {
 
 impl Drop for Buffer {
     fn drop(&mut self) {
-        // Cannot fail for a lease of this domain; if it did, the client could
-        // still write to the memory.
-        if self.lease.revoke().is_ok()
-            && let Some(block) = self.block.take()
-        {
-            self.unused.borrow_mut().push(block);
-        }
+        self.unused.borrow_mut().extend(self.block.take());
     }
 }

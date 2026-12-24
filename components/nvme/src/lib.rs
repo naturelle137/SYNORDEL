@@ -27,7 +27,9 @@ mod queue;
 mod registers;
 mod service;
 
-use synordel_contracts::block::{Block, block};
+use alloc::rc::Rc;
+
+use synordel_contracts::block::Block;
 use synordel_contracts::pci::PciFunction;
 use synordel_rt::exec::{Either, select};
 use synordel_rt::time::Duration;
@@ -35,7 +37,7 @@ use synordel_rt::{Startup, error, info};
 
 use controller::Controller;
 pub use controller::{Failure, Limits};
-use service::Service;
+use service::Clients;
 
 /// Runs the driver until it has to finish or its controller is lost.
 pub async fn run(startup: Startup) -> Result<(), Failure> {
@@ -59,8 +61,10 @@ pub async fn run_with(startup: Startup, limits: Limits) -> Result<(), Failure> {
         disk.block_size,
         controller.depth(),
     );
+    let clients = Rc::<Clients>::default();
     let serve = startup.serve_clients(|client| {
-        block::serve(client.into_end::<Block>(), Service::new(&controller))
+        let connection = client.into_end::<Block>().into();
+        service::serve(&controller, &clients, connection)
     });
     match select(serve, controller.supervise()).await {
         Either::First(()) => {

@@ -31,6 +31,8 @@ pub struct Faults {
     pub dead: Cell<bool>,
     /// Sends an answer to a command that does not exist before every real one.
     pub confused: Cell<bool>,
+    /// Does nothing with the commands it has been given.
+    pub stalled: Cell<bool>,
     /// Answers in random order after a while.
     pub shuffled: Cell<bool>,
 }
@@ -173,7 +175,7 @@ impl Device {
             }
             self.fetch(&mut waiting);
             self.most.set(self.most.get().max(waiting.len()));
-            if self.faults.shuffled.get() && self.random(4) > 0 {
+            if self.faults.stalled.get() || self.faults.shuffled.get() && self.random(4) > 0 {
                 continue;
             }
             while !waiting.is_empty() {

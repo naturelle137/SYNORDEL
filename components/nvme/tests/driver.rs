@@ -6,8 +6,8 @@ use common::{Client, Device, Machine, PATIENCE, run};
 use synordel_contracts::CallError;
 use synordel_contracts::block::Block;
 use synordel_contracts::block::block::BlockError;
-use synordel_rt::exec::join_all;
-use synordel_rt::time::{Duration, Instant, sleep};
+use synordel_rt::exec::{Either, join_all, select};
+use synordel_rt::time::{Duration, Instant, sleep, timeout};
 
 fn refused<T>(error: BlockError) -> Result<T, CallError<BlockError>> {
     Err(CallError::Service(error))
@@ -296,5 +296,58 @@ fn buffers_are_used_again() {
         }
         let used = machine.device.lent_bytes.get() - before;
         assert!(used <= 2 << 20, "{used} bytes");
+    });
+}
+
+/// A client that writes into its buffer when the driver ends must get an error
+/// from its next request, not a fault.
+#[test]
+fn buffers_outlive_the_driver() {
+    run(async {
+        let machine = Machine::start(Device::new(512, 512));
+        let client = machine.client().await;
+        let data = sample(4096, 1);
+        client.write(0, &data).await.unwrap();
+        assert_eq!(machine.driver.terminate().await, 0);
+        let mut back = vec![0; data.len()];
+        client.buffer.read(0, &mut back).unwrap();
+        assert_eq!(back, data);
+        let late = client.disk.read(client.id, 0, 0, 1).await;
+        assert_eq!(late, Err(CallError::Disconnected));
+    });
+}
+
+/// The device gives commands under way no order, so what a client that is gone
+/// has written must be there before its successor writes.
+#[test]
+fn a_client_waits_for_those_that_are_gone() {
+    run(async {
+        let machine = Machine::start(Device::new(512, 512));
+        let (first, alive) = (machine.client().await, machine.client().await);
+        let faults = &machine.device.faults;
+        faults.stalled.set(true);
+        let (old, new) = (sample(64 << 10, 1), sample(64 << 10, 2));
+        first.buffer.write(0, &old).unwrap();
+        let writes = join_all((0..8).map(|_| first.disk.write(first.id, 0, 0, 128)));
+        let waiting = sleep(Duration::from_millis(20));
+        assert!(matches!(select(writes, waiting).await, Either::Second(())));
+        drop(first);
+        // Two at once, of which the first leaves again.
+        let next = async {
+            let gone = timeout(Duration::from_millis(50), machine.client()).await;
+            assert!(gone.is_err(), "served too early");
+            machine.client().await
+        };
+        let release = async {
+            sleep(Duration::from_millis(150)).await;
+            assert!(machine.device.disk.borrow().iter().all(|&byte| byte == 0));
+            faults.stalled.set(false);
+        };
+        let (next, ()) = synordel_rt::exec::join(next, release).await;
+        assert!(machine.device.disk.borrow()[..old.len()] == old);
+        next.write(0, &new).await.unwrap();
+        assert!(machine.device.disk.borrow()[..new.len()] == new);
+        // Nobody waits for one that is still there.
+        drop((alive, machine.client().await));
     });
 }
