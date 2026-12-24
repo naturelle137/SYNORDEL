@@ -51,6 +51,18 @@ good, for example two objects with the same name. `confidence` is the part of
 it that concerns the user: a plan below 90 rests on a guess, so the desktop
 should show it even if it could run at once.
 
+Names that several objects have, also in a list, give several plans, and the
+sentence says where each one is and when it was changed. If there are more than
+four combinations, nothing is chosen.
+
+A description of a set is taken literally if the action changes something: the
+name of the collection fits but for its form (no typing errors), names have the
+whole word, and what was found by content makes the plan a guess. A sentence
+counts what it does not name; only irreversible actions name up to 20 objects.
+
+`neue Notiz` is what the goal itself makes or an object of that name, never the
+one in view.
+
 ## Other interpreters
 
 `Interpreter` is the seam for models: it gets the goal and `Knowledge` and

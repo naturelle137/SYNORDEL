@@ -166,17 +166,7 @@ impl Index {
         if query.is_empty() {
             return Vec::new();
         }
-        let mut out: Vec<Match> = Vec::new();
-        if let Some(same) = self.names.get(&query) {
-            for id in same {
-                let Some(&entry) = self.places.get(id) else {
-                    continue;
-                };
-                if wanted(&self.entries[entry]) {
-                    out.push(Match { entry, score: 100 });
-                }
-            }
-        }
+        let mut out = self.same(&query, &wanted);
         if out.is_empty() {
             let similar = self.similar(&query);
             out.extend(
@@ -185,6 +175,41 @@ impl Index {
                     .filter(|found| wanted(&self.entries[found.entry])),
             );
         }
+        self.sort(&mut out);
+        out
+    }
+
+    /// Objects with exactly this name, the one changed last first.
+    pub fn exact(&self, name: &str, wanted: impl Fn(&Entry) -> bool) -> Vec<Match> {
+        let mut out = self.same(&key(name), &wanted);
+        self.sort(&mut out);
+        out
+    }
+
+    /// Whether a goal can mean another object with the same name.
+    pub fn has_twin(&self, entry: &Entry) -> bool {
+        let same = self.same(&entry.key, &|other| {
+            other.id != entry.id && !other.is_internal()
+        });
+        !same.is_empty()
+    }
+
+    /// Collections with the object.
+    pub fn collections_of(&self, object: ObjectId) -> impl Iterator<Item = &Entry> {
+        let all = self.members.iter();
+        all.filter(move |(_, members)| members.contains(&object))
+            .filter_map(|(collection, _)| self.get(*collection))
+    }
+
+    fn same(&self, key: &str, wanted: &impl Fn(&Entry) -> bool) -> Vec<Match> {
+        let same = self.names.get(key).into_iter().flatten();
+        same.filter_map(|id| self.places.get(id).copied())
+            .filter(|&entry| wanted(&self.entries[entry]))
+            .map(|entry| Match { entry, score: 100 })
+            .collect()
+    }
+
+    fn sort(&self, out: &mut Vec<Match>) {
         out.sort_by(|a, b| {
             let (x, y) = (&self.entries[a.entry], &self.entries[b.entry]);
             (b.score.cmp(&a.score))
@@ -192,7 +217,6 @@ impl Index {
                 .then(x.id.cmp(&y.id))
         });
         out.truncate(MAX_MATCHES);
-        out
     }
 
     fn similar(&self, query: &str) -> Rc<Vec<Match>> {
@@ -322,7 +346,7 @@ impl<'a> Question<'a> {
 }
 
 /// Whether two words are the same but for their ending.
-fn inflected(a: &str, b: &str) -> bool {
+pub(crate) fn inflected(a: &str, b: &str) -> bool {
     const ENDINGS: [&str; 8] = ["", "e", "en", "er", "em", "es", "n", "s"];
     let same = a.bytes().zip(b.bytes()).take_while(|(a, b)| a == b).count();
     let ending = |word: &str| word.get(same..).is_some_and(|end| ENDINGS.contains(&end));

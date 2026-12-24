@@ -56,7 +56,7 @@ pub struct Client {
 
 fn error_of(why: &Misunderstanding) -> IntentError {
     match why {
-        Misunderstanding::Object(Missing::NoFocus) => IntentError::Ambiguous,
+        Misunderstanding::Object(Missing::NoFocus | Missing::Several(_)) => IntentError::Ambiguous,
         _ => IntentError::NotUnderstood,
     }
 }

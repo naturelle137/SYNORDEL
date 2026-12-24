@@ -5,8 +5,8 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use core::cell::RefCell;
 
-use synordel_action_kit::fill;
-use synordel_contracts::actions::{Effect, Parameter};
+use synordel_action_kit::{Names, fill, quote};
+use synordel_contracts::actions::{ActionDescriptor, Effect, Parameter};
 use synordel_contracts::common::{ObjectId, Property, Value, ValueType};
 use synordel_contracts::intent::intent::Step;
 
@@ -28,6 +28,8 @@ const MAX_JOINTS: usize = 6;
 const KEPT: usize = 4;
 /// Below this a reading is a guess.
 const LEAST: i32 = 45;
+/// Doubt that has a plan shown before it runs.
+const GUESS: i32 = 15;
 /// Alternatives this close to the best one are shown.
 const CLOSE: i32 = 3;
 
@@ -354,14 +356,46 @@ pub fn describe_steps(steps: &mut [Step], goal: &Goal<'_>, world: &World<'_>) {
                 })
         })
         .collect();
-    let names = |id: ObjectId| match step_of(id) {
-        Some(step) => made.get(usize::from(step).checked_sub(1)?)?.clone(),
-        None => world.index.get(id).map(|entry| entry.name.clone()),
-    };
+    let names = Known { made, goal, world };
     for step in steps {
         if let Some(action) = world.catalogue.find(&step.action) {
             step.description = fill(action, &step.arguments, &names, goal.locale, goal.now);
         }
+    }
+}
+
+/// Names in the sentences of a plan.
+struct Known<'a> {
+    /// What each step makes.
+    made: Vec<Option<String>>,
+    goal: &'a Goal<'a>,
+    world: &'a World<'a>,
+}
+
+impl Names for Known<'_> {
+    fn name(&self, id: ObjectId) -> Option<String> {
+        match step_of(id) {
+            Some(step) => self.made.get(usize::from(step).checked_sub(1)?)?.clone(),
+            None => self.world.index.get(id).map(|entry| entry.name.clone()),
+        }
+    }
+
+    /// Where it is and when it was changed, if others have the same name.
+    fn remark(&self, id: ObjectId) -> Option<String> {
+        let (index, locale) = (self.world.index, self.goal.locale);
+        let entry = index.get(id).filter(|entry| index.has_twin(entry))?;
+        let texts = Texts::new(locale);
+        let changed = texts.twin_changed(locale.date_time(entry.modified));
+        let place = match entry.recovery {
+            true => Some(texts.twin_recovery().into()),
+            false => {
+                let collection = index.collections_of(id).next();
+                collection.map(|found| texts.twin_collection(quote(&found.name, locale)))
+            }
+        };
+        Some(place.map_or(changed.clone(), |place| {
+            alloc::format!("{place}, {changed}")
+        }))
     }
 }
 
@@ -510,19 +544,29 @@ impl Rules<'_> {
                     Some(next) if parameter.many => self
                         .fill_slot(
                             &draft,
-                            parameter,
+                            action,
                             bind,
                             &words[bind.from..next.to],
                             words,
                             false,
                         )
-                        .ok()
-                        .filter(|found| matches!(found.as_slice(), [(_, Value::List(_))])),
+                        .into(),
                     _ => None,
                 };
                 let result = match result {
-                    Some(found) => Ok(found),
-                    None => self.fill_slot(&draft, parameter, bind, slot, words, pattern.is_bare()),
+                    Some(Ok(found))
+                        if !found.is_empty()
+                            && found
+                                .iter()
+                                .all(|(_, value)| matches!(value, Value::List(_))) =>
+                    {
+                        Ok(found)
+                    }
+                    // Without the collection it would be about all objects.
+                    Some(Err(Some(trouble @ Misunderstanding::Object(Missing::Collection(_))))) => {
+                        Err(Some(trouble))
+                    }
+                    _ => self.fill_slot(&draft, action, bind, slot, words, pattern.is_bare()),
                 };
                 match result {
                     Ok(found) => {
@@ -735,12 +779,14 @@ impl Rules<'_> {
     fn fill_slot(
         &self,
         draft: &Draft,
-        parameter: &Parameter,
+        action: &ActionDescriptor,
         bind: &Bind,
         slot: &[Token],
         words: &[Token],
         bare: bool,
     ) -> Result<Vec<(Draft, Value)>, Option<Misunderstanding>> {
+        let index = bind.parameter.ok_or(None)?;
+        let parameter = &action.parameters[index];
         let one = |draft: Draft, value| Ok(alloc::vec![(draft, value)]);
         let mut draft = draft.clone();
         if !parameter.choices.is_empty() {
@@ -770,7 +816,10 @@ impl Rules<'_> {
             return one(draft, Value::List(values));
         }
         match parameter.r#type {
-            ValueType::Object => self.object_slot(&draft, parameter, bind.mode, slot, bare),
+            ValueType::Object => {
+                let changes = action.effect != Effect::Observe;
+                self.object_slot(&draft, (parameter, changes), bind.mode, slot, bare)
+            }
             ValueType::Text | ValueType::None => {
                 if bind.mode == Mode::Dictation {
                     let first = &words[bind.from];
@@ -849,7 +898,7 @@ impl Rules<'_> {
     fn object_slot(
         &self,
         draft: &Draft,
-        parameter: &Parameter,
+        (parameter, changes): (&Parameter, bool),
         mode: Mode,
         slot: &[Token],
         bare: bool,
@@ -880,6 +929,7 @@ impl Rules<'_> {
             focus: self.goal.focus,
             last: draft.last.as_ref(),
             search: &search,
+            changes,
         };
         let found = resolve(self.goal.text, slot, &want, &scope);
         let creator = Some(parameter.creator.as_str())
@@ -888,13 +938,24 @@ impl Rules<'_> {
         let mut trouble = None;
         match found {
             Ok(found) => {
-                for Found { target, score, set } in found {
+                for Found {
+                    target,
+                    score,
+                    set,
+                    guess,
+                } in found
+                {
                     if bare && (score < 84 || set) {
                         continue;
                     }
                     let mut draft = draft.clone();
                     let doubt = (100 - score as i32) * 2 / 3;
                     draft.lower(doubt, doubt);
+                    if guess {
+                        // Nothing is wrong with the reading, but the user looks
+                        // at the plan first.
+                        draft.lower(GUESS, 0);
+                    }
                     if set && !parameter.many {
                         draft.rank -= 25;
                     }
@@ -997,6 +1058,7 @@ impl Rules<'_> {
                 focus: self.goal.focus,
                 last: draft.last.as_ref(),
                 search: &search,
+                changes: false,
             };
             let slot = trimmed(slot);
             let mut add = |name: &str, value: Value| {
@@ -1009,7 +1071,7 @@ impl Rules<'_> {
                 }
                 known
             };
-            let mut filter = describe(self.goal.text, slot, &scope);
+            let mut filter = describe(self.goal.text, slot, &scope).ok();
             // `gestern` alone says enough where nothing else can be meant.
             if strict
                 && filter.is_none()

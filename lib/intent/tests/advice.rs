@@ -7,10 +7,12 @@ use std::time::Instant;
 
 use common::{DAY, Fixture, NOW, id, info, locale};
 use synordel_contracts::actions::{ActionDescriptor, Parameter};
-use synordel_contracts::common::{Value, ValueType};
+use synordel_contracts::common::{ObjectId, Value, ValueType};
 use synordel_contracts::intent::intent::{Step, Suggestion};
+use synordel_contracts::storage::ObjectInfo;
 use synordel_interpreter::{
-    Catalogue, Goal, Index, Misunderstanding, Proposal, World, advise, result_of, suggest,
+    COLLECTION, Catalogue, Goal, Index, Missing, Misunderstanding, Proposal, World, advise,
+    result_of, step_of, suggest,
 };
 
 fn suggestions(fixture: &Fixture, text: &str, language: &str) -> Vec<Suggestion> {
@@ -134,6 +136,228 @@ fn ambiguous_names_give_several_plans() {
     let plans = fixture.read(&goal).unwrap();
     assert_eq!(plans.len(), 1);
     assert_eq!(plans[0].steps[0].arguments[0].value, Value::Object(id(101)));
+}
+
+/// The objects of the first argument, for each plan.
+fn meant(plans: &[Proposal]) -> Vec<Vec<ObjectId>> {
+    let mut all: Vec<Vec<ObjectId>> = Vec::new();
+    for plan in plans {
+        let mut objects = match &plan.steps[0].arguments[0].value {
+            Value::Object(id) => vec![*id],
+            Value::List(items) => items
+                .iter()
+                .map(|item| match item {
+                    Value::Object(id) => *id,
+                    other => panic!("{other:?}"),
+                })
+                .collect(),
+            other => panic!("{other:?}"),
+        };
+        objects.sort();
+        all.push(objects);
+    }
+    all
+}
+
+fn note(number: usize, name: &str) -> ObjectInfo {
+    let time = NOW - (number as i64 - 99) * DAY;
+    info(number, name, "text/note", time, time)
+}
+
+/// `Neue Notiz` is what a note without a name is called.
+#[test]
+fn a_new_note_is_never_the_one_in_view() {
+    let mut fixture = Fixture::new("de-DE");
+    let einkauf = fixture.ids["Einkauf"];
+    let read =
+        |fixture: &Fixture, text: &str, focus| fixture.read(&fixture.goal(text, focus, "de-DE"));
+    let nobody = Err(Misunderstanding::Object(Missing::NoFocus));
+    for text in [
+        "Lösche Neue Notiz",
+        "Lösche die neue Notiz",
+        "Delete the new note",
+    ] {
+        assert_eq!(read(&fixture, text, Some(einkauf)), nobody, "{text}");
+        assert_eq!(read(&fixture, text, None), nobody, "{text}");
+    }
+    fixture.index.insert(&note(100, "Neue Notiz"));
+    fixture.index.insert(&note(101, "New note"));
+    for (text, action, number) in [
+        ("Lösche Neue Notiz", "object.discard", 100),
+        ("Lösche die neue Notiz", "object.discard", 100),
+        ("Lösche Neue Notiz endgültig", "object.erase", 100),
+        ("Benenne Neue Notiz in X um", "object.rename", 100),
+        ("Delete New note", "object.discard", 101),
+        ("Rename the new note to X", "object.rename", 101),
+        // `sie` would be the first, a new one is not.
+        ("Öffne Einkauf und lösche Neue Notiz", "object.open", 0),
+    ] {
+        for focus in [Some(einkauf), None] {
+            let plans = read(&fixture, text, focus).unwrap();
+            assert_eq!(plans.len(), 1, "{text}");
+            assert_eq!(plans[0].steps[0].action, action, "{text}");
+            let step = plans[0].steps.last().unwrap();
+            let expected = if number == 0 { 100 } else { number };
+            assert_eq!(
+                step.arguments[0].value,
+                Value::Object(id(expected)),
+                "{text}"
+            );
+        }
+    }
+    // What the plan makes comes before a name.
+    let goal = "Erstelle eine Notiz und lege die neue Notiz in Arbeit";
+    let plans = read(&fixture, goal, Some(einkauf)).unwrap();
+    let object = &plans[0].steps[1].arguments[0].value;
+    assert!(matches!(object, Value::Object(id) if step_of(*id) == Some(1)));
+    // Both can be meant, so the user decides.
+    fixture.index.insert(&note(102, "Diese Notiz"));
+    let plans = read(&fixture, "Lösche diese Notiz", Some(einkauf)).unwrap();
+    assert_eq!(meant(&plans), [[id(102)], [einkauf]]);
+}
+
+#[test]
+fn a_list_with_an_ambiguous_name_gives_several_plans() {
+    let mut fixture = Fixture::new("de-DE");
+    fixture.index.insert(&note(100, "Bericht"));
+    fixture.index.insert(&note(101, "Bericht"));
+    let strand = fixture.ids["Strand"];
+    for (text, action) in [
+        ("Lösche Bericht und Strand", "object.discard"),
+        ("Lösche Bericht und Strand endgültig", "object.erase"),
+        (
+            "Verschiebe Strand und Bericht nach Archiv",
+            "collection.move",
+        ),
+    ] {
+        let plans = fixture.read(&fixture.goal(text, None, "de-DE")).unwrap();
+        assert!(plans.iter().all(|plan| plan.steps[0].action == action));
+        let mut expected = [[strand, id(100)], [strand, id(101)]];
+        expected.iter_mut().for_each(|both| both.sort());
+        assert_eq!(meant(&plans), expected, "{text}");
+        // The user can tell which is which.
+        assert_ne!(plans[0].understanding, plans[1].understanding, "{text}");
+    }
+    // One of them in Recovery is one of them as well, where it can be meant.
+    let mut away = note(101, "Bericht");
+    away.recovery = true;
+    fixture.index.insert(&away);
+    let goal = fixture.goal("Lösche Bericht und Strand endgültig", None, "de-DE");
+    let plans = fixture.read(&goal).unwrap();
+    assert_eq!(plans.len(), 2);
+    assert!(
+        plans[1]
+            .understanding
+            .contains("„Bericht“ (in der Wiederherstellung, geändert ")
+    );
+    let goal = fixture.goal("Lösche Bericht und Strand", None, "de-DE");
+    let plans = fixture.read(&goal).unwrap();
+    assert_eq!(plans.len(), 1);
+    // More than can be shown: not one of them by chance.
+    for number in 102..107 {
+        fixture.index.insert(&note(number, "Bericht"));
+    }
+    let goal = fixture.goal("Lege Bericht und Strand in Archiv", None, "de-DE");
+    let why = fixture.read(&goal).unwrap_err();
+    assert_eq!(
+        why,
+        Misunderstanding::Object(Missing::Several("Bericht".into()))
+    );
+    let goal = fixture.goal("Lösche Bericht und Strand", None, "de-DE");
+    assert!(fixture.read(&goal).unwrap().len() > 1);
+}
+
+/// The plan names one or two objects of many, so a set may not be a guess.
+#[test]
+fn a_set_to_be_changed_is_taken_literally() {
+    let mut fixture = Fixture::new("de-DE");
+    fixture
+        .index
+        .insert(&info(100, "Arbeitsgruppe", COLLECTION, NOW, NOW));
+    for (number, name) in [
+        (101, "Rom"),
+        (102, "Stromrechnung"),
+        (103, "Romreise"),
+        (104, "Test"),
+        (105, "Testament"),
+        (106, "Test 2"),
+    ] {
+        fixture.index.insert(&note(number, name));
+    }
+    fixture
+        .index
+        .set_members(id(100), [id(102), id(105)].into_iter().collect());
+    let read = |fixture: &Fixture, text: &str| fixture.read(&fixture.goal(text, None, "de-DE"));
+    // The collection that is meant is not there.
+    fixture.index.remove(fixture.ids["Arbeit"]);
+    let missing = Err(Misunderstanding::Object(Missing::Collection(
+        "Arbeit".into(),
+    )));
+    for text in [
+        "Lösche alle Notizen aus Arbeit",
+        "Lösche alle Notizen aus Arbeit endgültig",
+        "Verschiebe alle Notizen aus Arbeit nach Archiv",
+        "Entferne alle Notizen aus Arbeit",
+        "Delete all notes in Arbeit",
+    ] {
+        assert_eq!(read(&fixture, text), missing, "{text}");
+    }
+    // Looking for something may be a guess.
+    let plans = read(&fixture, "Finde alle Notizen aus Arbeit").unwrap();
+    assert_eq!(plans[0].steps[0].action, "object.find");
+    // Said in another form it is the same collection.
+    let plans = read(&fixture, "Lösche alle Notizen aus der Arbeits Gruppe").unwrap();
+    assert_eq!(meant(&plans), [[id(102), id(105)]]);
+
+    // Two collections of the same name are two meanings.
+    fixture.index.insert(&info(
+        107,
+        "Arbeitsgruppe",
+        COLLECTION,
+        NOW - DAY,
+        NOW - DAY,
+    ));
+    fixture
+        .index
+        .set_members(id(107), [id(101)].into_iter().collect());
+    let plans = read(&fixture, "Lösche alle Notizen aus Arbeitsgruppe").unwrap();
+    assert_eq!(meant(&plans), [vec![id(102), id(105)], vec![id(101)]]);
+
+    // A word is not a part of another one. `Rom` is also in the content of the
+    // `Urlaubsplan`, and that is a guess.
+    for text in [
+        "Lösche alle Notizen über Rom",
+        "Delete everything about Rom",
+    ] {
+        let plans = read(&fixture, text).unwrap();
+        let mut expected = vec![id(101), id(103), fixture.ids["Urlaubsplan"]];
+        expected.sort();
+        assert_eq!(meant(&plans), [expected], "{text}");
+        assert!(plans[0].confidence < 90, "{}", plans[0].confidence);
+    }
+    let plans = read(&fixture, "Lösche alle Notizen namens Test").unwrap();
+    assert_eq!(meant(&plans), [[id(104), id(106)]]);
+    assert!(plans[0].confidence >= 90);
+}
+
+/// What cannot be brought back is named, not counted.
+#[test]
+fn a_plan_names_everything_it_erases() {
+    let mut fixture = Fixture::new("de-DE");
+    for number in 0..5 {
+        fixture
+            .index
+            .insert(&note(100 + number, &format!("Rom {number}")));
+    }
+    let read = |text: &str| {
+        let plans = fixture.read(&fixture.goal(text, None, "de-DE")).unwrap();
+        plans[0].understanding.clone()
+    };
+    let names = "„Rom 0“, „Rom 1“, „Rom 2“, „Rom 3“ und „Rom 4“";
+    let erase = read("Lösche alle Notizen namens Rom endgültig");
+    assert_eq!(erase, format!("{names} endgültig löschen"));
+    let discard = read("Lösche alle Notizen namens Rom");
+    assert!(discard.contains("„Rom 0“ und 4 weitere"), "{discard}");
 }
 
 #[test]

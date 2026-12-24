@@ -4,7 +4,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt::Write;
 
-use synordel_contracts::actions::{ActionDescriptor, Parameter};
+use synordel_contracts::actions::{ActionDescriptor, Effect, Parameter};
 use synordel_contracts::common::{ObjectId, Property, Value};
 use synordel_i18n::Locale;
 
@@ -12,10 +12,19 @@ use crate::Texts;
 
 /// Longest text that is shown as a whole.
 const SHOWN: usize = 60;
+/// Values of a list that a sentence names; the user has to know everything that
+/// cannot be brought back, as far as it can be read.
+const FEW: usize = 2;
+const MANY: usize = 20;
 
 /// Names of objects, without quotation marks.
 pub trait Names {
     fn name(&self, id: ObjectId) -> Option<String>;
+
+    /// What tells the object from others with the same name.
+    fn remark(&self, _: ObjectId) -> Option<String> {
+        None
+    }
 }
 
 impl<F: Fn(ObjectId) -> Option<String>> Names for F {
@@ -44,14 +53,20 @@ pub fn quote(text: &str, locale: Locale) -> String {
 
 /// `A`, `A und B`, `A und 3 weitere`.
 pub fn join(names: &[String], locale: Locale) -> String {
+    join_most(names, FEW, locale)
+}
+
+/// Names all if they are not more than `most`.
+fn join_most(names: &[String], most: usize, locale: Locale) -> String {
     let texts = Texts::new(locale);
     match names {
         [] => texts.list_objects(0),
         [one] => one.clone(),
-        [first, second] => texts.list_two(first, second),
-        [first, rest @ ..] => {
+        [first @ .., last] if names.len() <= most => texts.list_two(first.join(", "), last),
+        names => {
+            let (first, rest) = names.split_at(most - 1);
             let count = locale.number(rest.len() as i64);
-            texts.list_more(first, &count)
+            texts.list_more(first.join(", "), &count)
         }
     }
 }
@@ -64,6 +79,16 @@ pub fn plain_value(
     names: &impl Names,
     locale: Locale,
     now: i64,
+) -> String {
+    value_text(parameter, value, names, FEW, (locale, now))
+}
+
+fn value_text(
+    parameter: &Parameter,
+    value: &Value,
+    names: &impl Names,
+    most: usize,
+    (locale, now): (Locale, i64),
 ) -> String {
     let texts = Texts::new(locale);
     if let Some(choice) = parameter.choices.iter().find(|c| c.value == *value) {
@@ -84,7 +109,10 @@ pub fn plain_value(
         Value::Text(text) => quote(text, locale),
         Value::Time(time) => moment(*time, now, locale),
         Value::Object(id) => match names.name(*id) {
-            Some(name) => quote(&name, locale),
+            Some(name) => match names.remark(*id) {
+                Some(remark) => alloc::format!("{} ({remark})", quote(&name, locale)),
+                None => quote(&name, locale),
+            },
             None => texts.list_objects(1),
         },
         Value::Bytes(bytes) => {
@@ -100,10 +128,10 @@ pub fn plain_value(
                 .map(|item| match item {
                     // Lists are flat here; deeper ones say how long they are.
                     Value::List(inner) => locale.number(inner.len() as i64),
-                    item => plain_value(parameter, item, names, locale, now),
+                    item => value_text(parameter, item, names, most, (locale, now)),
                 })
                 .collect();
-            join(&all, locale)
+            join_most(&all, most, locale)
         }
     }
 }
@@ -139,11 +167,15 @@ pub fn fill(
     if descriptor.sentence.is_empty() {
         return descriptor.label.clone();
     }
+    let most = match descriptor.effect {
+        Effect::Irreversible => MANY,
+        _ => FEW,
+    };
     let value = |name: &str| {
         let parameter = descriptor.parameters.iter().find(|p| p.name == name)?;
         let argument = arguments.iter().find(|a| a.name == name)?;
         (argument.value != Value::None)
-            .then(|| plain_value(parameter, &argument.value, names, locale, now))
+            .then(|| value_text(parameter, &argument.value, names, most, (locale, now)))
     };
     let mut out = String::new();
     let mut rest = descriptor.sentence.as_str();
