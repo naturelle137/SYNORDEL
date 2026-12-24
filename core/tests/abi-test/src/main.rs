@@ -97,6 +97,7 @@ const TESTS: &[(&str, Test)] = &[
     ("channel-handles", ipc::transfers),
     ("channel-faults", ipc::faults),
     ("channel-cycle", ipc::cycle),
+    ("channel-moves", ipc::moves),
     ("call", ipc::call),
     ("call-ends", ipc::call_ends),
     ("port", ipc::port),

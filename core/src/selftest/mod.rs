@@ -74,6 +74,8 @@ const TESTS: &[(&str, Test)] = &[
     ("lease-overlap", ipc::overlapping_revocations),
     ("channel", ipc::channel),
     ("channel-cycle", ipc::cycle),
+    ("channel-return", ipc::cycle_by_return),
+    ("channel-limit", ipc::cycle_limit),
     ("channel-nesting", ipc::nesting),
     ("port", ipc::port),
     ("port-budget", ipc::port_budget),

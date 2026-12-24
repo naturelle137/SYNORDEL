@@ -608,3 +608,125 @@ pub fn futex_memory(env: &Env) -> Outcome {
     check!(kept);
     Ok(())
 }
+
+/// Channel ends travel in calls while a thread of the lowest rank moves an end
+/// whose queue takes long to check. Whenever a better thread takes its
+/// processor away for good, nobody else may be stuck because of that.
+pub fn moves(env: &Env) -> Outcome {
+    struct Shared {
+        loaded: u64,
+        pipe: [u64; 2],
+        client: u64,
+        server: u64,
+        stop: AtomicU32,
+        /// Rounds of the rival that have begun, and those it may leave.
+        begun: AtomicU32,
+        over: AtomicU32,
+        failed: AtomicU32,
+    }
+    extern "C" fn mover(address: u64, _: u64) -> ! {
+        // SAFETY: the test waits for the end of this thread.
+        let shared: &Shared = unsafe { shared(address) };
+        let mut loaded = shared.loaded;
+        while shared.stop.load(Ordering::SeqCst) == 0 {
+            match send(shared.pipe[0], &[], &[loaded])
+                .and_then(|()| receive(shared.pipe[1], &mut [0; 8]))
+            {
+                Ok((_, handle)) => loaded = handle,
+                Err(_) => _ = shared.failed.fetch_add(1, Ordering::SeqCst),
+            }
+        }
+        let _ = handle_close(loaded);
+        end_thread()
+    }
+    extern "C" fn rival(address: u64, _: u64) -> ! {
+        // SAFETY: as above.
+        let shared: &Shared = unsafe { shared(address) };
+        while shared.stop.load(Ordering::SeqCst) == 0 {
+            let round = shared.begun.fetch_add(1, Ordering::SeqCst) + 1;
+            let end = now() + 6000 * MS;
+            while shared.over.load(Ordering::SeqCst) < round && now() < end {}
+            let _ = sleep(now() + 300_000);
+        }
+        end_thread()
+    }
+    extern "C" fn taker(address: u64, _: u64) -> ! {
+        // SAFETY: as above.
+        let shared: &Shared = unsafe { shared(address) };
+        let mut buffer = [0; 8];
+        while let Ok((_, handle)) = receive_blocking(shared.server, &mut buffer) {
+            let _ = handle_close(handle);
+            let _ = send(shared.server, &buffer[..4], &[]);
+        }
+        end_thread()
+    }
+    let [near, loaded] = ok!(channel());
+    for _ in 0..500 {
+        let [kept, sent] = ok!(channel());
+        ok!(send(near, &[], &[sent]));
+        ok!(handle_close(kept));
+    }
+    let [client, server] = ok!(channel());
+    let state = Shared {
+        loaded,
+        pipe: ok!(channel()),
+        client,
+        server,
+        stop: AtomicU32::new(0),
+        begun: AtomicU32::new(0),
+        over: AtomicU32::new(0),
+        failed: AtomicU32::new(0),
+    };
+    let together = if env.system().processors > 1 { 2 } else { 1 };
+    let threads: [Result<Thread>; 3] = core::array::from_fn(|index| {
+        let thread = Thread::new(env, "mover")?;
+        let entry: Entry = [mover, rival, taker][index];
+        if index < 2 {
+            let class = [Class::Background, Class::Normal][index];
+            let profile = profile(class, 0, together);
+            thread_set_profile(thread.handle, 0, at(&profile))?;
+        }
+        thread.start(entry, at(&state), 0)?;
+        Ok(thread)
+    });
+    let mut longest = 0;
+    let mut result = Ok(0);
+    for round in 1..=20 {
+        while state.begun.load(Ordering::SeqCst) < round {
+            ok!(sleep(now() + 100_000));
+        }
+        for transaction in 0..5u32 {
+            let [kept, sent] = ok!(channel());
+            let sent = RawHandle(sent as u32);
+            let mut reply = [0u8; 8];
+            let request = transaction.to_le_bytes();
+            let arguments = CallArgs {
+                request: request.as_ptr(),
+                request_len: 4,
+                request_handle_count: 1,
+                request_handles: &raw const sent,
+                reply: reply.as_mut_ptr(),
+                reply_capacity: 8,
+                reply_handle_capacity: 0,
+                reply_handles: core::ptr::null_mut(),
+            };
+            let start = now();
+            result = result.and(channel_call(state.client, at(&arguments), FOREVER, 0));
+            longest = longest.max(now() - start);
+            ok!(handle_close(kept));
+        }
+        state.over.store(round, Ordering::SeqCst);
+    }
+    state.stop.store(1, Ordering::SeqCst);
+    ok!(handle_close(client));
+    for thread in threads {
+        ok!(ok!(thread).join());
+    }
+    for handle in [near, server, state.pipe[0], state.pipe[1]] {
+        ok!(handle_close(handle));
+    }
+    ok!(result);
+    check!(state.failed.load(Ordering::SeqCst) == 0);
+    check!(longest < 5000 * MS);
+    Ok(())
+}

@@ -17,7 +17,7 @@ use crate::arch::usercopy;
 use crate::mm::memory::{Account, Charge};
 use crate::sched::wait::{WaitToken, Wake};
 use crate::sched::{self, Thread};
-use crate::sync::{Mutex, SpinLock};
+use crate::sync::SpinLock;
 
 /// Small messages (nearly all) live in the same allocation as their header.
 const INLINE: usize = 128;
@@ -229,10 +229,13 @@ pub struct End {
 }
 
 /// Held while channel ends move into queues, so that two such moves cannot
-/// build a cycle together. Everything else does not need it.
-static TOPOLOGY: Mutex<()> = Mutex::new(());
-/// Channel ends visited by one cycle check.
-const TOPOLOGY_LIMIT: usize = 1024;
+/// build a cycle together. Everything else does not need it. A spin lock,
+/// because the whole system shares it: nobody is preempted while holding it,
+/// so a thread of the lowest rank cannot keep others from opening channels.
+static TOPOLOGY: SpinLock<()> = SpinLock::new(());
+/// Messages and channel ends one cycle check looks at, with interrupts off. A
+/// full queue with some channel ends in it is less.
+const TOPOLOGY_LIMIT: usize = CHANNEL_QUEUE_LIMIT + 256;
 
 pub fn create() -> Result<[End; 2]> {
     let side = || Side {
@@ -290,33 +293,38 @@ impl End {
 
     /// References alone cannot free a channel end that is (directly or over
     /// others) queued in itself. Such a message could never be read by anyone
-    /// either, so it is refused: `Invalid`.
-    fn check_cycle(&self, message: &Message) -> Result<()> {
-        let mut found = Vec::new();
-        let collect = |found: &mut Vec<End>, message: &Message| {
+    /// either, so it is refused: `Invalid`. This checks a message that is
+    /// about to be queued here, for a caller that holds `TOPOLOGY`. `found`
+    /// keeps the ends that were visited; the caller drops it after the lock.
+    fn check_cycle(&self, message: &Message, found: &mut Vec<End>) -> Result<()> {
+        let mut left = TOPOLOGY_LIMIT;
+        let mut collect = |found: &mut Vec<End>, message: &Message| {
+            left = left
+                .checked_sub(1 + message.channels())
+                .ok_or(Error::Full)?;
             for handle in message.handles.iter().flatten() {
                 if let Object::Channel(end) = handle.object() {
-                    if found.len() == TOPOLOGY_LIMIT {
-                        return Err(Error::Full);
-                    }
+                    found.try_reserve(1).map_err(|_| Error::NoMemory)?;
                     found.push(end.clone());
                 }
             }
             Ok(())
         };
-        collect(&mut found, message)?;
-        let destination = self.peer();
+        collect(found, message)?;
         let mut at = 0;
         while let Some(end) = found.get(at).cloned() {
-            if end.is(&destination) {
+            if end.is(self) {
                 return Err(Error::Invalid);
             }
             let sides = end.pair.sides.lock();
             let side = &sides[end.side];
-            if side.channels != 0 {
-                for message in &side.queue {
-                    collect(&mut found, message)?;
+            let mut inside = side.channels;
+            for message in &side.queue {
+                if inside == 0 {
+                    break;
                 }
+                inside -= message.channels();
+                collect(found, message)?;
             }
             at += 1;
         }
@@ -326,17 +334,26 @@ impl End {
     /// Queues a message for the peer, or hands it to the call it answers.
     /// On failure the message comes back unchanged.
     pub fn write(&self, message: Box<Message>) -> core::result::Result<(), (Error, Box<Message>)> {
-        if message.channels() == 0 {
-            return self.push(message);
-        }
-        let _topology = TOPOLOGY.lock();
-        match self.check_cycle(&message) {
-            Ok(()) => self.push(message),
-            Err(error) => Err((error, message)),
-        }
+        let mut found = Vec::new();
+        let result = if message.channels() == 0 {
+            self.push(message)
+        } else {
+            let _topology = TOPOLOGY.lock();
+            match self.peer().check_cycle(&message, &mut found) {
+                Ok(()) => self.push(message),
+                Err(error) => Err((error, message)),
+            }
+        };
+        self.announce(result?);
+        Ok(())
     }
 
-    fn push(&self, message: Box<Message>) -> core::result::Result<(), (Error, Box<Message>)> {
+    /// Puts a message into the peer's queue or into the call it answers, which
+    /// is returned. [`Self::announce`] follows when all locks are released.
+    fn push(
+        &self,
+        message: Box<Message>,
+    ) -> core::result::Result<Option<Arc<Call>>, (Error, Box<Message>)> {
         let peer = 1 - self.side;
         let mut sides = self.pair.sides.lock();
         let side = &mut sides[peer];
@@ -349,10 +366,7 @@ impl End {
         {
             let call = side.calls.swap_remove(at);
             *call.answer.lock() = Some(message);
-            drop(sides);
-            call.finish();
-            call.caller.wake(call.token, Wake::Signaled);
-            return Ok(());
+            return Ok(Some(call));
         }
         if side.queue.len() >= CHANNEL_QUEUE_LIMIT {
             return Err((Error::Full, message));
@@ -369,9 +383,18 @@ impl End {
         }
         let header = &self.pair.headers[peer];
         header.signals.assign(0, signals::READABLE);
-        drop(sides);
-        header.signals.notify();
-        Ok(())
+        Ok(None)
+    }
+
+    /// Wakes whoever waits for what `push` has done.
+    fn announce(&self, answered: Option<Arc<Call>>) {
+        match answered {
+            Some(call) => {
+                call.finish();
+                call.caller.wake(call.token, Wake::Signaled);
+            }
+            None => self.pair.headers[1 - self.side].signals.notify(),
+        }
     }
 
     /// Takes the next message if it fits.
@@ -424,19 +447,30 @@ impl End {
         Ok(message)
     }
 
-    /// Puts a message back that could not be delivered to ring 3.
+    /// Puts a message back that could not be delivered to ring 3. If this end
+    /// was sent into a channel of the message in the meantime, the message
+    /// would hold itself and is lost instead.
     pub fn unread(&self, message: Box<Message>) {
-        let mut sides = self.pair.sides.lock();
-        let side = &mut sides[self.side];
-        if side.closed {
-            drop(sides);
-            return;
+        let mut found = Vec::new();
+        let topology = (message.channels() != 0).then(|| TOPOLOGY.lock());
+        let allowed = topology.is_none() || self.check_cycle(&message, &mut found).is_ok();
+        let refused = {
+            let mut sides = self.pair.sides.lock();
+            let side = &mut sides[self.side];
+            if allowed && !side.closed {
+                side.channels += message.channels();
+                side.queue.push_front(message);
+                self.header().signals.assign(0, signals::READABLE);
+                None
+            } else {
+                Some(message)
+            }
+        };
+        drop(topology);
+        // Its handles may be the last ones: without any lock.
+        if refused.is_none() {
+            self.header().signals.notify();
         }
-        side.channels += message.channels();
-        side.queue.push_front(message);
-        self.header().signals.assign(0, signals::READABLE);
-        drop(sides);
-        self.header().signals.notify();
     }
 
     /// Sends a request and waits for its answer. The outer error leaves the
@@ -482,8 +516,12 @@ impl End {
         // than this thread.
         let server = {
             let mut sides = self.pair.sides.lock();
+            let closed = sides[self.side].closed;
             let calls = &mut sides[self.side].calls;
-            let error = if calls.iter().any(|c| c.transaction == transaction) {
+            let error = if closed {
+                // Since the lookup of the handle: nobody would end the call.
+                Some(Error::Cancelled)
+            } else if calls.iter().any(|c| c.transaction == transaction) {
                 Some(Error::Exists)
             } else if calls.try_reserve(1).is_err() {
                 Some(Error::NoMemory)

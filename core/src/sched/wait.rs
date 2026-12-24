@@ -49,8 +49,11 @@ const PHASE: u64 = 0xff;
 
 impl Thread {
     fn arm_as(&self, phase: u64) -> WaitToken {
-        let sequence = (self.wait.load(Ordering::Relaxed) >> 8) + 1;
-        let word = sequence << 8 | phase;
+        let old = self.wait.load(Ordering::Relaxed);
+        // There is one word for each thread: whoever has armed it must not
+        // sleep on anything else, not even on a `Mutex`, before it waits.
+        debug_assert!(!matches!(old & PHASE, ARMED | ARMED_FIRMLY), "armed twice");
+        let word = ((old >> 8) + 1) << 8 | phase;
         self.wait.store(word, Ordering::SeqCst);
         WaitToken(word)
     }

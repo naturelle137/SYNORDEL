@@ -299,16 +299,66 @@ pub fn cycle() -> Outcome {
     Ok(())
 }
 
+/// A message comes back into the queue it was read from; meanwhile this end
+/// has moved into a channel of the message.
+pub fn cycle_by_return() -> Outcome {
+    let [a0, a1] = pair()?;
+    let [b0, b1] = pair()?;
+    ok!(send(&a0, b"", Vec::from([Some(b1)])));
+    let message = end(&a1).read(0, 1).map_err(|_| "message lost")?;
+    ok!(send(
+        &b0,
+        b"",
+        Vec::from([ok!(a1.duplicate(Rights::SAME).map(Some))])
+    ));
+    end(&a1).unread(message);
+    check!(matches!(
+        end(&a1).read(0, 1),
+        Err(ReadError::Other(Error::Empty))
+    ));
+    // Without the message nobody has the other end, and what it held is gone.
+    check!(b0.object().header().signals.bits() & signals::PEER_CLOSED != 0);
+    Ok(())
+}
+
+/// The search for a cycle ends after a limited time, during which nobody else
+/// moves channel ends.
+pub fn cycle_limit() -> Outcome {
+    let [near, far] = pair()?;
+    let load = |count: usize| -> Outcome {
+        for _ in 0..count {
+            let [_, sent] = pair()?;
+            ok!(send(&near, b"", Vec::from([Some(sent)])));
+        }
+        Ok(())
+    };
+    let [there, _here] = pair()?;
+    let pass = |far: &Handle| -> Result<(), Error> {
+        send(&there, b"", Vec::from([Some(far.duplicate(Rights::SAME)?)]))
+    };
+    load(600)?;
+    let mut best = u64::MAX;
+    for _ in 0..100 {
+        let start = crate::arch::time::now();
+        ok!(pass(&far));
+        best = best.min(crate::arch::time::now() - start);
+    }
+    crate::log!("bench cycle-check-600-messages {best} ns");
+    load(100)?;
+    check!(pass(&far) == Err(Error::Full));
+    Ok(())
+}
+
 /// Dropping a long chain of channels queued in channels must not recurse.
 pub fn nesting() -> Outcome {
-    let [first, mut inner] = pair()?;
-    for _ in 0..900 {
-        let [near, far] = pair()?;
-        ok!(send(&near, b"", Vec::from([Some(inner)])));
-        inner = far;
+    let [mut near, outer] = pair()?;
+    for _ in 0..5000 {
+        let [next, far] = pair()?;
+        ok!(send(&near, b"", Vec::from([Some(far)])));
+        near = next;
     }
-    drop(inner);
-    check!(first.object().header().signals.bits() & signals::PEER_CLOSED != 0);
+    drop(outer);
+    check!(near.object().header().signals.bits() & signals::PEER_CLOSED != 0);
     Ok(())
 }
 
@@ -445,6 +495,17 @@ pub fn call() -> Outcome {
     ));
     drop(client);
     shared.done.wait(1)?;
+
+    // Our own end is closed between the lookup of the handle and the call.
+    let [client, _server] = pair()?;
+    let late = end(&client);
+    drop(client);
+    let message = ok!(Message::from_kernel(&[0; 4], Vec::new()));
+    let deadline = crate::arch::time::now() + 20_000_000;
+    check!(matches!(
+        late.call(message, deadline, None),
+        Err((Error::Cancelled, _))
+    ));
 
     // Nobody answers: timeout, and the end of the peer.
     let [client, server] = pair()?;
