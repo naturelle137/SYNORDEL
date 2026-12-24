@@ -138,12 +138,21 @@ fn the_index_follows_the_store() {
         system.run("Stelle Flügel wieder her").await;
         assert!(!system.desk.store.info(id).await.unwrap().recovery);
 
-        // Also over a restart of the store.
-        system.desk.store.restart();
-        time::sleep(Duration::from_millis(50)).await;
-        let other = system.desk.store.add("text/note", "Rumpf", "").await;
-        let plan = system.plan("Öffne Rumpf", None).await;
-        assert_eq!(plan.steps[0].arguments[0].value, Value::Object(other));
+        // Also over a restart of the store, at any moment of it.
+        let mut other = id;
+        for (round, wait) in [50, 0, 1, 2, 4, 8, 12, 20].into_iter().enumerate() {
+            system.desk.store.restart();
+            time::sleep(Duration::from_millis(wait)).await;
+            let name = format!("Rumpf {}", ["A", "B", "C", "D", "E", "F", "G", "H"][round]);
+            other = system.desk.store.add("text/note", &name, "").await;
+            if wait == 0 {
+                // The service has not heard of the end yet: nobody can know.
+                time::sleep(Duration::from_millis(5)).await;
+            }
+            let plan = system.plan(&format!("Öffne „{name}“"), None).await;
+            assert_eq!(plan.steps[0].arguments[0].value, Value::Object(other));
+        }
+        assert_ne!(other, id);
         // And `this` is what the user looks at.
         let plan = system.plan("Dupliziere das", Some(id)).await;
         assert_eq!(plan.steps[0].arguments[0].value, Value::Object(id));

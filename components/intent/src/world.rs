@@ -23,8 +23,9 @@ const MAX_OBJECTS: u32 = 50_000;
 const MANY: usize = 400;
 /// Changes often come in groups.
 const PAUSE: Duration = Duration::from_millis(5);
-/// How long an interpretation waits for changes that were just made.
-const SETTLE: Duration = Duration::from_millis(500);
+/// How long an interpretation waits for changes that were just made. Normally
+/// some milliseconds; an answer from an old index is worse than a late one.
+const SETTLE: Duration = Duration::from_secs(3);
 /// Objects a search by content can find.
 const MOST_FOUND: usize = 1000;
 
@@ -112,6 +113,8 @@ impl World {
                 }
             };
             exec::select(listen, self.update(&store)).await;
+            // From now on the index is old, not only when the store is back.
+            self.stale.set(true);
             self.busy.set(false);
             time::sleep(Duration::from_millis(10)).await;
         }
