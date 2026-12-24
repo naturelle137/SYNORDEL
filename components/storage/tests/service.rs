@@ -609,6 +609,14 @@ fn drafts_do_not_end_the_undo_of_actions() {
             let draft = text("draft", &round.to_string());
             object.set_property(&draft).await.unwrap();
         }
+        // Nor what the desktop notes about its windows.
+        for round in 0..1100 {
+            let places = store.begin(Origin::System, "shell", "").await.unwrap();
+            let places = places.into_client();
+            let views = text("views", &round.to_string());
+            places.set_property(id, &views).await.unwrap();
+            assert_eq!(places.commit().await.unwrap().undo, 0);
+        }
         store.undo(token, Origin::User, "", "").await.unwrap();
         assert!(!store.info(moved).await.unwrap().recovery);
     });

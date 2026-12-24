@@ -211,7 +211,12 @@ impl object_store::Server for Service {
         author: String,
         message: String,
     ) -> Result<ClientEnd<Transaction>> {
-        let cause = Cause::new(convert::origin(origin), self.author(author), message);
+        let housekeeping = origin == Origin::System;
+        let mut cause = Cause::new(convert::origin(origin), self.author(author), message);
+        if housekeeping {
+            // Such as the places of windows, written all the time.
+            cause = cause.without_undo();
+        }
         let (client, server) = pair::<Transaction>().map_err(|_| StoreError::Device)?;
         let changes = Changes {
             vault: self.vault.clone(),

@@ -35,8 +35,9 @@ are finished, and mounting flushes, so an end at any moment costs nothing that
 was answered.
 
 `Transaction` and `undo` return tokens, the last 1000 of them can be used.
-Other changes return none and are not recorded, so drafts of an editor push out
-no token of an action.
+Other changes and transactions of origin `System` return none and are not
+recorded, so drafts of an editor and the places of windows push out no token of
+an action.
 
 Memory: content handed out is charged to this service until the client lets go
 of it; `content` fails with `Invalid` before the engine lacks memory. Four

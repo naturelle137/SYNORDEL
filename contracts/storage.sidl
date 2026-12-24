@@ -106,6 +106,8 @@ contract synordel.storage.ObjectStore version 1 {
     /// Erases permanently. Only objects in Recovery.
     method erase(id: ObjectId) ! StoreError;
     /// Several changes that become visible and durable together or not at all.
+    /// With origin `System`, for what components keep for themselves, they
+    /// cannot be undone, so that they push out no token of an action.
     method begin(origin: Origin, author: string, message: string) -> client<Transaction> ! StoreError;
     /// Names the current state of the whole store.
     method snapshot(name: string) -> u64 ! StoreError;
@@ -172,7 +174,7 @@ contract synordel.storage.Transaction version 1 {
     method unrelate(source: ObjectId, target: ObjectId, kind: string) ! StoreError;
     method set_recovery(id: ObjectId, recovery: bool) ! StoreError;
     /// Applies everything atomically; returns the new store generation and
-    /// a token for `undo`.
+    /// a token for `undo`, 0 if there is nothing to undo.
     method commit() -> (generation: u64, undo: u64) ! StoreError;
     method abort();
     /// As in `DataObject`, but undone together with the rest.
