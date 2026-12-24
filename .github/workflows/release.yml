@@ -28,6 +28,7 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
           sudo udevadm settle
+          grep -m1 'model name' /proc/cpuinfo
       - run: scripts/release.sh
       - name: Start the package as a user does
         run: |
