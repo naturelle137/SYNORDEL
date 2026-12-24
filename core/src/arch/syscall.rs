@@ -78,7 +78,10 @@ pub fn init() {
     // SAFETY: selectors match the table loaded by `gdt`, the entry point is
     // prepared for the masked flags.
     unsafe {
-        let user_base = u64::from(gdt::USER_DATA & !3) - 8;
+        // With the privilege bits: `sysret` of Intel sets them in both
+        // selectors, that of AMD leaves them as they are for the stack. The
+        // next `iretq` to ring 3 would fault in the kernel.
+        let user_base = u64::from(gdt::USER_DATA) - 8;
         cpu::wrmsr(
             msr::STAR,
             user_base << 48 | u64::from(gdt::KERNEL_CODE) << 32,
@@ -88,6 +91,14 @@ pub fn init() {
         cpu::wrmsr(msr::SFMASK, ENTRY_MASK);
         cpu::wrmsr(msr::EFER, cpu::rdmsr(msr::EFER) | 1);
     }
+}
+
+/// Whether `sysret` makes exactly the ring 3 selectors on processors of every
+/// maker, computed as AMD does.
+pub fn returns_to_ring_3() -> bool {
+    // SAFETY: `init` has programmed the register.
+    let base = unsafe { cpu::rdmsr(msr::STAR) } >> 48;
+    base + 8 == u64::from(gdt::USER_DATA) && base + 16 == u64::from(gdt::USER_CODE)
 }
 
 /// First entry of a thread into ring 3 with all other registers cleared.

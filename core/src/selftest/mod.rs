@@ -8,7 +8,7 @@ mod scheduling;
 use alloc::sync::Arc;
 use core::sync::atomic::{AtomicU32, Ordering};
 
-use crate::arch::acpi;
+use crate::arch::{acpi, syscall};
 use crate::mm::memory::Account;
 use crate::object;
 use crate::random;
@@ -47,6 +47,13 @@ const TESTS: &[(&str, Test)] = &[
             Ok(())
         } else {
             Err("search")
+        }
+    }),
+    ("syscall-return", || {
+        if syscall::returns_to_ring_3() {
+            Ok(())
+        } else {
+            Err("privilege bits of the selectors")
         }
     }),
     ("random-vector", || {

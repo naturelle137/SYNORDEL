@@ -58,6 +58,8 @@ jobs:
             sudo udevadm settle
           fi
           ls -l /dev/kvm || echo "no KVM"
+          # Intel and AMD differ in details that only one of them forgives.
+          grep -m1 'model name' /proc/cpuinfo
       - run: scripts/check.sh image boot
       - uses: actions/upload-artifact@v7
         if: always()

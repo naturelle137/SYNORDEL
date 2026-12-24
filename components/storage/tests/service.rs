@@ -424,8 +424,13 @@ fn drivers_come_and_go() {
         let service = start(&[&disk], "de");
         let store = open(&service).await;
         let stop = Cell::new(false);
+        let rounds = [const { Cell::new(0) }; 4];
         let ends = async {
-            for round in 0..60 {
+            // On a slow machine longer, until everybody has got something done.
+            for round in 0.. {
+                if round >= 60 && rounds.iter().all(|done| done.get() > 3) {
+                    break;
+                }
                 sleep(Duration::from_millis(3 + round % 7)).await;
                 if round % 10 == 0 {
                     // One that needs a while to come back
@@ -440,7 +445,7 @@ fn drivers_come_and_go() {
             stop.set(true);
         };
         let work = join_all((0..4u64).map(|who| {
-            let (store, stop) = (&store, &stop);
+            let (store, stop, done) = (&store, &stop, &rounds[who as usize]);
             async move {
                 let id = note(store, &format!("Arbeiter {who}"), b"").await;
                 let object = capability(store, id).await;
@@ -457,6 +462,7 @@ fn drivers_come_and_go() {
                     let read = object.read(size / 2, 1000).await.unwrap();
                     let start = data.len() / 2;
                     assert!(read == data[start..(start + 1000).min(data.len())]);
+                    done.set(round);
                 }
                 (id, who, round)
             }
@@ -469,7 +475,6 @@ fn drivers_come_and_go() {
             let store = open(&start(&[&disk], "de")).await;
             assert_eq!(store.verify().await.unwrap(), 0);
             for (id, who, round) in &work {
-                assert!(*round > 3, "{round}");
                 let data = sample(50_000 * *who as usize + 100, who * 1000 + round);
                 let content = capability(&store, *id).await.content(None).await.unwrap();
                 let mut back = vec![0; data.len()];
