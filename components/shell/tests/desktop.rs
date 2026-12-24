@@ -6,10 +6,12 @@ mod common;
 use std::time::Duration;
 
 use common::{Setup, World};
+use synordel_appkit::query_all;
 use synordel_contracts::common::{Origin, Property, Value};
 use synordel_contracts::compositor::ShellControl;
+use synordel_contracts::storage::Query;
 use synordel_contracts::storage::object_store::Access;
-use synordel_rt::exec::block_on;
+use synordel_rt::exec::{block_on, join, yield_now};
 use synordel_rt::time::sleep;
 use synordel_teststore::TestStore;
 
@@ -463,6 +465,47 @@ fn many_and_large_members_keep_their_places() {
             })
             .await;
         assert!(stored().await.starts_with(&lines), "{}", stored().await);
+    });
+}
+
+/// While a long list is read the last object changes and becomes the first.
+#[test]
+fn a_change_meanwhile_hides_no_member() {
+    block_on(async {
+        let store = TestStore::new().await;
+        let mut last = Vec::new();
+        for index in 0..60 {
+            last.push(store.add("text/note", &format!("{index}"), "").await);
+        }
+        let query = Query {
+            kinds: vec!["text/note".into()],
+            ..Query::default()
+        };
+        let access = Access {
+            write: true,
+            ..Access::default()
+        };
+        let changed = Property {
+            name: "draft".into(),
+            value: Value::Int(1),
+        };
+        for (pause, object) in last.into_iter().enumerate().take(40) {
+            let (client, other) = (store.client(), store.client());
+            let opened = other.open(object, access, "note").await.unwrap();
+            let opened = opened.into_client();
+            let change = async {
+                // At every moment of the reading once.
+                for _ in 0..pause {
+                    yield_now().await;
+                }
+                opened.set_property(&changed).await.unwrap();
+            };
+            let (found, ()) = join(query_all(&client, &query), change).await;
+            let mut ids: Vec<_> = found.unwrap().iter().map(|info| info.id).collect();
+            ids.sort();
+            ids.dedup();
+            assert_eq!(ids.len(), 60, "after {pause}");
+        }
     });
 }
 

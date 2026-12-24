@@ -1,5 +1,6 @@
 //! Objects as every application shows them.
 
+use alloc::collections::BTreeSet;
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -10,18 +11,36 @@ use synordel_ui::{Cx, Element, ElementExt, TextRole, Tone, icon, row, text};
 
 use crate::texts::Texts;
 
-/// All objects that match, however many messages that takes.
+/// Attempts to read a list that changes meanwhile.
+const ATTEMPTS: usize = 5;
+
+/// All objects that match, each once, however many messages that takes.
 pub async fn query_all(
     store: &object_store::Client,
     query: &Query,
 ) -> Result<Vec<ObjectInfo>, CallError<StoreError>> {
-    let mut found = Vec::new();
-    loop {
-        let page = store.query_page(query, found.len() as u32).await?;
-        let is_empty = page.objects.is_empty();
-        found.extend(page.objects);
-        if !page.more || is_empty {
-            return Ok(found);
+    let mut attempts = 1;
+    'read: loop {
+        let mut found = Vec::new();
+        let mut known = BTreeSet::new();
+        let mut skip = 0;
+        loop {
+            let page = store.query_page(query, skip).await?;
+            let is_last = !page.more || page.objects.is_empty();
+            skip += page.objects.len() as u32;
+            for object in page.objects {
+                if known.insert(object.id) {
+                    found.push(object);
+                } else if attempts < ATTEMPTS {
+                    // The newest are first: one has changed since the page
+                    // before and moved there, so it is missing here.
+                    attempts += 1;
+                    continue 'read;
+                }
+            }
+            if is_last {
+                return Ok(found);
+            }
         }
     }
 }
