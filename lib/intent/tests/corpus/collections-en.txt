@@ -7,6 +7,15 @@ Remove the note from Rezepte => collection.remove(object=Apfelkuchen Rezept, col
 Take the note out of Werkbank => collection.remove(object=Hobel, collection=Werkbank)
 [Ideen] Remove the note from Rezepte => collection.remove(object=Apfelkuchen Rezept, collection=Rezepte)
 Delete the note in Rezepte => object.discard(object=Apfelkuchen Rezept)
+Remove all notes from Reisen and also Rezepte => -
+Remove all notes from Reisen and Rezpte => -
+Remove Einkauf from Reisen and Rezpte => collection.remove(object=Einkauf, collection=Reisen); collection.remove(object=Einkauf, collection=Rezepte)
+Remove Einkauf out of Reisen and Rezpte => collection.remove(object=Einkauf, collection=Reisen); collection.remove(object=Einkauf, collection=Rezepte)
+Remove all notes from Reisen and Doppelt => -
+Remove all notes from Doppelt and Werkbank => -
+Delete all notes in Arbeit and Ideen and Rezpte => -
+Take the note out of Werkbank and Rezpte => -
+Remove all notes from Reisen and the collection Rezepte => object.discard(object=[Einkauf, Urlaubsplan, Rezepte])
 Remove all notes from Doppelt => collection.remove(object=Erste, collection=Doppelt)
 Delete everything about Rom => object.discard(object=[Urlaubsplan, Romreise, Packliste])
 Empty the trash => object.erase(object=[Alte Liste, Entwurf, Old Draft, Altes Projekt])

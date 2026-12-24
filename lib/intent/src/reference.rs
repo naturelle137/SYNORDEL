@@ -753,7 +753,8 @@ fn list(
             return Some(Err(Missing::Several(raw(text, part)).into()));
         }
         meanings = more;
-        scoped |= describe(text, part, scope).is_ok_and(|filter| filter.collection.is_some());
+        scoped |= says_where(part)
+            || describe(text, part, scope).is_ok_and(|filter| filter.collection.is_some());
     }
     Some(Ok(meanings))
 }
@@ -1090,6 +1091,14 @@ const LINKS: &[&str] = &[
     "die", "which", "that",
 ];
 const IN: &[&str] = &["in", "im", "aus", "from", "inside", "innerhalb"];
+
+/// `Einkauf aus Reisen`: whether or not the place is one, a name after it is
+/// easily meant as another.
+pub fn says_where(tokens: &[Token]) -> bool {
+    tokens
+        .iter()
+        .any(|token| token.is_any(IN) || token.is_any(&["von", "of", "out"]))
+}
 
 const AND: &[&str] = &["und", "and", ",", "sowie", "&"];
 

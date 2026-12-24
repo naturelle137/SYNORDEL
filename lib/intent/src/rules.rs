@@ -54,7 +54,7 @@ struct Draft {
     made: Vec<(String, Option<String>, u8)>,
     /// Meanings of a name that are not followed.
     others: u32,
-    /// The last objects were those in a collection.
+    /// A collection was named to say where the objects are.
     scoped: bool,
 }
 
@@ -520,6 +520,9 @@ impl Rules<'_> {
                     !steps.iter().any(|step| self.takes_collection(step))
                 });
             }
+            // `… in A und Ideen und B`: B still follows A.
+            out.iter_mut()
+                .for_each(|draft| draft.scoped |= before.scoped);
             out.iter_mut().for_each(|draft| draft.rank -= 12);
         }
         out
@@ -736,9 +739,18 @@ impl Rules<'_> {
                     });
                 }
             }
+            // `aus A` is a slot of its own when something is taken out of A.
+            let placed = arguments.iter().any(|argument| {
+                action.parameters.iter().any(|parameter| {
+                    parameter.name == argument.name
+                        && parameter.kinds.iter().any(|kind| kind == COLLECTION)
+                })
+            });
             let within = within.as_ref();
-            if let Some(draft) = self.complete(draft, pattern.action, (arguments, within), progress)
+            if let Some(mut draft) =
+                self.complete(draft, pattern.action, (arguments, within), progress)
             {
+                draft.scoped |= placed;
                 out.push(draft);
             }
         }
@@ -1161,8 +1173,16 @@ impl Rules<'_> {
             changes,
         };
         let found = resolve(self.goal.text, slot, &want, &scope);
-        let scoped = crate::reference::describe(self.goal.text, trimmed(slot), &scope)
-            .is_ok_and(|filter| filter.collection.is_some());
+        let placed = |words: &[Token]| {
+            crate::reference::describe(self.goal.text, trimmed(words), &scope)
+                .is_ok_and(|filter| filter.collection.is_some())
+        };
+        // In a list, `alle Notizen in A und C`, any item may say it.
+        let scoped = crate::reference::says_where(slot)
+            || placed(slot)
+            || slot
+                .split(|token| token.is_any(JOINTS))
+                .any(|item| !item.is_empty() && placed(item));
         let creator = Some(parameter.creator.as_str())
             .filter(|creator| !creator.is_empty() && mode != Mode::Existing);
         let mut out = Vec::new();

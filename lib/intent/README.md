@@ -70,9 +70,10 @@ word begins them (`Romreise`).
 
 Collections:
 
-- `alle Notizen in A und B` takes the notes of both. A further part is a
-  collection to change only if it is called one (`und die Sammlung B`). A
-  misspelled or ambiguous further collection is refused.
+- `alle Notizen in A und B` takes the notes of both. Once the goal says where
+  from (`aus A`, `out of A`), with any verb, a further part is a collection to
+  change only if it is called one (`und die Sammlung B`). A misspelled or
+  ambiguous further collection is refused.
 - `Entferne die Notiz aus X` takes the note out of X: the one in view if it is
   in X, else one of those in X.
 - With two collections of one name, each plan takes out of one what is in it.

@@ -20,6 +20,20 @@ Nimm die Notiz aus Werkbank heraus => collection.remove(object=Hobel, collection
 Entferne die Notiz Einkauf aus Reisen => collection.remove(object=Einkauf, collection=Reisen)
 Lösche die Notiz aus Rezepte => object.discard(object=Apfelkuchen Rezept)
 Entferne die Notiz aus Archiv => -
+# --- a second name after `aus X` never takes a collection away
+Entferne alle Notizen aus Reisen und Rezpte => -
+Entferne Einkauf aus Reisen und Rezpte => collection.remove(object=Einkauf, collection=Reisen); collection.remove(object=Einkauf, collection=Rezepte)
+Entferne Einkauf von Reisen und Rezpte => collection.remove(object=Einkauf, collection=Reisen); collection.remove(object=Einkauf, collection=Rezepte)
+Entferne alle Notizen aus Reisen und auch Rezepte => -
+Entferne alle Notizen aus Reisen und also Rezepte => -
+Entferne alle Notizen aus Reisen und Doppelt => -
+Entferne alle Notizen aus Doppelt und Werkbank => -
+Entferne die Notiz aus Reisen und Rezpte => -
+Entferne alle Notizen aus Reisen und Ideen und Rezpte => -
+Lösche alle Notizen in Arbeit und Ideen und Rezpte => -
+Nimm die Notiz aus Werkbank und Rezpte heraus => -
+Alle Notizen aus Reisen und Rezpte entfernen => -
+Entferne alle Notizen aus Reisen und die Sammlung Rezepte => object.discard(object=[Einkauf, Urlaubsplan, Rezepte])
 # --- two of one name
 Entferne alle Notizen aus Doppelt => collection.remove(object=Erste, collection=Doppelt)
 # --- whole words
