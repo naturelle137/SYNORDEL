@@ -33,7 +33,8 @@ completion and argument checks are shared.
 - Irreversible actions wait for the consent of the user in the dialog of the
   desktop.
 - History: object of kind `console/history`, one command per line, written two
-  seconds after the last command and on closing.
+  seconds after the last command and on closing. The newest 1000 commands within
+  48 KiB; a command over 4 KiB is not kept.
 
 ## Tests
 

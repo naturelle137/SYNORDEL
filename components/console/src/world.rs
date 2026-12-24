@@ -70,8 +70,11 @@ pub trait World {
 
 /// Kind of the object with the commands of earlier sessions.
 pub const HISTORY: &str = "console/history";
-/// Commands kept.
+/// Commands kept, and their bytes: they are written with one message.
 const KEPT: usize = 1000;
+const KEPT_BYTES: usize = 48 << 10;
+/// A longer command is not kept, it would push out all the others.
+const LONGEST: usize = 4 << 10;
 /// Objects a command works on at most.
 const OBJECTS: usize = 20_000;
 /// Bytes of one answer to `read`.
@@ -173,10 +176,17 @@ async fn reason(
     }
 }
 
-/// Commands as the content of an object: one for each line.
+/// The newest commands as the content of an object: one for each line.
 fn encode(lines: &[String]) -> Vec<u8> {
+    let mut size = 0;
+    let short = lines.iter().rev().filter(|line| line.len() <= LONGEST);
+    let newest = short.take(KEPT).take_while(|line| {
+        size += line.len() + 1;
+        size <= KEPT_BYTES
+    });
+    let newest: Vec<&String> = newest.collect();
     let mut content = String::new();
-    for line in lines {
+    for line in newest.into_iter().rev() {
         content.extend(line.chars().map(|c| if c.is_control() { ' ' } else { c }));
         content.push('\n');
     }
@@ -467,8 +477,7 @@ impl World for Services {
                 let base = object.info().await.map_err(explain)?.head;
                 let mut all = decode(&read_all(&object, 1 << 20).await.map_err(explain)?);
                 all.extend(lines.iter().cloned());
-                let old = all.len().saturating_sub(KEPT);
-                match object.commit(base, &encode(&all[old..]), "").await {
+                match object.commit(base, &encode(&all), "").await {
                     Err(CallError::Service(StoreError::Conflict)) => continue,
                     result => return result.map(drop).map_err(explain),
                 }
@@ -487,5 +496,25 @@ mod tests {
         let lines = Vec::from([String::from("objects \"a\nb\""), String::from("count")]);
         assert_eq!(decode(&encode(&lines)), ["objects \"a b\"", "count"]);
         assert_eq!(decode(b"\xff\n\n x"), ["\u{fffd}", " x"]);
+    }
+
+    #[test]
+    fn the_history_always_fits_into_a_message() {
+        let line = |number: usize, length: usize| format!("{number:04}{}", "x".repeat(length - 4));
+        let long: Vec<String> = (0..1500).map(|number| line(number, 100)).collect();
+        let content = encode(&long);
+        assert!(content.len() <= KEPT_BYTES);
+        let kept = decode(&content);
+        // The newest ones, and as many as there is room for.
+        assert_eq!(kept.len(), KEPT_BYTES / 101);
+        assert_eq!(kept[..], long[1500 - kept.len()..]);
+
+        let short: Vec<String> = (0..1500).map(|number| line(number, 8)).collect();
+        assert_eq!(decode(&encode(&short))[..], short[500..]);
+
+        // One endless command does not push out the others.
+        let mut mixed = short[..3].to_vec();
+        mixed.insert(1, line(0, 70_000));
+        assert_eq!(decode(&encode(&mixed))[..], short[..3]);
     }
 }
