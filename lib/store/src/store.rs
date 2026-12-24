@@ -8,7 +8,7 @@ use alloc::vec::Vec;
 use crate::content::{Body, ContentWriter, StagedContent};
 use crate::error::{Error, Result};
 use crate::gc::Progress;
-use crate::inner::{DeviceInfo, FormatOptions, Inner, Options, ReadGuard};
+use crate::inner::{Condition, DeviceInfo, FormatOptions, Inner, Options, ReadGuard};
 use crate::io::{BLOCK_SIZE, BlockIo, Environment};
 use crate::ops::{
     NewObject, check, check_branch, check_cause, check_kind, check_name, check_properties,
@@ -88,6 +88,11 @@ impl<B: BlockIo> Store<B> {
             generation: state.generation,
             time: state.time,
         }
+    }
+
+    /// What mounting found out about the device.
+    pub fn condition(&self) -> Condition {
+        self.inner.condition
     }
 
     /// The block device below.

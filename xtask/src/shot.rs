@@ -10,6 +10,7 @@ use clap::Args;
 use serde_json::{Value, json};
 use synordel_boot::config::{BootConfig, Tries};
 
+use crate::gpt;
 use crate::keyboard::{self, Chord, Layout};
 use crate::qemu::is_success;
 use crate::session::{MachineOptions, Session};
@@ -73,6 +74,10 @@ pub struct Options {
     /// Keep this data disk (created if missing) instead of an empty one.
     #[arg(long, value_name = "FILE")]
     data: Option<PathBuf>,
+    /// Make a block of 4 KiB of the store unreadable, such as 0 or 16 for a
+    /// superblock; repeatable. See `docs/store-format.md`.
+    #[arg(long, value_name = "BLOCK")]
+    bad_block: Vec<u64>,
     /// Command line for kernel and init.
     #[arg(long)]
     cmdline: Option<String>,
@@ -208,6 +213,11 @@ pub fn shot(options: &Options) -> Result<()> {
     let mut session = options.machine.session("shot", &image);
     session.command_line = options.cmdline.clone();
     session.data = options.data.clone();
+    session.unreadable = options
+        .bad_block
+        .iter()
+        .map(|&b| gpt::store_sector(b))
+        .collect();
     let mut session = Session::start(&session)?;
     let path = out.join("serial.log");
     let mut result = play(

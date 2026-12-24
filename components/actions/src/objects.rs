@@ -10,12 +10,13 @@ use synordel_contracts::CallError;
 use synordel_contracts::common::{ObjectId, Origin, Property, Value};
 use synordel_contracts::components::Components;
 use synordel_contracts::components::components::ComponentError;
+use synordel_contracts::content::{fetch, query_all};
 use synordel_contracts::storage::object_store::{self, Access};
 use synordel_contracts::storage::{
     ObjectInfo, ObjectStore, Query, Relation, StoreError, VersionId, VersionInfo, data_object,
     transaction,
 };
-use synordel_rt::{Access as MapAccess, Service};
+use synordel_rt::Service;
 
 use crate::call::{Call, Done};
 use crate::catalogue::{COLLECTION, NOTE};
@@ -25,6 +26,8 @@ pub const CONTAINS: &str = "contains";
 const TAGS: &str = "tags";
 /// Relation made by `object.relate` without a kind.
 const RELATED: &str = "related";
+/// Largest content that is copied.
+const LARGEST: u64 = 128 << 20;
 /// Content that is copied inside of a message.
 const SMALL: u64 = 16 << 10;
 /// Longest text that lines can be added to: a transaction takes it as part of a
@@ -235,15 +238,13 @@ impl Objects {
             }
         }
         let object = self.open(call, id).await?;
-        let content = object.content(Some(info.head)).await;
-        let content = content.map_err(|error| call.failure(error))?;
-        let small = content.size <= SMALL;
-        let mut bytes = alloc::vec![0; if small { content.size as usize } else { 0 }];
+        let content = fetch(&object, Some(info.head), LARGEST).await;
+        let (data, size) = content.map_err(|error| call.failure(error))?;
+        let data = data.ok_or_else(|| Failure::failed(texts.problem_storage()))?;
+        let small = size <= SMALL;
+        let mut bytes = alloc::vec![0; if small { size as usize } else { 0 }];
         if small {
-            let read = content
-                .data
-                .map(MapAccess::Read)
-                .and_then(|mapping| mapping.read_bytes(0, &mut bytes));
+            let read = data.read(0, &mut bytes);
             read.map_err(|_| Failure::failed(texts.problem_storage()))?;
         }
         let mut done = self
@@ -268,7 +269,7 @@ impl Objects {
             let filled = async {
                 let object = self.open(call, copy).await?;
                 let head = object.info().await.map_err(|e| call.failure(e))?.head;
-                let written = object.commit_memory(head, content.data, content.size, "");
+                let written = object.commit_memory(head, data, size, "");
                 written.await.map_err(|error| call.failure(error))
             };
             if let Err(failure) = filled.await {
@@ -298,13 +299,15 @@ impl Objects {
         let mut attempt = 1;
         loop {
             let head = object.info().await.map_err(|e| call.failure(e))?.head;
-            let content = object.content(Some(head)).await;
-            let content = content.map_err(|error| call.failure(error))?;
-            if content.size as usize + line.len() > EDITABLE {
-                return Err(Failure::failed(texts.append_long(call.name(id))));
+            let content = fetch(&object, Some(head), EDITABLE as u64).await;
+            let (data, size) = content.map_err(|error| call.failure(error))?;
+            let too_long = || Failure::failed(texts.append_long(call.name(id)));
+            let data = data.ok_or_else(too_long)?;
+            if size as usize + line.len() > EDITABLE {
+                return Err(too_long());
             }
-            let mut bytes = alloc::vec![0; content.size as usize];
-            let read = content.data.read(0, &mut bytes);
+            let mut bytes = alloc::vec![0; size as usize];
+            let read = data.read(0, &mut bytes);
             read.map_err(|_| Failure::failed(texts.problem_storage()))?;
             let text = String::from_utf8(bytes);
             let mut text = text.map_err(|_| Failure::failed(texts.problem_kind(call.name(id))))?;
@@ -826,27 +829,19 @@ impl Objects {
         };
         let (from, to) = (arguments.time("from"), arguments.time("to"));
         let tag = arguments.text("tag");
-        let mut found = Vec::new();
-        let mut skip = 0;
-        while found.len() < limit {
-            let page = store.query_page(&query, skip).await;
-            let page = page.map_err(|error| call.failure(error))?;
-            skip += page.objects.len() as u32;
-            let fits = |info: &&ObjectInfo| {
-                let internal = info.kind.starts_with("system/") && info.kind != COLLECTION;
-                let within = |time: i64| {
-                    from.is_none_or(|from| time >= from) && to.is_none_or(|to| time < to)
-                };
-                !internal
-                    && (!recovery || info.recovery)
-                    && (within(info.created) || within(info.modified))
-                    && tag.is_none_or(|tag| tags(info).iter().any(|own| same_tag(own, tag)))
-            };
-            found.extend(page.objects.iter().filter(fits).map(|info| info.id));
-            if !page.more || page.objects.is_empty() {
-                break;
-            }
-        }
+        let all = query_all(&store, &query, usize::MAX).await;
+        let all = all.map_err(|error| call.failure(error))?;
+        let fits = |info: &&ObjectInfo| {
+            let internal = info.kind.starts_with("system/") && info.kind != COLLECTION;
+            let within =
+                |time: i64| from.is_none_or(|from| time >= from) && to.is_none_or(|to| time < to);
+            !internal
+                && (!recovery || info.recovery)
+                && (within(info.created) || within(info.modified))
+                && tag.is_none_or(|tag| tags(info).iter().any(|own| same_tag(own, tag)))
+        };
+        let found = all.iter().filter(fits).map(|info| info.id);
+        let mut found: Vec<ObjectId> = found.collect();
         found.truncate(limit);
         let texts = call.texts();
         let summary = match arguments.text("text").map(str::trim) {

@@ -5,6 +5,7 @@ use alloc::vec::Vec;
 use synordel_contracts::common as wire;
 use synordel_contracts::storage as contract;
 use synordel_contracts::storage::StoreError;
+use synordel_contracts::storage::object_store::Health;
 use synordel_store as store;
 use synordel_store::Error;
 
@@ -192,4 +193,12 @@ pub fn fitting<T: Clone + synordel_idl::wire::Encode>(items: Vec<T>) -> (Vec<T>,
     let mut items = items;
     items.truncate(count);
     (items, all)
+}
+
+pub fn health(condition: synordel_store::Condition) -> Health {
+    match condition {
+        synordel_store::Condition::Sound => Health::Good,
+        synordel_store::Condition::Repaired => Health::BadSector,
+        synordel_store::Condition::ReadOnly => Health::ReadOnly,
+    }
 }

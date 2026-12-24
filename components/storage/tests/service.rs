@@ -5,10 +5,10 @@ mod common;
 use std::cell::Cell;
 use std::rc::Rc;
 
-use common::{Disk, eventually, find, open, run, start};
+use common::{Disk, FIRST, content, eventually, find, names, open, run, start};
 use synordel_contracts::CallError;
 use synordel_contracts::common::{ObjectId, Origin, Property, Value};
-use synordel_contracts::storage::object_store::{self, Access};
+use synordel_contracts::storage::object_store::{self, Access, Health, Place};
 use synordel_contracts::storage::{Query, Relation, StoreError, data_object};
 use synordel_rt::Memory;
 use synordel_rt::exec::{join, join_all};
@@ -79,11 +79,10 @@ fn one_object() {
         assert_eq!(object.read(100, 100).await.unwrap(), b"");
         assert_eq!(object.read(u64::MAX, u32::MAX).await.unwrap(), b"");
 
-        let old = object.content(Some(first.head)).await.unwrap();
-        assert_eq!(old.size, 3);
-        let mut bytes = [0; 3];
-        old.data.read(0, &mut bytes).unwrap();
-        assert_eq!(&bytes, b"one");
+        assert_eq!(content(&object, Some(first.head)).await, b"one");
+        // The store hands out no memory of its own.
+        let retired = object.content(None).await.map(drop);
+        assert_eq!(retired, refused(StoreError::Invalid));
 
         object.rename("Neu").await.unwrap();
         object.set_property(&text("color", "blue")).await.unwrap();
@@ -111,8 +110,8 @@ fn one_object() {
 
         // An empty object has empty content.
         let empty = note(&store, "Leer", b"").await;
-        let empty = capability(&store, empty).await.content(None).await.unwrap();
-        assert_eq!(empty.size, 0);
+        let empty = capability(&store, empty).await;
+        assert_eq!(content(&empty, None).await, b"");
     });
 }
 
@@ -153,7 +152,8 @@ fn capabilities_are_limited() {
             .unwrap()
             .into_client();
         assert_eq!(writer.read(0, 9).await, refused(denied));
-        assert_eq!(writer.content(None).await.map(drop), refused(denied));
+        let memory = Memory::create(16).unwrap();
+        assert_eq!(writer.content_into(None, memory).await, refused(denied));
         assert_eq!(writer.history().await, refused(denied));
         assert_eq!(writer.branches().await, refused(denied));
         assert!(writer.commit(head, b"two", "").await.is_ok());
@@ -194,10 +194,15 @@ fn large_content() {
 
         let store = open(&start(&[&disk], "de")).await;
         let object = capability(&store, id).await;
-        let content = object.content(None).await.unwrap();
-        let mut back = vec![0; data.len()];
-        content.data.read(0, &mut back).unwrap();
-        assert!(content.size == size && back == data);
+        let back = content(&object, None).await;
+        assert!(back.len() as u64 == size && back == data);
+        // Too little memory: the size, and nothing written.
+        let memory = Memory::create(4096).unwrap();
+        let own = memory.duplicate(synordel_rt::Rights::SAME).unwrap();
+        assert_eq!(object.content_into(None, own).await.unwrap(), size);
+        let mut bytes = [1; 4096];
+        memory.read(0, &mut bytes).unwrap();
+        assert_eq!(bytes, [0; 4096]);
         assert_eq!(
             object.read(777_777, 5000).await.unwrap(),
             data[777_777..782_777]
@@ -476,10 +481,7 @@ fn drivers_come_and_go() {
             assert_eq!(store.verify().await.unwrap(), 0);
             for (id, who, round) in &work {
                 let data = sample(50_000 * *who as usize + 100, who * 1000 + round);
-                let content = capability(&store, *id).await.content(None).await.unwrap();
-                let mut back = vec![0; data.len()];
-                content.data.read(0, &mut back).unwrap();
-                assert!(back == data);
+                assert!(content(&capability(&store, *id).await, None).await == data);
             }
         }
     });
@@ -624,5 +626,211 @@ fn drafts_do_not_end_the_undo_of_actions() {
         }
         store.undo(token, Origin::User, "", "").await.unwrap();
         assert!(!store.info(moved).await.unwrap().recovery);
+    });
+}
+
+/// The first sector of a block of the store on the test disk.
+fn sector(block: usize) -> usize {
+    FIRST + block * 8
+}
+
+#[test]
+fn a_sector_under_a_superblock_that_cannot_be_read() {
+    run(async {
+        for block in [0, 8, 16, 24] {
+            let disk = Disk::new(16);
+            let service = start(&[&disk], "de");
+            let store = open(&service).await;
+            note(&store, "Bleibt", b"here").await;
+            let all = names(&store).await;
+            assert_eq!(store.medium().await.unwrap().health, Health::Good);
+            service.terminate().await;
+
+            disk.unreadable.borrow_mut().push(sector(block));
+            let service = start(&[&disk], "de");
+            let store = open(&service).await;
+            let medium = store.medium().await.unwrap();
+            assert_eq!(
+                (medium.place, medium.health),
+                (Place::Disk, Health::BadSector),
+                "block {block}"
+            );
+            assert_eq!(names(&store).await, all, "block {block}");
+            note(&store, "Neu", b"more").await;
+            service.terminate().await;
+
+            // If the sector takes nothing either, the objects can be read.
+            disk.unwritable.borrow_mut().push(sector(block));
+            let store = open(&start(&[&disk], "de")).await;
+            let medium = store.medium().await.unwrap();
+            assert_eq!(medium.health, Health::ReadOnly, "block {block}");
+            let id = find(&store, "Bleibt").await.id;
+            let object = capability(&store, id).await;
+            assert_eq!(object.read(0, 9).await.unwrap(), b"here");
+            assert_eq!(object.rename("x").await, refused(StoreError::Device));
+        }
+    });
+}
+
+#[test]
+fn one_component_cannot_take_the_store() {
+    run(async {
+        let store = open(&start(&[], "de")).await;
+        let id = note(&store, "Test", b"").await;
+        let begin = async || store.begin(Origin::User, "", "").await;
+        let denied = StoreError::Denied;
+
+        let mut transactions = Vec::new();
+        for _ in 0..64 {
+            transactions.push(begin().await.unwrap().into_client());
+        }
+        assert_eq!(begin().await.map(drop), refused(denied));
+        // One that is gone makes room.
+        transactions.pop();
+        eventually("a free transaction", async || begin().await.is_ok()).await;
+        transactions.clear();
+
+        // All that waits to be committed, together.
+        let value = Property {
+            name: "data".into(),
+            value: Value::Bytes(vec![0; 40_000]),
+        };
+        let mut full = Vec::new();
+        let mut added = 0;
+        'fill: loop {
+            let changes = begin().await.unwrap().into_client();
+            loop {
+                match changes.set_property(id, &value).await {
+                    Ok(()) => added += 1,
+                    Err(CallError::Service(StoreError::Invalid)) => break,
+                    Err(error) => {
+                        assert_eq!(error, CallError::Service(denied));
+                        full.push(changes);
+                        break 'fill;
+                    }
+                }
+                assert!(added < 1000, "no limit");
+            }
+            full.push(changes);
+            assert!(full.len() < 16, "no limit");
+        }
+        assert!(full.len() >= 2 && added > 50, "{} {added}", full.len());
+        // Aborting gives it back.
+        for changes in &full {
+            changes.abort().await.unwrap();
+        }
+        let changes = begin().await.unwrap().into_client();
+        changes.set_property(id, &value).await.unwrap();
+        changes.commit().await.unwrap();
+
+        let mut objects = Vec::new();
+        for _ in 0..512 {
+            objects.push(capability(&store, id).await);
+        }
+        let more = store.open(id, ALL, "").await.map(drop);
+        assert_eq!(more, refused(denied));
+        objects.pop();
+        eventually("a free capability", async || {
+            store.open(id, ALL, "").await.is_ok()
+        })
+        .await;
+    });
+}
+
+#[test]
+fn pages_of_one_state() {
+    run(async {
+        let store = open(&start(&[], "de")).await;
+        let changes = store.begin(Origin::User, "", "").await.unwrap();
+        let changes = changes.into_client();
+        for index in 0..600 {
+            let name = format!("Eintrag {index}");
+            changes.create("text/entry", &name, b"", &[]).await.unwrap();
+        }
+        changes.commit().await.unwrap();
+        let query = Query {
+            kinds: vec!["text/entry".into()],
+            ..Query::default()
+        };
+        let first = store.query_at(&query, 0, 0).await.unwrap();
+        assert!(first.more);
+        let mut ids: Vec<ObjectId> = first.objects.iter().map(|o| o.id).collect();
+        // The last one of all moves to the front, another goes, one is new.
+        let all = synordel_contracts::content::query_all(&store, &query, usize::MAX);
+        let all = all.await.unwrap();
+        let last = all.last().unwrap().id;
+        capability(&store, last).await.rename("vorn").await.unwrap();
+        store
+            .set_recovery(all[all.len() - 2].id, true)
+            .await
+            .unwrap();
+        note_of_kind(&store, "text/entry").await;
+        let mut skip = ids.len() as u32;
+        loop {
+            let page = store.query_at(&query, skip, first.generation).await;
+            let page = page.unwrap();
+            assert_eq!(page.generation, first.generation);
+            ids.extend(page.objects.iter().map(|o| o.id));
+            skip = ids.len() as u32;
+            if !page.more {
+                break;
+            }
+        }
+        let mut expected: Vec<ObjectId> = all.iter().map(|o| o.id).collect();
+        ids.sort();
+        expected.sort();
+        assert_eq!(ids, expected);
+        // It was let go with the last page.
+        let late = store.query_at(&query, 0, first.generation).await;
+        assert_eq!(late.map(drop), refused(StoreError::Conflict));
+
+        // Only a few are kept for one component.
+        let mut held = Vec::new();
+        for _ in 0..5 {
+            held.push(store.query_at(&query, 0, 0).await.unwrap().generation);
+            note_of_kind(&store, "text/entry").await;
+        }
+        let oldest = store.query_at(&query, 1, held[0]).await;
+        assert_eq!(oldest.map(drop), refused(StoreError::Conflict));
+        assert!(store.query_at(&query, 1, held[1]).await.is_ok());
+    });
+}
+
+async fn note_of_kind(store: &object_store::Client, kind: &str) {
+    store
+        .create(kind, "noch einer", b"", &[], Origin::User, "")
+        .await
+        .unwrap();
+}
+
+#[test]
+fn pages_across_a_disk_that_fails() {
+    run(async {
+        let disk = Disk::new(64);
+        let store = open(&start(&[&disk], "de")).await;
+        let changes = store.begin(Origin::User, "", "").await.unwrap();
+        let changes = changes.into_client();
+        for index in 0..600 {
+            let name = format!("Eintrag {index}");
+            changes.create("text/entry", &name, b"", &[]).await.unwrap();
+        }
+        changes.commit().await.unwrap();
+        let query = Query {
+            kinds: vec!["text/entry".into()],
+            ..Query::default()
+        };
+        let first = store.query_at(&query, 0, 0).await.unwrap();
+        // A write that fails; the store is opened again.
+        disk.broken.set(true);
+        let id = first.objects[0].id;
+        let object = capability(&store, id).await;
+        assert_eq!(object.rename("x").await, refused(StoreError::Device));
+        disk.broken.set(false);
+        eventually("a working store", async || object.rename("x").await.is_ok()).await;
+        // The state is gone with the old one, and the whole result is there.
+        let next = store.query_at(&query, 256, first.generation).await;
+        assert_eq!(next.map(drop), refused(StoreError::Conflict));
+        let all = synordel_contracts::content::query_all(&store, &query, usize::MAX);
+        assert_eq!(all.await.unwrap().len(), 600);
     });
 }

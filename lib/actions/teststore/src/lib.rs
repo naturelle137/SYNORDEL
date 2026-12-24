@@ -9,10 +9,13 @@
 //! ```
 
 use std::cell::{Cell, RefCell};
+use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use synordel_contracts::common::{ObjectId, Origin, Property, Value};
-use synordel_contracts::storage::object_store::{Access, Medium, QueryPageResult, Snapshot, Stats};
+use synordel_contracts::storage::object_store::{
+    Access, Medium, QueryAtResult, QueryPageResult, Snapshot, Stats,
+};
 use synordel_contracts::storage::{
     DataObject, ObjectInfo, ObjectStore, Query, Relation, StoreError, Transaction, VersionId,
     VersionInfo, data_object, object_store, transaction,
@@ -49,6 +52,21 @@ struct Inner {
     connections: RefCell<Vec<JoinHandle<()>>>,
     /// All requests fail with `Device`.
     broken: Cell<bool>,
+    /// States of the pages of queries under way, by generation.
+    views: RefCell<BTreeMap<u64, Rc<View>>>,
+}
+
+type View = engine::View<engine::MemDisk>;
+
+/// The page of `found` from `skip` on and whether there is more.
+fn page(found: Vec<engine::ObjectInfo>, skip: u32) -> (Vec<ObjectInfo>, bool) {
+    // Small, so that clients have to ask again.
+    const PAGE: usize = 50;
+    let rest = found.get(skip as usize..).unwrap_or_default().iter();
+    let left = rest.len();
+    let objects = fitting(rest.take(PAGE).cloned().map(info).collect());
+    let more = objects.len() < left;
+    (objects, more)
 }
 
 fn error(error: engine::Error) -> StoreError {
@@ -240,6 +258,7 @@ impl TestStore {
                 clients: RefCell::default(),
                 connections: RefCell::default(),
                 broken: Cell::new(false),
+                views: RefCell::default(),
             }),
         }
     }
@@ -587,16 +606,35 @@ impl object_store::Server for TestStore {
         request: Query,
         skip: u32,
     ) -> Reply<QueryPageResult> {
-        // Small, so that clients have to ask again.
-        const PAGE: usize = 50;
         let found = self.engine()?.query(&query(request)).await;
-        let found = found.map_err(error)?;
-        let rest = found.get(skip as usize..).unwrap_or_default().iter();
-        let left = rest.len();
-        let objects = fitting(rest.take(PAGE).cloned().map(info).collect());
-        Ok(QueryPageResult {
-            more: objects.len() < left,
+        let (objects, more) = page(found.map_err(error)?, skip);
+        Ok(QueryPageResult { objects, more })
+    }
+
+    async fn query_at(
+        &self,
+        _: &object_store::Context,
+        request: Query,
+        skip: u32,
+        generation: u64,
+    ) -> Reply<QueryAtResult> {
+        let view = match generation {
+            0 => Rc::new(self.engine()?.view()),
+            _ => {
+                let held = self.inner.views.borrow().get(&generation).cloned();
+                held.ok_or(StoreError::Conflict)?
+            }
+        };
+        let found = view.query(&query(request)).await.map_err(error)?;
+        let generation = view.generation();
+        let (objects, more) = page(found, skip);
+        if more {
+            self.inner.views.borrow_mut().insert(generation, view);
+        }
+        Ok(QueryAtResult {
             objects,
+            more,
+            generation,
         })
     }
 
@@ -656,19 +694,24 @@ impl data_object::Server for Object {
     async fn content(
         &self,
         _: &data_object::Context,
-        id: Option<VersionId>,
+        _: Option<VersionId>,
     ) -> Reply<data_object::ContentResult> {
+        Err(StoreError::Invalid)
+    }
+
+    async fn content_into(
+        &self,
+        _: &data_object::Context,
+        id: Option<VersionId>,
+        data: Memory,
+    ) -> Reply<u64> {
         let bytes = Object::read(self)?.read(self.id, id.map(version)).await;
         let bytes = bytes.map_err(error)?;
-        let data = Memory::create(bytes.len().max(1)).map_err(|_| StoreError::Device)?;
-        let mapping = data.map(MapAccess::ReadWrite);
-        mapping
-            .and_then(|mapping| mapping.write_bytes(0, &bytes))
-            .map_err(|_| StoreError::Device)?;
-        Ok(data_object::ContentResult {
-            data,
-            size: bytes.len() as u64,
-        })
+        let room = data.size().map_err(|_| StoreError::Invalid)?;
+        if bytes.len() <= room {
+            data.write(0, &bytes).map_err(|_| StoreError::Invalid)?;
+        }
+        Ok(bytes.len() as u64)
     }
 
     async fn commit(

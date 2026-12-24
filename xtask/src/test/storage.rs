@@ -9,8 +9,11 @@
 //!   disk is put together as it could look after a loss of power at that very
 //!   moment, with only a part of what was not flushed, and examined with the
 //!   engine of the store. Some of these disks are booted.
+//! - `bad-sector`: QEMU refuses to read the sector under one superblock. The
+//!   store opens with everything and reports it.
 //! - `no-disk`: the system works without one and says so.
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
 use std::fs::{self, OpenOptions};
 use std::os::unix::fs::FileExt;
@@ -83,6 +86,7 @@ impl Runner<'_> {
     pub(super) fn storage(&mut self) {
         self.boot(Suite::Storage, "power-cut", Runner::power_cut);
         self.boot(Suite::Storage, "lost-writes", Runner::lost_writes);
+        self.boot(Suite::Storage, "bad-sector", Runner::bad_sector);
         self.boot(Suite::Storage, "no-disk", |runner, log| {
             let mut options = runner.options.machine.session("test", &runner.image);
             options.without_data = true;
@@ -166,6 +170,43 @@ impl Runner<'_> {
         log.push_str(&format!(
             "test storage::{CUTS} losses of power after {total} changes ... ok\n"
         ));
+        fs::remove_file(&data)?;
+        Ok(())
+    }
+
+    /// A sector under one superblock cannot be read, then under the other:
+    /// the store opens with everything in it and says so.
+    fn bad_sector(&self, log: &mut String) -> Result<()> {
+        let image = self.load_image()?;
+        let data = self.directory.join("storage-data.img");
+        if data.exists() {
+            fs::remove_file(&data)?;
+        }
+        let load = Duration::from_millis(200);
+        let first = self.cut(&image, &data, None, load, 6, log)?;
+        let mut stored = numbers(&first, "load: stored ");
+        for block in [0, 16] {
+            let mut options = self.options.machine.session("test", &image);
+            options.data = Some(data.clone());
+            options.unreadable = vec![gpt::store_sector(block)];
+            let mut session = Session::start(&options)?;
+            let result = session
+                .wait_line("BadSector", self.timeout())
+                .and_then(|_| session.wait_line(VERIFIED, self.timeout()));
+            session.cut_power();
+            let own = session.log()?.to_owned();
+            log.push_str(&own);
+            check_failures(&own)?;
+            result?;
+            let found = numbers(&own, "load: found ");
+            for (worker, number) in &stored {
+                let now = found.get(worker).copied().unwrap_or(0);
+                ensure!(now >= *number, "worker {worker} is at {now}, not {number}");
+            }
+            stored = found;
+            stored.extend(numbers(&own, "load: stored "));
+        }
+        log.push_str("test storage::an unreadable sector under either superblock ... ok\n");
         fs::remove_file(&data)?;
         Ok(())
     }
@@ -291,6 +332,8 @@ struct Disk<'a> {
     pending: Vec<(u64, &'a [u8])>,
     /// Blocks that differ from `durable` because some of `pending` arrived.
     arrived: Blocks,
+    /// What the examination writes itself; a mount does.
+    scratch: RefCell<Blocks>,
     /// Highest generation that was flushed.
     generation: u64,
 }
@@ -324,7 +367,9 @@ impl<'a> Disk<'a> {
                         );
                     }
                     // A superblock, see docs/store-format.md
-                    let slot = at == 0 || at == 16 * BLOCK_SIZE as u64;
+                    let slot = [0, 8, 16, 24]
+                        .iter()
+                        .any(|block| at == block * BLOCK_SIZE as u64);
                     if slot && data.starts_with(b"SYNSTORE") {
                         let field = data[112..120].try_into().expect("8 bytes");
                         self.generation = self.generation.max(u64::from_le_bytes(field));
@@ -358,6 +403,7 @@ impl<'a> Disk<'a> {
         }
         let failed = |error| anyhow!("{error}");
         let examine = async {
+            self.scratch.borrow_mut().clear();
             let store = Store::mount(self, Box::new(NoChanges), Options::default()).await;
             let store = store.map_err(failed)?;
             let generation = store.stats().generation;
@@ -422,9 +468,10 @@ impl BlockIo for &Disk<'_> {
     async fn read(&self, block: u64, buffer: &mut [u8]) -> Result<(), IoError> {
         let (parts, _) = buffer.as_chunks_mut::<BLOCK_SIZE>();
         for (block, part) in (block..).zip(parts) {
-            let found = self
-                .arrived
+            let scratch = self.scratch.borrow();
+            let found = scratch
                 .get(&block)
+                .or_else(|| self.arrived.get(&block))
                 .or_else(|| self.durable.get(&block));
             match found {
                 Some(data) => part.copy_from_slice(&data[..]),
@@ -434,12 +481,17 @@ impl BlockIo for &Disk<'_> {
         Ok(())
     }
 
-    async fn write(&self, _: u64, _: &[u8]) -> Result<(), IoError> {
-        Err(IoError)
+    async fn write(&self, block: u64, data: &[u8]) -> Result<(), IoError> {
+        let mut scratch = self.scratch.borrow_mut();
+        let (parts, _) = data.as_chunks::<BLOCK_SIZE>();
+        for (block, part) in (block..).zip(parts) {
+            scratch.insert(block, Box::new(*part));
+        }
+        Ok(())
     }
 
     async fn flush(&self) -> Result<(), IoError> {
-        // Mounting asks for it; nothing is ever written here.
+        // Mounting asks for it; what it writes is for itself only.
         Ok(())
     }
 }

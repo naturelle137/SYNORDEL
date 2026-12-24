@@ -6,7 +6,9 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use synordel_contracts::common::{ObjectId, Origin, Property};
-use synordel_contracts::storage::object_store::{Access, Medium, QueryPageResult, Snapshot, Stats};
+use synordel_contracts::storage::object_store::{
+    Access, Medium, QueryAtResult, QueryPageResult, Snapshot, Stats,
+};
 use synordel_contracts::storage::{
     DataObject, ObjectInfo, ObjectStore, Query, Relation, StoreError, Transaction, VersionId,
     VersionInfo, data_object, object_store, transaction,
@@ -20,7 +22,7 @@ use synordel_store::{Cause, Content, Error, Reader, Verification};
 
 use crate::convert;
 use crate::medium::{Device, Store};
-use crate::vault::Vault;
+use crate::vault::{Lease, Vault};
 
 /// Longest answer of `DataObject.read`.
 const MAX_READ: u32 = 60 << 10;
@@ -35,6 +37,32 @@ const PART: usize = 1 << 20;
 const PARTS: usize = 4;
 
 type Result<T> = core::result::Result<T, StoreError>;
+
+/// The query for the page from `skip` on, and where that page ends.
+fn page_of(query: Query, skip: u32) -> (synordel_store::Query, u32) {
+    let limit = match query.limit {
+        0 => u32::MAX,
+        limit => limit,
+    };
+    let mut query = convert::query(query);
+    // One more shows whether there are others.
+    let end = skip.saturating_add(PAGE).min(limit);
+    query.limit = end.saturating_add(u32::from(end < limit)).max(1);
+    (query, end)
+}
+
+/// The page of `found` and whether there is more.
+fn page(
+    mut found: Vec<synordel_store::ObjectInfo>,
+    skip: u32,
+    end: u32,
+) -> (Vec<ObjectInfo>, bool) {
+    let more = found.len() > end as usize;
+    found.truncate(end as usize);
+    let page = found.into_iter().skip(skip as usize);
+    let (objects, all) = convert::fitting(page.map(convert::object).collect());
+    (objects, more || !all)
+}
 
 /// `ObjectStore` for one client.
 struct Service {
@@ -111,23 +139,55 @@ impl object_store::Server for Service {
         query: Query,
         skip: u32,
     ) -> Result<QueryPageResult> {
-        let limit = match query.limit {
-            0 => u32::MAX,
-            limit => limit,
-        };
-        let mut query = convert::query(query);
-        // One more shows whether there are others.
-        let end = skip.saturating_add(PAGE).min(limit);
-        query.limit = end.saturating_add(u32::from(end < limit)).max(1);
+        let (query, end) = page_of(query, skip);
         let found = async |store: Store| store.query(&query).await;
-        let mut found = self.vault.read(found).await?;
-        let more = found.len() > end as usize;
-        found.truncate(end as usize);
-        let page = found.into_iter().skip(skip as usize);
-        let (objects, all) = convert::fitting(page.map(convert::object).collect());
-        Ok(QueryPageResult {
+        let found = self.vault.read(found).await?;
+        let (objects, more) = page(found, skip, end);
+        Ok(QueryPageResult { objects, more })
+    }
+
+    async fn query_at(
+        &self,
+        _: &object_store::Context,
+        query: Query,
+        skip: u32,
+        generation: u64,
+    ) -> Result<QueryAtResult> {
+        let (query, end) = page_of(query, skip);
+        let (view, found) = match generation {
+            // Like every read, once more after a failure of the device.
+            0 => {
+                let found = async |store: Store| {
+                    let view = store.view();
+                    let found = view.query(&query).await?;
+                    Ok((Rc::new(view), found))
+                };
+                self.vault.read(found).await?
+            }
+            _ => {
+                let view = self
+                    .vault
+                    .held_view(&self.component, generation)
+                    .ok_or(StoreError::Conflict)?;
+                // After a failure the store is opened again and the state is
+                // gone with the old one: the client starts over.
+                let found = async |_: Store| view.query(&query).await;
+                let found = self.vault.read(found).await;
+                let found = found.map_err(|error| match error {
+                    StoreError::Device => StoreError::Conflict,
+                    other => other,
+                })?;
+                (view, found)
+            }
+        };
+        let first = generation == 0;
+        let generation = view.generation();
+        let (objects, more) = page(found, skip, end);
+        self.vault.read_view(&self.component, view, first, more);
+        Ok(QueryAtResult {
             objects,
-            more: more || !all,
+            more,
+            generation,
         })
     }
 
@@ -139,6 +199,7 @@ impl object_store::Server for Service {
         author: String,
     ) -> Result<ClientEnd<DataObject>> {
         let id = convert::id(id);
+        let lease = self.vault.lease_object(&self.component)?;
         let info = async |store: Store| store.info(id).await;
         self.vault.read(info).await?;
         let (client, server) = pair::<DataObject>().map_err(|_| StoreError::Device)?;
@@ -148,6 +209,7 @@ impl object_store::Server for Service {
             id,
             access,
             author: self.author(author),
+            copying: Mutex::new(()),
         };
         let vault = self.vault.clone();
         exec::spawn(async move {
@@ -157,6 +219,7 @@ impl object_store::Server for Service {
                 warn!("connection of {author} to an object ended: {error}");
             }
             vault.release(id, number);
+            drop(lease);
         });
         Ok(client)
     }
@@ -211,6 +274,7 @@ impl object_store::Server for Service {
         author: String,
         message: String,
     ) -> Result<ClientEnd<Transaction>> {
+        let lease = self.vault.lease_transaction(&self.component)?;
         let housekeeping = origin == Origin::System;
         let mut cause = Cause::new(convert::origin(origin), self.author(author), message);
         if housekeeping {
@@ -224,12 +288,14 @@ impl object_store::Server for Service {
             open: Mutex::new(Some(Collected {
                 transaction: self.vault.store().begin(cause),
                 size: 0,
+                pending: self.vault.pending(&self.component),
             })),
         };
         exec::spawn(async move {
             if let Err(error) = transaction::serve(server, changes).await {
                 warn!("connection to a transaction ended: {error}");
             }
+            drop(lease);
         });
         Ok(client)
     }
@@ -298,7 +364,7 @@ impl object_store::Server for Service {
     }
 
     async fn medium(&self, _: &object_store::Context) -> Medium {
-        self.vault.medium().clone()
+        self.vault.medium()
     }
 }
 
@@ -310,6 +376,9 @@ struct Object {
     id: synordel_store::ObjectId,
     access: Access,
     author: String,
+    /// One transfer of content at a time for one connection: its requests
+    /// cannot take every turn.
+    copying: Mutex<()>,
 }
 
 impl Object {
@@ -346,16 +415,27 @@ impl Object {
     }
 }
 
-/// Copies the content of a version into `target`, several parts at once.
-async fn load(reader: &Reader<Rc<Device>>, target: &mut [u8]) -> core::result::Result<(), Error> {
-    for (window, group) in target.chunks_mut(PART * PARTS).enumerate() {
-        let parts = group.chunks_mut(PART).enumerate().map(|(index, part)| {
-            let offset = ((window * PARTS + index) * PART) as u64;
-            reader.read_at(offset, part)
-        });
+/// Copies the content of a version into the memory of a client, several parts
+/// at once. The client may take that memory away meanwhile, so it is written
+/// to by system call and never mapped.
+async fn download(reader: &Reader<Rc<Device>>, data: &Memory) -> core::result::Result<(), Error> {
+    let size = reader.size();
+    let most = (PART * PARTS) as u64;
+    let mut buffer = vec![0; size.min(most) as usize];
+    let mut offset = 0;
+    while offset < size {
+        let length = (size - offset).min(most) as usize;
+        let parts = buffer[..length]
+            .chunks_mut(PART)
+            .enumerate()
+            .map(|(index, part)| reader.read_at(offset + (index * PART) as u64, part));
         for result in join_all(parts).await {
             result?;
         }
+        // Too little memory of its own left, or not writable.
+        data.write(offset as usize, &buffer[..length])
+            .map_err(|_| Error::Invalid)?;
+        offset += length as u64;
     }
     Ok(())
 }
@@ -407,28 +487,30 @@ impl data_object::Server for Object {
     async fn content(
         &self,
         _: &data_object::Context,
-        version: Option<VersionId>,
+        _: Option<VersionId>,
     ) -> Result<data_object::ContentResult> {
+        Err(StoreError::Invalid)
+    }
+
+    async fn content_into(
+        &self,
+        _: &data_object::Context,
+        version: Option<VersionId>,
+        data: Memory,
+    ) -> Result<u64> {
         self.may_read()?;
         let version = version.map(convert::version);
+        let room = data.size().map_err(|_| StoreError::Invalid)? as u64;
+        let _own = self.copying.lock().await;
+        let _turn = self.vault.transfer().await;
         let copy = async |store: Store| {
             let reader = store.open(self.id, version).await?;
-            let size = reader.size();
-            let length = usize::try_from(size).map_err(|_| Error::TooLarge)?;
-            if !self.vault.has_room(size) {
-                return Err(Error::TooLarge);
+            if reader.size() <= room {
+                download(&reader, &data).await?;
             }
-            // At least one page: there is no empty memory.
-            let memory = Memory::create_committed(length.max(1)).map_err(|_| Error::TooLarge)?;
-            if length > 0 {
-                let mapping = memory.map_range(0, length, synordel_rt::Access::ReadWrite);
-                let mut mapping = mapping.map_err(|_| Error::TooLarge)?;
-                load(&reader, mapping.as_mut_slice()).await?;
-            }
-            Ok((memory, size))
+            Ok(reader.size())
         };
-        let (data, size) = self.vault.read(copy).await?;
-        Ok(data_object::ContentResult { data, size })
+        self.vault.read(copy).await
     }
 
     async fn commit(
@@ -459,7 +541,8 @@ impl data_object::Server for Object {
         if size > available as u64 {
             return Err(StoreError::Invalid);
         }
-        let turn = self.vault.upload().await;
+        let own = self.copying.lock().await;
+        let turn = self.vault.transfer().await;
         self.check_base(base).await?;
         let copy = async |store: Store| {
             let mount = self.vault.mount();
@@ -467,7 +550,7 @@ impl data_object::Server for Object {
             Ok((mount, store, content))
         };
         let (mount, store, content) = self.vault.read(copy).await?;
-        drop(turn);
+        drop((turn, own));
         let base = convert::version(base);
         let cause = self.cause(message);
         // The content belongs to the store it was copied into.
@@ -551,6 +634,8 @@ struct Collected {
     transaction: synordel_store::Transaction<Rc<Device>>,
     /// Bytes of names, properties and so on.
     size: usize,
+    /// Its share of what the component may have pending.
+    pending: Lease,
 }
 
 /// `Transaction` for one client. The lock keeps the order of its requests; a
@@ -564,9 +649,11 @@ struct Changes {
 
 impl Changes {
     /// Adds one change that takes about `size` bytes of memory.
+    /// `extra` bytes of content wait on the disk, not in memory.
     async fn add<T>(
         &self,
         size: usize,
+        extra: usize,
         change: impl AsyncFnOnce(
             &mut synordel_store::Transaction<Rc<Device>>,
         ) -> core::result::Result<T, Error>,
@@ -577,6 +664,7 @@ impl Changes {
         if collected.size > MAX_TRANSACTION {
             return Err(StoreError::Invalid);
         }
+        collected.pending.grow(size + 256 + extra)?;
         change(&mut collected.transaction)
             .await
             .map_err(convert::error)
@@ -602,8 +690,9 @@ impl transaction::Server for Changes {
         properties: Vec<Property>,
     ) -> Result<ObjectId> {
         let size = name.len() + weight(&properties) + content.len().min(2048);
+        let extra = content.len().saturating_sub(2048);
         let properties = convert::properties(properties);
-        self.add(size, async |transaction| {
+        self.add(size, extra, async |transaction| {
             transaction.create(&kind, &name, content, properties).await
         })
         .await
@@ -618,14 +707,15 @@ impl transaction::Server for Changes {
         content: Vec<u8>,
     ) -> Result<()> {
         let (id, base) = (convert::id(id), convert::version(base));
-        self.add(content.len().min(2048), async |transaction| {
+        let extra = content.len().saturating_sub(2048);
+        self.add(content.len().min(2048), extra, async |transaction| {
             transaction.commit_object(id, base, content).await
         })
         .await
     }
 
     async fn rename(&self, _: &transaction::Context, id: ObjectId, name: String) -> Result<()> {
-        self.add(name.len(), async |transaction| {
+        self.add(name.len(), 0, async |transaction| {
             transaction.rename(convert::id(id), &name)
         })
         .await
@@ -639,7 +729,7 @@ impl transaction::Server for Changes {
     ) -> Result<()> {
         let size = weight(core::slice::from_ref(&property));
         let property = convert::property(property);
-        self.add(size, async |transaction| {
+        self.add(size, 0, async |transaction| {
             transaction.set_property(convert::id(id), property)
         })
         .await
@@ -647,7 +737,7 @@ impl transaction::Server for Changes {
 
     async fn relate(&self, _: &transaction::Context, relation: Relation) -> Result<()> {
         let relation = convert::relation(relation)?;
-        self.add(0, async |transaction| transaction.relate(relation))
+        self.add(0, 0, async |transaction| transaction.relate(relation))
             .await
     }
 
@@ -659,7 +749,7 @@ impl transaction::Server for Changes {
         kind: String,
     ) -> Result<()> {
         let (source, target) = (convert::id(source), convert::id(target));
-        self.add(0, async |transaction| {
+        self.add(0, 0, async |transaction| {
             transaction.unrelate(source, target, &kind)
         })
         .await
@@ -671,7 +761,7 @@ impl transaction::Server for Changes {
         id: ObjectId,
         recovery: bool,
     ) -> Result<()> {
-        self.add(0, async |transaction| {
+        self.add(0, 0, async |transaction| {
             transaction.set_recovery(convert::id(id), recovery)
         })
         .await
@@ -683,7 +773,7 @@ impl transaction::Server for Changes {
         id: ObjectId,
         version: VersionId,
     ) -> Result<()> {
-        self.add(0, async |transaction| {
+        self.add(0, 0, async |transaction| {
             transaction.restore(convert::id(id), convert::version(version))
         })
         .await
@@ -696,7 +786,7 @@ impl transaction::Server for Changes {
         name: String,
         version: VersionId,
     ) -> Result<()> {
-        self.add(name.len(), async |transaction| {
+        self.add(name.len(), 0, async |transaction| {
             transaction.branch(convert::id(id), &name, convert::version(version))
         })
         .await
@@ -708,7 +798,7 @@ impl transaction::Server for Changes {
         id: ObjectId,
         name: String,
     ) -> Result<()> {
-        self.add(name.len(), async |transaction| {
+        self.add(name.len(), 0, async |transaction| {
             transaction.switch_branch(convert::id(id), &name)
         })
         .await
