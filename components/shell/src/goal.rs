@@ -64,6 +64,16 @@ impl Achieved {
 /// changed only after a look at the plan.
 const FEW: usize = 3;
 
+/// Whether a sentence about the step says only how many some objects are, or
+/// may: then they can be listed.
+pub fn is_abridged(arguments: &[Property]) -> bool {
+    let mut values = arguments.iter().map(|argument| &argument.value);
+    values.any(|value| matches!(value, Value::List(all) if all.len() > NAMED))
+}
+
+/// Objects a sentence names at least.
+const NAMED: usize = 2;
+
 /// Whether a plan runs without being shown before.
 pub fn runs_at_once(plans: &[Plan]) -> bool {
     let is_small = |step: &Step| {
@@ -124,6 +134,23 @@ impl Shell {
             Ok(advice) => Understanding::Advice(t.goal_unknown().into(), advice.suggestions),
             Err(_) => Understanding::Advice(t.problem_gone().into(), Vec::new()),
         }
+    }
+
+    /// The objects of a step, one line each.
+    pub async fn step_items(&self, plan: u64, step: u32) -> Vec<String> {
+        let code = self.locale().language.code();
+        let ask = |intent: Client| async move {
+            let _ = intent.set_locale(code);
+            intent.items(plan, step).await
+        };
+        self.links.intent.call(ask).await.unwrap_or_default()
+    }
+
+    /// The objects a request is about, one line each.
+    pub async fn request_items(&self, request: u64) -> Vec<String> {
+        let ask =
+            |consent: <Consent as Contract>::Client| async move { consent.items(request).await };
+        self.links.consent.call(ask).await.unwrap_or_default()
     }
 
     /// Carries out a plan the user has seen, or one that may run at once.

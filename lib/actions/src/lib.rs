@@ -32,6 +32,7 @@
 
 extern crate alloc;
 
+mod alike;
 mod arguments;
 mod check;
 mod describe;
@@ -42,6 +43,7 @@ mod sentence;
 
 synordel_i18n::catalogue!(pub Texts, "i18n");
 
+pub use alike::{Alike, MAX_LINES, further, remark};
 pub use arguments::Arguments;
 pub use check::{check, kind_matches};
 pub use describe::{Describe, choice, object, parameter, text};

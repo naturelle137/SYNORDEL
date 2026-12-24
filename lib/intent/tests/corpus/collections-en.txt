@@ -1,0 +1,21 @@
+# The same in English.
+Delete all notes in Arbeit and Rezepte => object.discard(object=[Tragflächen, Strömungslehre, Meeting Protokoll, Flight Plan, Apfelkuchen Rezept])
+Delete all notes from Reisen, Rezepte and Werkbank => object.discard(object=[Einkauf, Urlaubsplan, Apfelkuchen Rezept, Hobel])
+Delete all notes in the collection Reisen and in the collection Rezepte => object.discard(object=[Einkauf, Urlaubsplan, Apfelkuchen Rezept])
+Delete all notes in Arbeit and Nowhere => -
+Remove the note from Rezepte => collection.remove(object=Apfelkuchen Rezept, collection=Rezepte)
+Take the note out of Werkbank => collection.remove(object=Hobel, collection=Werkbank)
+[Ideen] Remove the note from Rezepte => collection.remove(object=Apfelkuchen Rezept, collection=Rezepte)
+Delete the note in Rezepte => object.discard(object=Apfelkuchen Rezept)
+Remove all notes from Reisen and also Rezepte => -
+Remove all notes from Reisen and Rezpte => -
+Remove Einkauf from Reisen and Rezpte => collection.remove(object=Einkauf, collection=Reisen); collection.remove(object=Einkauf, collection=Rezepte)
+Remove Einkauf out of Reisen and Rezpte => collection.remove(object=Einkauf, collection=Reisen); collection.remove(object=Einkauf, collection=Rezepte)
+Remove all notes from Reisen and Doppelt => -
+Remove all notes from Doppelt and Werkbank => -
+Delete all notes in Arbeit and Ideen and Rezpte => -
+Take the note out of Werkbank and Rezpte => -
+Remove all notes from Reisen and the collection Rezepte => object.discard(object=[Einkauf, Urlaubsplan, Rezepte])
+Remove all notes from Doppelt => collection.remove(object=Erste, collection=Doppelt)
+Delete everything about Rom => object.discard(object=[Urlaubsplan, Romreise, Packliste])
+Empty the trash => object.erase(object=[Alte Liste, Entwurf, Old Draft, Altes Projekt])

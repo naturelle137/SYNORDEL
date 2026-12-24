@@ -153,6 +153,9 @@ contract synordel.system.Consent version 1 {
     /// `Expired`: the request is no longer open.
     method answer(request: u64, allow: bool) ! ActionError;
     oneway set_locale(locale: string);
+    /// The objects the preview of an open request is about, one line each.
+    /// `Expired`: the request is no longer open.
+    method items(request: u64) -> list<string> ! ActionError;
 
     event requested(request: Request);
 }

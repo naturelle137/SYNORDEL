@@ -678,3 +678,35 @@ fn formatting_replaces_an_older_store() {
         assert_eq!(probe(&MemDisk::new(3)).await.unwrap_err(), Error::NotAStore);
     });
 }
+
+/// Something will be changed: `Rom` is not in `Stromrechnung`.
+#[test]
+fn whole_words_are_never_parts_of_longer_ones() {
+    run(async {
+        let store = fresh(2048).await;
+        for (name, content) in [
+            ("Stromrechnung", ""),
+            ("Romreise", ""),
+            ("Rom", ""),
+            ("Liste", "Koffer für Rom"),
+            ("Kuchen", "drei Rezepte"),
+            ("Hotel", "an der Rezeption"),
+        ] {
+            let made = store.create("text/note", name, content, Vec::new(), cause(""));
+            made.await.unwrap();
+        }
+        let found = async |text: &str, whole_words| {
+            let query = Query {
+                whole_words,
+                ..search(text)
+            };
+            let mut found = names(&store, query).await;
+            found.sort();
+            found
+        };
+        assert_eq!(found("rom", true).await, ["Liste", "Rom"]);
+        assert_eq!(found("rom", false).await.len(), 4);
+        assert_eq!(found("rezept", true).await, ["Kuchen"]);
+        assert_eq!(found("rezepten", true).await, ["Kuchen"]);
+    });
+}

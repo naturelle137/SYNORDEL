@@ -98,6 +98,7 @@ impl Random {
             related_to: self.option(Random::id),
             include_recovery: self.below(2) == 0,
             limit: self.next() as u32,
+            whole_words: self.below(2) == 0,
         }
     }
 

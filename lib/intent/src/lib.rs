@@ -41,7 +41,7 @@ pub use advice::{advise, suggest};
 pub use catalogue::Catalogue;
 pub use index::{COLLECTION, Entry, Index, Match, TAGS};
 pub use reference::Missing;
-pub use rules::{MAX_STEPS, Reading, describe_steps, read, strongest};
+pub use rules::{MAX_STEPS, Reading, describe_steps, items, read, strongest};
 
 /// What the user wants, as they said it.
 #[derive(Clone, Copy, Debug)]
@@ -61,8 +61,16 @@ pub struct Goal<'a> {
 pub struct World<'a> {
     pub index: &'a Index,
     pub catalogue: &'a Catalogue,
-    /// Objects found by content, by the words that were searched for.
-    pub searches: &'a BTreeMap<String, Vec<ObjectId>>,
+    /// Objects found by content, by what was searched for.
+    pub searches: &'a BTreeMap<Search, Vec<ObjectId>>,
+}
+
+/// A look into the contents.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Search {
+    pub text: String,
+    /// Only whole words, but for their endings: something will be changed.
+    pub whole: bool,
 }
 
 /// A plan. Nothing in it has been done or allowed.
@@ -73,6 +81,8 @@ pub struct Proposal {
     pub steps: Vec<Step>,
     /// 1..=100.
     pub confidence: u32,
+    /// Meanings of a name that are not among the plans.
+    pub others: u32,
 }
 
 impl Proposal {
@@ -157,7 +167,7 @@ pub trait Knowledge {
     fn look<R>(&self, with: impl FnOnce(&Index, &Catalogue) -> R) -> R;
 
     /// Objects whose name or content has all these words.
-    async fn search(&self, text: &str) -> Vec<ObjectId>;
+    async fn search(&self, wanted: &Search) -> Vec<ObjectId>;
 }
 
 /// The interpreter without a model.
@@ -188,9 +198,9 @@ impl Interpreter for Rules {
             match reading {
                 Reading::Plans(plans) => return Ok(plans),
                 Reading::Not(why) => return Err(why),
-                Reading::Search(text) => {
-                    let found = knowledge.search(&text).await;
-                    searches.insert(text, found);
+                Reading::Search(wanted) => {
+                    let found = knowledge.search(&wanted).await;
+                    searches.insert(wanted, found);
                 }
             }
         }

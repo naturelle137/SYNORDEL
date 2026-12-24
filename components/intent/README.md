@@ -1,6 +1,7 @@
 # Intent service
 
-`contracts/intent.sidl`: `interpret` proposes plans, `execute` carries one out.
+`contracts/intent.sidl`: `interpret` proposes plans, `execute` carries one out,
+`items` lists the objects of a step.
 The rules are in `lib/intent`.
 
 - **Index:** all objects (the 50,000 changed last) with their collections in

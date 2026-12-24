@@ -12,7 +12,8 @@ use core::cell::{Cell, RefCell};
 use core::time::Duration;
 
 use synordel_action_kit::{
-    Arguments, DEFAULT_LOCALE, Failure, check, fill, follow_locale, kind_matches, quote,
+    Arguments, DEFAULT_LOCALE, Failure, MAX_LINES, Names, check, fill, follow_locale, further,
+    kind_matches, quote,
 };
 use synordel_contracts::actions::actions::{self, AuditEntry, DelegateResult};
 use synordel_contracts::actions::consent::{self, Request};
@@ -31,6 +32,7 @@ use synordel_rt::time::Instant;
 use synordel_rt::{Incoming, Service, Startup, exec, info, time, warn};
 
 use crate::Texts;
+use crate::alike;
 use crate::audit::{self, Audit, Entry};
 use crate::call::{Call, Done, store_failure};
 use crate::catalogue;
@@ -42,6 +44,8 @@ use crate::registry::{Provider, Registry, unknown};
 use crate::system::System;
 use crate::undo::{Obstacle, Undo};
 
+/// Objects of a question whose names are told apart.
+const MAX_NAMED: usize = 20;
 /// Entries one request can get; they have to fit into a message.
 const MAX_AUDIT: usize = 100;
 /// Delegations of one client that are not revoked.
@@ -233,6 +237,22 @@ struct Client {
 }
 
 /// A call that has passed the checks, but was not carried out.
+/// Names of the objects of a call, with what tells them apart.
+struct Told<'a> {
+    objects: &'a BTreeMap<ObjectId, ObjectInfo>,
+    remarks: &'a BTreeMap<ObjectId, String>,
+}
+
+impl Names for Told<'_> {
+    fn name(&self, id: ObjectId) -> Option<String> {
+        self.objects.get(&id).map(|info| info.name.clone())
+    }
+
+    fn remark(&self, id: ObjectId) -> Option<String> {
+        self.remarks.get(&id).cloned()
+    }
+}
+
 struct Checked {
     descriptor: ActionDescriptor,
     source: Source,
@@ -423,6 +443,40 @@ impl Client {
         Failure::new(ActionError::Denied, reason)
     }
 
+    /// The sentence the user is asked with: objects that share their name are
+    /// told apart. A caller is not told that there are others.
+    async fn question(&self, checked: &Checked) -> Result<String, Failure> {
+        let mut remarks = BTreeMap::new();
+        if let Ok(store) = self.hub.storage.client().await {
+            let named = checked.call.objects.values().take(MAX_NAMED);
+            for info in named {
+                if let Some(remark) = alike::telling(&store, info, checked.call.locale).await {
+                    remarks.insert(info.id, remark);
+                }
+            }
+        }
+        match remarks.is_empty() {
+            true => self.sentence(checked).await,
+            false => Ok(self.filled(checked, &remarks)),
+        }
+    }
+
+    fn filled(&self, checked: &Checked, remarks: &BTreeMap<ObjectId, String>) -> String {
+        let call = &checked.call;
+        let names = Told {
+            objects: &call.objects,
+            remarks,
+        };
+        let arguments = call.arguments.as_slice();
+        fill(
+            &checked.descriptor,
+            arguments,
+            &names,
+            call.locale,
+            call.now,
+        )
+    }
+
     /// One sentence about a checked call.
     async fn sentence(&self, checked: &Checked) -> Result<String, Failure> {
         let call = &checked.call;
@@ -431,15 +485,7 @@ impl Client {
         {
             return provider.preview(call).await;
         }
-        let names = |id: ObjectId| call.objects.get(&id).map(|info| info.name.clone());
-        let arguments = call.arguments.as_slice();
-        Ok(fill(
-            &checked.descriptor,
-            arguments,
-            &names,
-            call.locale,
-            call.now,
-        ))
+        Ok(self.filled(checked, &BTreeMap::new()))
     }
 
     fn entry(&self, action: &str, summary: &str, allowed: bool, undo: Option<Undo>) -> Entry {
@@ -563,7 +609,8 @@ impl Client {
             let waits = matches!(word, Word::Wait(_));
             let call = (action.as_str(), arguments);
             let time = checked.call.now;
-            let request = consents.ask(&self.node, call, &preview, waits, now(), time);
+            let question = self.question(checked).await?;
+            let request = consents.ask(&self.node, call, &question, waits, now(), time);
             if let Some(request) = request {
                 self.hub.desktop.emit(|desktop| desktop.requested(&request));
             }
@@ -903,6 +950,32 @@ impl consent::Server for Desk {
         }
         let consents = &self.client.hub.consents;
         Ok(consents.grant(&action, checked.call.arguments, now()))
+    }
+
+    async fn items(&self, _: &consent::Context, request: u64) -> Result<Vec<String>, ActionError> {
+        let requests = self.client.hub.consents.requests(now());
+        let found = requests.into_iter().find(|open| open.id == request);
+        let found = found.ok_or(ActionError::Expired)?;
+        let mut ids = Vec::new();
+        for argument in &found.arguments {
+            if let Value::List(items) = &argument.value {
+                ids.extend(items.iter().filter_map(|item| match item {
+                    Value::Object(id) => Some(*id),
+                    _ => None,
+                }));
+            }
+        }
+        let store = self.client.hub.storage.client().await;
+        let store = store.map_err(|_| ActionError::Failed)?;
+        let locale = self.client.locale();
+        let mut lines = Vec::new();
+        for id in ids.iter().take(MAX_LINES) {
+            lines.extend(alike::line(&store, *id, locale).await);
+        }
+        if ids.len() > MAX_LINES {
+            lines.push(further(ids.len() - MAX_LINES, locale));
+        }
+        Ok(lines)
     }
 
     async fn requests(&self, _: &consent::Context) -> Vec<Request> {

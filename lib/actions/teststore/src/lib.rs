@@ -223,6 +223,7 @@ fn query(query: Query) -> engine::Query {
             false => engine::RecoveryFilter::Exclude,
         },
         limit: query.limit,
+        whole_words: query.whole_words,
     }
 }
 

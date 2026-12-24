@@ -14,7 +14,7 @@ use synordel_contracts::content::query_all;
 use synordel_contracts::storage::object_store::{self, Event};
 use synordel_contracts::storage::{ObjectStore, Query, StoreError};
 use synordel_i18n::Language;
-use synordel_interpreter::{COLLECTION, Catalogue, Index, Knowledge};
+use synordel_interpreter::{COLLECTION, Catalogue, Index, Knowledge, Search};
 use synordel_rt::sync::Notify;
 use synordel_rt::{Service, Startup, exec, time, warn};
 
@@ -256,9 +256,10 @@ impl Knowledge for View<'_> {
         with(&self.world.index.borrow(), &self.catalogue)
     }
 
-    async fn search(&self, text: &str) -> Vec<ObjectId> {
+    async fn search(&self, wanted: &Search) -> Vec<ObjectId> {
         let query = Query {
-            text: text.into(),
+            text: wanted.text.clone(),
+            whole_words: wanted.whole,
             limit: MOST_FOUND as u32,
             ..Query::default()
         };
