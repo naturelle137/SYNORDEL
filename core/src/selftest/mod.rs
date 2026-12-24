@@ -66,6 +66,7 @@ const TESTS: &[(&str, Test)] = &[
     ("mapping-large-pages", memory::large_pages),
     ("mapping-protect", memory::protect_without_memory),
     ("mapping-budget", memory::region_budget),
+    ("mapping-empty", memory::empty_mapping),
     ("mapping-random", memory::random_mappings),
     ("handles", ipc::handles),
     ("lease", ipc::lease),

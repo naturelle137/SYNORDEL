@@ -277,6 +277,10 @@ impl AddressSpace {
                 if large {
                     step = LARGE_PAGE;
                 }
+            } else {
+                // Only memory that is filled on first touch has holes, and it
+                // has no large pages, for which `area` matters.
+                step = region.memory.hole(page) * PAGE;
             }
             address += step;
         }
@@ -499,6 +503,12 @@ impl AddressSpace {
     /// Holds up every change of the address space, for the self-test.
     pub fn hold(&self) -> impl Sized + '_ {
         self.regions.lock()
+    }
+
+    /// Whether a processor finds a translation, for the self-test.
+    pub fn is_present(&self, address: u64) -> bool {
+        let _regions = self.regions.lock();
+        paging::translate(self.root, address).is_some()
     }
 
     /// Unmaps everything whose lease was revoked.

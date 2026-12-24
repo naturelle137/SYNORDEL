@@ -311,6 +311,18 @@ impl Memory {
         }
     }
 
+    /// Number of pages from `page` on, at least one, that need not be looked at
+    /// as `page` itself has no frame. Large memory is mostly empty.
+    pub fn hole(&self, page: u64) -> u64 {
+        let index = (self.first + page) as usize;
+        match &self.store.backing {
+            Backing::Lazy(chunks) if chunks.lock()[index / CHUNK].is_none() => {
+                (CHUNK - index % CHUNK) as u64
+            }
+            _ => 1,
+        }
+    }
+
     /// Frame of a page, allocated and cleared if necessary.
     pub fn commit(&self, page: u64) -> Result<Frame> {
         if let Some(frame) = self.frame(page) {

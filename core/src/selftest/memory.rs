@@ -7,6 +7,7 @@ use core::sync::atomic::Ordering;
 use synordel_abi::Error;
 
 use super::{Done, NORMAL, Outcome, check, ok, spawn};
+use crate::arch::time;
 use crate::mm::aspace::{Access, AddressSpace, Placement, Protection};
 use crate::mm::memory::{Account, Memory};
 use crate::mm::{LARGE_PAGE, PAGE, frames, heap as kernel_heap, physical_to_virtual};
@@ -318,6 +319,46 @@ pub fn protect_without_memory() -> Outcome {
     space.close();
     drop(memory);
     check!(account.used() == 0);
+    Ok(())
+}
+
+/// Mapping much memory that is still empty takes no time worth mentioning:
+/// nobody else can change the address space meanwhile.
+pub fn empty_mapping() -> Outcome {
+    let account = Arc::new(Account::new(0));
+    let space = ok!(AddressSpace::new(account.clone()));
+    let size = 1 << 38;
+    let memory = ok!(Memory::new(size, false, &account));
+    // Around the borders of the parts in which frames are recorded.
+    let filled = [0, 511, 512, 1024 * 512 - 1, size / PAGE - 1];
+    for page in filled {
+        ok!(memory.commit(page));
+    }
+    let map = |offset| {
+        space.map(
+            memory.clone(),
+            offset,
+            size - offset,
+            ANYWHERE,
+            RW,
+            RW,
+            None,
+        )
+    };
+    let mut best = u64::MAX;
+    for offset in [0, PAGE, 511 * PAGE] {
+        let start = time::now();
+        let at = ok!(map(offset));
+        best = best.min(time::now() - start);
+        for page in filled {
+            if let Some(place) = (page * PAGE).checked_sub(offset) {
+                check!(space.is_present(at + place));
+            }
+        }
+        check!(!space.is_present(at + 600 * PAGE));
+    }
+    crate::log!("bench map-256-gib-empty {best} ns");
+    space.close();
     Ok(())
 }
 
