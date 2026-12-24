@@ -18,7 +18,7 @@ use synordel_contracts::storage::{
 use synordel_rt::{Access as MapAccess, Service};
 
 use crate::call::{Call, Done};
-use crate::catalogue::{COLLECTION, NOTE};
+use crate::catalogue::{COLLECTION, CONTEXT, NOTE};
 use crate::undo::Undo;
 
 const CONTAINS: &str = "contains";
@@ -60,7 +60,7 @@ fn relation(source: ObjectId, target: ObjectId, kind: &str, origin: Origin) -> R
     }
 }
 
-/// Collections that contain the object.
+/// Collections and contexts that contain the object.
 fn parents(relations: &[Relation], object: ObjectId) -> impl Iterator<Item = ObjectId> {
     relations
         .iter()
@@ -228,7 +228,12 @@ impl Objects {
         };
         let summary = texts.duplicate_done(call.quote(&name));
         let store = self.store(call).await?;
-        let relations = store.relations(id).await.map_err(|e| call.failure(e))?;
+        let mut places = Vec::new();
+        for parent in parents(&self.relations(call, id).await?, id) {
+            if self.may_change(call, parent).await? {
+                places.push(parent);
+            }
+        }
         let object = self.open(call, id).await?;
         let content = object.content(Some(info.head)).await;
         let content = content.map_err(|error| call.failure(error))?;
@@ -246,7 +251,7 @@ impl Objects {
                 let kind = &info.kind;
                 let copy = transaction.create(kind, &name, &bytes, &info.properties);
                 let copy = copy.await?;
-                for collection in parents(&relations, id) {
+                for collection in places {
                     transaction
                         .relate(&contains(collection, copy, call.origin))
                         .await?;
@@ -482,6 +487,29 @@ impl Objects {
         Ok(false)
     }
 
+    /// Whether the caller may change what is in the collection: it is one of
+    /// those the caller is restricted to, or lies in all of them.
+    async fn may_change(&self, call: &Call, collection: ObjectId) -> Result<bool, Failure> {
+        if call.scopes.iter().all(|scope| *scope == collection) {
+            return Ok(true);
+        }
+        let relations = self.relations(call, collection).await?;
+        let above: Vec<ObjectId> = parents(&relations, collection).collect();
+        let mut scopes = call.scopes.iter();
+        Ok(scopes.all(|scope| *scope == collection || above.contains(scope)))
+    }
+
+    /// Whether an object that moves elsewhere leaves this one. It stays in the
+    /// contexts, where it is on the desktop, and where the caller has no say.
+    async fn is_left(&self, call: &Call, parent: ObjectId) -> Result<bool, Failure> {
+        let store = self.store(call).await?;
+        let info = match store.info(parent).await {
+            Err(CallError::Service(StoreError::NotFound)) => return Ok(false),
+            info => info.map_err(|error| call.failure(error))?,
+        };
+        Ok(info.kind != CONTEXT && self.may_change(call, parent).await?)
+    }
+
     async fn collect(&self, call: &Call, leave: bool) -> Result<Done, Failure> {
         let all = call.arguments.objects("object");
         let collection = call.object("collection")?;
@@ -494,14 +522,22 @@ impl Objects {
             return Err(Failure::arguments(reason));
         }
         let mut changes = Vec::new();
+        // Many objects are often in the same collection.
+        let mut left: BTreeMap<ObjectId, bool> =
+            from.map(|from| (from, true)).into_iter().collect();
         for &id in &all {
             let own: Vec<ObjectId> = parents(&self.relations(call, id).await?, id).collect();
-            let gone: Vec<ObjectId> = own
-                .iter()
-                .copied()
-                .filter(|&parent| leave && parent != collection)
-                .filter(|&parent| from.is_none_or(|from| from == parent))
-                .collect();
+            let mut gone = Vec::new();
+            for &parent in own.iter().filter(|parent| leave && **parent != collection) {
+                let leaves = match left.get(&parent) {
+                    Some(leaves) => *leaves,
+                    None => from.is_none() && self.is_left(call, parent).await?,
+                };
+                left.insert(parent, leaves);
+                if leaves {
+                    gone.push(parent);
+                }
+            }
             let new = !own.contains(&collection);
             if new || !gone.is_empty() {
                 changes.push((id, new, gone));
@@ -639,16 +675,46 @@ impl Objects {
     async fn erase(&self, call: &Call) -> Result<Done, Failure> {
         let all = call.arguments.objects("object");
         let store = self.store(call).await?;
-        for &id in &all {
+        let mut erased = Vec::new();
+        let mut problem = None;
+        for (index, &id) in all.iter().enumerate() {
+            let live = !call.info(id)?.recovery;
             let gone = async {
-                if !call.objects.get(&id).is_some_and(|info| info.recovery) {
+                if live {
                     store.set_recovery(id, true).await?;
                 }
                 store.erase(id).await
             };
-            gone.await.map_err(|error| call.failure(error))?;
+            match gone.await {
+                Ok(()) => erased.push(id),
+                // Somebody was faster.
+                Err(error @ CallError::Service(StoreError::NotFound)) => {
+                    problem.get_or_insert((error, all.len()));
+                }
+                Err(error) => {
+                    if live {
+                        let _ = store.set_recovery(id, false).await;
+                    }
+                    problem = Some((error, index));
+                    break;
+                }
+            }
         }
-        Ok(Done::new(call.texts().erase_done(call.names(&all))))
+        let texts = call.texts();
+        let Some((error, rest)) = problem else {
+            return Ok(Done::new(texts.erase_done(call.names(&all))));
+        };
+        let failure = call.failure(error);
+        if erased.is_empty() {
+            return Err(failure);
+        }
+        // What is gone is gone and belongs into the log.
+        let rest = &all[rest..];
+        let erased = call.names(&erased);
+        Ok(Done::new(match rest.is_empty() {
+            true => texts.erase_done(erased),
+            false => texts.erase_partly(erased, call.names(rest), failure.reason),
+        }))
     }
 
     // ---- versions -----------------------------------------------------------

@@ -21,14 +21,17 @@ The manifest decides who is connected, `src/policy.rs` for whom they speak:
 the first one, so a delegate never has more than those above it, and `revoke`
 ends everything derived. A mandate also ends with the connection that gave it.
 With `scope`, every object in the arguments has to be a direct member of that
-collection, results contain only members, and new objects are put into it.
+collection, results contain only members, and new objects are put into it. An
+object in several collections stays in those outside. Actions of other
+components do not know the scope, so an object they leave open has to be named.
 
 Irreversible actions need the user each time. The shell shows the preview, gets
 a token from `Consent.grant` and passes it to `invoke_with_consent`; the token
 works once, for this call, for two minutes. Everybody else calls
 `invoke_when_agreed`: the shell gets `requested`, the call waits for the answer
 (ten minutes at most) and is carried out at once. Plain `invoke` is refused with
-`NeedsConsent` instead, and repeated after the answer.
+`NeedsConsent` instead, and repeated after the answer. If erasing several
+objects stops halfway, the call succeeds and its summary says what is left.
 
 ## Undo and log
 
@@ -36,7 +39,8 @@ Each reversible action is one transaction of the store; its token is part of
 the log, so undo works after a restart too. Several changes of one object are
 taken back one after the other, newest first; not over later changes. Only
 undo of other components' actions ends with them. `system.undo` takes back the
-newest action, or all steps of a plan.
+newest action, or all steps of a plan. If that is impossible because of a later
+change, it says so once and goes on with the one before the next time.
 
 The log is in objects of kind `system/audit`: 64 entries each, the newest 16
 objects are kept. It has everything except what the user only looks at, and

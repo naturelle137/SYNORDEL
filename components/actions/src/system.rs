@@ -17,7 +17,7 @@ use synordel_rt::{Service, time};
 
 use crate::call::{Call, Done};
 use crate::catalogue::{LARGER, SCALES, SMALLER};
-use crate::undo::Undo;
+use crate::undo::{Obstacle, Undo};
 
 pub struct System {
     pub components: Rc<Service<Components>>,
@@ -102,18 +102,18 @@ impl System {
         key: &str,
         old: &Value,
         new: &Value,
-    ) -> Result<String, Failure> {
-        let failed = || Failure::failed(texts.setting_failed());
+    ) -> Result<(), Obstacle> {
+        let failed = || Obstacle::passing(Failure::failed(texts.setting_failed()));
         let settings = self.settings.client().await.map_err(|_| failed())?;
         let _ = settings.set_locale(locale);
         let all = settings.all().await.map_err(|_| failed())?;
         let setting = all.into_iter().find(|setting| setting.key == key);
         let setting = setting.ok_or_else(failed)?;
         if setting.value != *new {
-            return Err(Failure::failed(texts.setting_later(&setting.label)));
+            let later = Failure::failed(texts.setting_later(&setting.label));
+            return Err(Obstacle::lasting(later));
         }
-        settings.set(key, old).await.map_err(|_| failed())?;
-        Ok(texts.setting_undone(&setting.label))
+        settings.set(key, old).await.map_err(|_| failed())
     }
 
     // ---- components ---------------------------------------------------------

@@ -9,7 +9,7 @@ use std::time::Duration;
 use common::*;
 use synordel_action_kit::{Call, Describe, Done, Failure, Provider, object, offer};
 use synordel_contracts::actions::{
-    ActionDescriptor, ActionError, Actions, Consent, Effect, Mandate, consent,
+    ActionDescriptor, ActionError, Actions, Consent, Effect, Mandate, Parameter, consent,
 };
 use synordel_contracts::common::{Origin, Value, ValueType};
 use synordel_i18n::{Language, Locale};
@@ -300,6 +300,58 @@ fn delegates_stay_within_their_mandate() {
     });
 }
 
+/// An object can be in several places; a mandate for one of them does not
+/// reach the others.
+#[test]
+fn moving_and_copying_stay_in_the_scope() {
+    block_on(async {
+        let system = Desk::start().await;
+        let user = system.user();
+        let note = system.store.add("text/note", "N", "").await;
+        let project = system.store.add("system/collection", "Projekt", "").await;
+        let part = system.store.add("system/collection", "Teil", "").await;
+        let goal = system.store.add("system/collection", "Ziel", "").await;
+        let taxes = system.store.add("system/collection", "Steuer", "").await;
+        let context = system.store.add("system/context", "Zuhause", "").await;
+        for inner in [note, part, goal] {
+            system.store.contain(project, inner).await;
+        }
+        for place in [part, taxes, context] {
+            system.store.contain(place, note).await;
+        }
+        let given = Mandate {
+            scope: Some(project),
+            ..mandate(&["object.*", "collection.*"], Effect::Reversible)
+        };
+        let agent = user.delegate(&given).await.unwrap().actions.into_client();
+        let object = ("object", Value::Object(note));
+
+        let copy = made(&run(&agent, "object.duplicate", std::slice::from_ref(&object)).await);
+        for (place, inside) in [
+            (project, true),
+            (part, true),
+            (taxes, false),
+            (context, false),
+        ] {
+            let members = system.store.members(place).await;
+            assert_eq!(members.contains(&copy), inside, "{place:?}");
+        }
+        let to = ("collection", Value::Object(goal));
+        run(&agent, "collection.move", &[object.clone(), to.clone()]).await;
+        for (place, inside) in [(goal, true), (part, false), (taxes, true), (context, true)] {
+            let members = system.store.members(place).await;
+            assert_eq!(members.contains(&note), inside, "{place:?}");
+        }
+        // Naming one outside is refused.
+        let from = ("from", Value::Object(taxes));
+        let call = [object, to, from];
+        assert_eq!(
+            refused(&agent, "collection.move", &call).await.0,
+            ActionError::Denied
+        );
+    });
+}
+
 #[test]
 fn mandates_end_by_themselves() {
     block_on(async {
@@ -544,11 +596,18 @@ impl Provider for Export {
                 .returns(ValueType::Text)
                 .build(),
             Describe::new("note.count", label, Effect::Observe).build(),
+            Describe::new("note.close", label, Effect::Reversible)
+                .parameter(Parameter {
+                    required: false,
+                    ..object("object", "Notiz", &["text/note"])
+                })
+                .build(),
         ]
     }
 
     async fn invoke(&self, call: Call) -> Result<Done, Failure> {
         match call.action.as_str() {
+            "note.close" => Ok(Done::new("Geschlossen.")),
             "note.export" => Ok(Done::new("Exportiert.").value(text(&call.author)).undo(7)),
             _ => Err(Failure::failed("Kein Papier.")),
         }
@@ -584,7 +643,7 @@ fn providers_come_and_go() {
                 startup.terminating().await;
             });
         assert!(events.next().await.is_some());
-        assert_eq!(ids().await, ["note.export", "note.count"]);
+        assert_eq!(ids().await, ["note.export", "note.count", "note.close"]);
 
         let id = system.store.add("text/note", "A", "").await;
         let call = [("object", Value::Object(id))];
@@ -608,6 +667,21 @@ fn providers_come_and_go() {
                 .0,
             ActionError::BadArguments
         );
+
+        // The application would take the note in front, which nobody has
+        // allowed a mandate with a scope.
+        let project = system.store.add("system/collection", "Projekt", "").await;
+        system.store.contain(project, id).await;
+        let given = Mandate {
+            scope: Some(project),
+            ..mandate(&["*"], Effect::Reversible)
+        };
+        let agent = user.delegate(&given).await.unwrap().actions.into_client();
+        let (error, reason) = refused(&agent, "note.close", &[]).await;
+        assert_eq!(error, ActionError::Denied);
+        assert!(reason.contains("„Projekt“"), "{reason}");
+        run(&agent, "note.close", &call).await;
+        run(&user, "note.close", &[]).await;
 
         // Labels follow the language of the system.
         run(&user, "system.language", &[("language", text("en-US"))]).await;

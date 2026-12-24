@@ -4,7 +4,7 @@
 //! the mandate (action, effect, scope), ask for consent if nothing can bring
 //! it back, take it from the budget, carry it out, write it down.
 
-use alloc::collections::BTreeMap;
+use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -19,7 +19,7 @@ use synordel_contracts::actions::consent::{self, Request};
 use synordel_contracts::actions::{
     ActionDescriptor, ActionError, ActionProvider, Actions, Consent, Effect, Mandate, Outcome,
 };
-use synordel_contracts::common::{ObjectId, Origin, Property, Value};
+use synordel_contracts::common::{ObjectId, Origin, Property, Value, ValueType};
 use synordel_contracts::components::Components;
 use synordel_contracts::components::components::Info;
 use synordel_contracts::settings::Settings;
@@ -40,7 +40,7 @@ use crate::objects::Objects;
 use crate::policy;
 use crate::registry::{Provider, Registry, unknown};
 use crate::system::System;
-use crate::undo::Undo;
+use crate::undo::{Obstacle, Undo};
 
 /// Entries one request can get; they have to fit into a message.
 const MAX_AUDIT: usize = 100;
@@ -56,6 +56,10 @@ pub struct Hub {
     system: System,
     registry: Registry,
     audit: Audit,
+    /// What `system.undo` could not take back: who asked, 0 for the user, and
+    /// the group of the entries. It goes on with what was before, until there
+    /// is something new.
+    stuck: RefCell<BTreeSet<(u64, u64)>>,
     consents: Consents,
     /// Language and time zone of the user.
     locale: Cell<Locale>,
@@ -92,6 +96,7 @@ impl Hub {
             settings,
             registry: Registry::default(),
             audit: Audit::new(),
+            stuck: RefCell::default(),
             consents: Consents::default(),
             locale: Cell::new(DEFAULT_LOCALE),
             clients: Subscribers::default(),
@@ -169,21 +174,24 @@ impl Hub {
     }
 
     /// Takes back one entry of the log.
-    async fn revert(&self, entry: &Entry, author: &str, locale: Locale) -> Result<(), Failure> {
+    async fn revert(&self, entry: &Entry, author: &str, locale: Locale) -> Result<(), Obstacle> {
         let texts = Texts::new(locale);
         if entry.undone {
-            return Err(Failure::failed(texts.undo_again()));
+            return Err(Obstacle::lasting(Failure::failed(texts.undo_again())));
         }
-        let expired = || Failure::new(ActionError::Expired, texts.undo_expired());
+        let expired =
+            || Obstacle::lasting(Failure::new(ActionError::Expired, texts.undo_expired()));
         let undo = entry.undo.as_ref().ok_or_else(expired)?;
         let store = async || {
             let store = self.storage.client().await;
-            store.map_err(|_| Failure::failed(texts.problem_storage()))
+            store.map_err(|_| Obstacle::passing(Failure::failed(texts.problem_storage())))
         };
         let failure = |error| match error {
-            CallError::Service(StoreError::Conflict) => Failure::failed(texts.undo_changed()),
+            CallError::Service(StoreError::Conflict) => {
+                Obstacle::lasting(Failure::failed(texts.undo_changed()))
+            }
             CallError::Service(StoreError::NotFound) => expired(),
-            error => store_failure(error, &texts),
+            error => Obstacle::passing(store_failure(error, &texts)),
         };
         match undo {
             Undo::Store(token) => {
@@ -202,12 +210,10 @@ impl Hub {
             }
             Undo::Setting { key, old, new } => {
                 let language = locale.language.code();
-                let done = self.system.unset(&texts, language, key, old, new).await;
-                done.map(|_| ())
+                self.system.unset(&texts, language, key, old, new).await
             }
             Undo::Provider { provider, token } => {
-                let done = self.registry.undo(*provider, *token, &texts).await;
-                done.map(|_| ())
+                self.registry.undo(*provider, *token, &texts).await
             }
         }?;
         self.audit.set_undone(entry.token);
@@ -299,6 +305,17 @@ impl Client {
         let arguments = check(&descriptor, arguments, locale)?;
         let objects = self.look_up(&descriptor, &arguments).await?;
         self.check_scopes(&descriptor, &arguments).await?;
+        // Other components do not know the scope, so they would take what they
+        // think fit for an object that is not named.
+        if let (Source::Provider(_), Some(scope)) = (&source, self.node.scopes().first())
+            && descriptor.effect != Effect::Observe
+            && descriptor.parameters.iter().any(|parameter| {
+                parameter.r#type == ValueType::Object
+                    && arguments.objects(&parameter.name).is_empty()
+            })
+        {
+            return Err(self.outside(*scope).await);
+        }
         Ok(Checked {
             call: Call {
                 action: action.into(),
@@ -337,9 +354,12 @@ impl Client {
                         info.map_err(|error| store_failure(error, &texts))?
                     }
                 };
-                // Nobody rewrites the log or the configuration as an object.
-                let internal =
-                    info.kind.starts_with("system/") && info.kind != catalogue::COLLECTION;
+                // Nobody rewrites the log or the configuration as an object. A
+                // context the user has closed is a thing like others.
+                let closed = info.kind == catalogue::CONTEXT && info.recovery;
+                let internal = info.kind.starts_with("system/")
+                    && info.kind != catalogue::COLLECTION
+                    && !closed;
                 let guarded = info.kind == audit::KIND
                     || internal && descriptor.effect == Effect::Irreversible;
                 let fits = parameter.kinds.is_empty()
@@ -502,6 +522,7 @@ impl Client {
             let has_undo = done.undo.is_some();
             let entry = self.entry(action, &done.summary, true, done.undo);
             let token = self.hub.audit.add(entry);
+            self.hub.stuck.borrow_mut().clear();
             if has_undo { token } else { 0 }
         };
         Ok(Outcome {
@@ -597,19 +618,33 @@ impl Client {
     async fn undo_last(&self, texts: &Texts) -> Result<Done, Failure> {
         let own = self.node.id;
         let user = self.is_user();
+        let who = if user { 0 } else { own };
+        let stuck = &self.hub.stuck;
         let mine = |entry: &Entry| user || entry.chain.contains(&own);
-        let open = |entry: &Entry| entry.undo.is_some() && !entry.undone && mine(entry);
+        let open = |entry: &Entry| {
+            entry.undo.is_some()
+                && !entry.undone
+                && mine(entry)
+                && !stuck.borrow().contains(&(who, entry.group))
+        };
         let newest = self.hub.audit.select(open, 1).pop();
-        let newest = newest.ok_or_else(|| Failure::failed(texts.undo_nothing()))?;
-        let group = newest.group;
+        let Some(Entry { group, .. }) = newest else {
+            // The next time begins with the newest again.
+            stuck.borrow_mut().retain(|(other, _)| *other != who);
+            return Err(Failure::failed(texts.undo_nothing()));
+        };
         let all = self
             .hub
             .audit
             .select(|entry| open(entry) && entry.group == group, usize::MAX);
         for entry in &all {
-            self.hub
-                .revert(entry, &self.node.holder, self.locale())
-                .await?;
+            let reverted = self.hub.revert(entry, &self.node.holder, self.locale());
+            reverted.await.map_err(|obstacle| {
+                if obstacle.lasting {
+                    stuck.borrow_mut().insert((who, group));
+                }
+                obstacle.failure
+            })?;
         }
         let summaries: Vec<String> = all.iter().rev().map(|e| e.summary.clone()).collect();
         let summary = texts.undo_done(summaries.join(" "));
@@ -635,9 +670,10 @@ impl Client {
         if !self.is_user() && !entry.chain.contains(&self.node.id) {
             return Err(expired());
         }
-        self.hub
-            .revert(&entry, &self.node.holder, self.locale())
-            .await?;
+        let reverted = self.hub.revert(&entry, &self.node.holder, self.locale());
+        reverted.await.map_err(|obstacle| obstacle.failure)?;
+        // It may have been in the way of another one.
+        self.hub.stuck.borrow_mut().clear();
         let summary = texts.undo_done(&entry.summary);
         let entry = self.entry("system.undo", &summary, true, None);
         self.hub.audit.add(entry);

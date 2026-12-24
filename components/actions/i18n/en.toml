@@ -120,6 +120,7 @@ label = "Erase permanently"
 description = "Erases objects with all versions. This cannot be undone."
 sentence = "Erase {{object}} permanently"
 done = "Erased {name} permanently."
+partly = "Erased {name} permanently, but not {rest}. {reason}"
 [duplicate]
 label = "Duplicate"
 description = "Creates a copy of the current content."
@@ -197,7 +198,6 @@ percent = "{value:number}%"
 [setting]
 done = "{setting}: {value}"
 same = "{setting} is set to this already: {value}"
-undone = "{setting} is as before."
 later = "{setting} has been changed again since."
 failed = "The setting could not be saved."
 [component_open]

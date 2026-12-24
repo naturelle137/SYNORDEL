@@ -5,6 +5,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt::Write;
 
+use synordel_action_kit::Failure;
 use synordel_contracts::common::{ObjectId, Value};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -24,6 +25,31 @@ pub enum Undo {
         provider: u64,
         token: u64,
     },
+}
+
+/// Why an action was not taken back.
+#[derive(Debug)]
+pub struct Obstacle {
+    pub failure: Failure,
+    /// The same will happen again until something else changes, unlike a
+    /// service that is just not there.
+    pub lasting: bool,
+}
+
+impl Obstacle {
+    pub fn lasting(failure: Failure) -> Obstacle {
+        Obstacle {
+            failure,
+            lasting: true,
+        }
+    }
+
+    pub fn passing(failure: Failure) -> Obstacle {
+        Obstacle {
+            failure,
+            lasting: false,
+        }
+    }
 }
 
 fn hex(bytes: &[u8]) -> String {

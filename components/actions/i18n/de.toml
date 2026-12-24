@@ -120,6 +120,7 @@ label = "Endgültig löschen"
 description = "Löscht Objekte mit allen Versionen. Das lässt sich nicht rückgängig machen."
 sentence = "{{object}} endgültig löschen"
 done = "{name} endgültig gelöscht."
+partly = "{name} endgültig gelöscht, aber {rest} nicht. {reason}"
 [duplicate]
 label = "Duplizieren"
 description = "Legt eine Kopie des aktuellen Inhalts an."
@@ -197,7 +198,6 @@ percent = "{value:number} %"
 [setting]
 done = "{setting}: {value}"
 same = "{setting} ist schon so eingestellt: {value}"
-undone = "{setting} ist wieder wie vorher."
 later = "{setting} wurde inzwischen wieder geändert."
 failed = "Die Einstellung konnte nicht gespeichert werden."
 [component_open]

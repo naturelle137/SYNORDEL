@@ -11,6 +11,8 @@ use synordel_i18n::Locale;
 use crate::Texts;
 
 pub const COLLECTION: &str = "system/collection";
+/// A place of the desktop.
+pub const CONTEXT: &str = "system/context";
 pub const NOTE: &str = "text/note";
 const ANY: &[&str] = &["*"];
 

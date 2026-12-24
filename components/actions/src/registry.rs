@@ -18,7 +18,7 @@ use synordel_rt::time;
 use crate::Texts;
 use crate::call::{Call, Done};
 use crate::catalogue::{is_id, is_reserved};
-use crate::undo::Undo;
+use crate::undo::{Obstacle, Undo};
 
 /// Actions of one provider, and providers at once.
 const MAX_ACTIONS: usize = 64;
@@ -149,12 +149,18 @@ impl Registry {
     }
 
     /// Takes back what a provider did.
-    pub async fn undo(&self, provider: u64, token: u64, texts: &Texts) -> Result<String, Failure> {
+    pub async fn undo(&self, provider: u64, token: u64, texts: &Texts) -> Result<(), Obstacle> {
         let Some(provider) = self.get(provider) else {
-            return Err(Failure::new(ActionError::Expired, texts.undo_expired()));
+            let expired = Failure::new(ActionError::Expired, texts.undo_expired());
+            return Err(Obstacle::lasting(expired));
         };
         let result = time::timeout(ACTION, provider.client.undo(token)).await;
-        provider.answer(result, texts).await
+        // Whoever answers has looked at it.
+        let lasting = matches!(result, Ok(Err(CallError::Service(_))));
+        let answer = provider.answer(result, texts).await;
+        answer
+            .map(|_| ())
+            .map_err(|failure| Obstacle { failure, lasting })
     }
 }
 
