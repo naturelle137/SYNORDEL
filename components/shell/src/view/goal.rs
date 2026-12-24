@@ -581,7 +581,7 @@ fn choice(content: Element<Outer>, chosen: bool, at: usize) -> Element<Outer> {
         mark.natural_size(8, ROW),
         content.grow(1).padding_each(16, 0, 20, 0)
     ]
-    .height(ROW)
+    .min_height(ROW)
     .background(plane);
     pressable(row, "", wrap(Message::Take(at)))
 }
@@ -611,10 +611,13 @@ fn view_plans(
     if plans.len() > 1 {
         let rows = plans.iter().enumerate().map(|(index, plan)| {
             let content = row![
+                // What tells twins apart is at the end of the line.
                 text(plan.understanding.as_str())
                     .role(TextRole::Label)
+                    .wrap()
                     .element()
-                    .grow(1),
+                    .grow(1)
+                    .padding_xy(0, 8),
                 effect_badge(plan.max_effect, cx.locale),
             ]
             .gap(12);

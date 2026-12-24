@@ -429,38 +429,41 @@ fn view_consent(
     .gap(12)
     .padding(12)
     .card();
-    let more = is_abridged(&request.arguments).then(|| {
+    // A button of the dialog, after the one that refuses: that one stays the
+    // first, which Enter presses.
+    let toggle = is_abridged(&request.arguments).then(|| {
         let label = match listed {
             Some(_) => t.goal_hide_objects(),
             None => t.goal_show_objects(),
         };
-        let toggle = button(label)
+        button(label)
             .quiet()
-            .compact()
-            .on_press(Message::ListRequest(id));
-        let list = listed.filter(|lines| !lines.is_empty()).map(|lines| {
-            let rows = lines.iter().map(|line| {
-                text(line.as_str())
-                    .role(TextRole::Small)
-                    .wrap()
-                    .element()
-                    .padding_xy(0, 3)
-            });
-            scroll(column(rows)).element().max_height(200)
-        });
-        col![row![toggle, spacer()]].push_some(list)
+            .on_press(Message::ListRequest(id))
     });
-    let dialog = dialog(t.consent_title(holder))
+    let list = listed.filter(|lines| !lines.is_empty()).map(|lines| {
+        let rows = lines.iter().map(|line| {
+            text(line.as_str())
+                .role(TextRole::Small)
+                .wrap()
+                .element()
+                .padding_xy(0, 3)
+        });
+        scroll(column(rows)).element().max_height(200)
+    });
+    let mut view = dialog(t.consent_title(holder))
         .icon("warning", Tone::Warning)
         .content(what);
-    let dialog = match more {
-        Some(more) => dialog.content(more),
-        None => dialog,
-    };
-    let view: Element<Message> = dialog
+    if let Some(list) = list {
+        view = view.content(list);
+    }
+    let mut view = view
         .content(text(t.consent_text()).tone(Tone::TextSecondary).wrap())
         .content(synordel_appkit::effect_badge(Effect::Irreversible, cx.locale).align(Align::Start))
-        .cancel(t.consent_refuse(), Message::Answer(id, false))
+        .cancel(t.consent_refuse(), Message::Answer(id, false));
+    if let Some(toggle) = toggle {
+        view = view.action(toggle);
+    }
+    let view: Element<Message> = view
         .action(
             button(t.consent_allow())
                 .danger()
