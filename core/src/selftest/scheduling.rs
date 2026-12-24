@@ -363,11 +363,11 @@ fn compete(profiles: &[Effective], ms: u64) -> Result<Contest, &'static str> {
     compete_as(&threads, ms)
 }
 
+/// How a thread computes, and its profile.
+type Competitor = (fn(&Spinners), Effective);
+
 /// Same with threads that compute in their own way.
-fn compete_as(
-    competitors: &[(fn(&Spinners), Effective)],
-    ms: u64,
-) -> Result<Contest, &'static str> {
+fn compete_as(competitors: &[Competitor], ms: u64) -> Result<Contest, &'static str> {
     let shared = Spinners::default();
     let bit = quiet_cpu();
     let cpu = ok!(percpu::get(bit.trailing_zeros() as usize).ok_or(()));
