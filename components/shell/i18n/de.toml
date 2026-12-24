@@ -151,6 +151,9 @@ views = { one = "{count} Sicht", other = "{count} Sichten" }
 objects = { zero = "leer", one = "{count} Objekt", other = "{count} Objekte" }
 
 [goal]
+others = { one = "Ein weiterer Treffer: nenne ihn genauer, etwa mit seiner Sammlung.", other = "{count} weitere Treffer: nenne genauer, welchen du meinst, etwa mit der Sammlung." }
+show_objects = "Alle anzeigen"
+hide_objects = "Liste ausblenden"
 label = "Was möchtest du tun?"
 placeholder = "Was möchtest du tun?"
 placeholder_named = "Was möchtest du tun, {name}?"

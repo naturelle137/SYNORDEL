@@ -21,7 +21,7 @@ use crate::call::{Call, Done};
 use crate::catalogue::{COLLECTION, NOTE};
 use crate::undo::Undo;
 
-const CONTAINS: &str = "contains";
+pub const CONTAINS: &str = "contains";
 const TAGS: &str = "tags";
 /// Relation made by `object.relate` without a kind.
 const RELATED: &str = "related";

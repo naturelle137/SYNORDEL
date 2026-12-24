@@ -508,6 +508,47 @@ fn agents_ask_for_consent() {
     });
 }
 
+/// The question tells objects of one name apart and lists what it does not
+/// name. The caller learns nothing about the others.
+#[test]
+fn the_question_tells_twins_apart() {
+    block_on(async {
+        let system = Desk::start().await;
+        let (user, consent) = (system.user(), system.consent());
+        let one = system.store.add("text/note", "Rom", "").await;
+        system.store.add("text/note", "Rom", "").await;
+        let given = mandate(&["object.*"], Effect::Irreversible);
+        let agent = user.delegate(&given).await.unwrap().actions.into_client();
+        let erase = [("object", Value::Object(one))];
+        let refusal = refused(&agent, "object.erase", &erase).await;
+        assert!(!refusal.1.contains("von 2"), "{refusal:?}");
+        let request = consent.requests().await.unwrap().remove(0);
+        assert!(
+            request.preview.contains("„Rom“ (geändert"),
+            "{}",
+            request.preview
+        );
+        assert!(
+            request.preview.contains("von 2 nach Erstellung"),
+            "{}",
+            request.preview
+        );
+
+        let mut ids = Vec::new();
+        for name in ["A", "B", "C", "D"] {
+            ids.push(system.store.add("text/note", name, "").await);
+        }
+        let all = [("object", list(&ids))];
+        refused(&agent, "object.erase", &all).await;
+        let requests = consent.requests().await.unwrap();
+        let request = requests.last().unwrap();
+        let lines = consent.items(request.id).await.unwrap();
+        assert_eq!(lines.len(), 4, "{lines:?}");
+        assert!(lines[3].starts_with("„D“ (geändert"), "{lines:?}");
+        assert!(consent.items(request.id + 1).await.is_err());
+    });
+}
+
 #[test]
 fn the_log_is_kept_and_bounded() {
     block_on(async {

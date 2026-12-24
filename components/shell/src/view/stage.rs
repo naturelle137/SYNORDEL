@@ -20,6 +20,7 @@ use super::plane;
 use super::popover::{self, Kind, Popover};
 use super::widgets::{raised, solid};
 use crate::contexts::KIND as CONTEXT;
+use crate::goal::is_abridged;
 use crate::shell::Shell;
 use crate::state::{Anchor, Opening, State};
 use crate::texts::Texts;
@@ -60,6 +61,9 @@ pub enum Message {
     Objects(usize, Vec<ObjectInfo>),
     Run,
     Answer(u64, bool),
+    /// Shows or hides the objects a request is about.
+    ListRequest(u64),
+    RequestListed(u64, Vec<String>),
     End(bool),
     Greeted(bool),
 }
@@ -72,6 +76,8 @@ pub struct Stage {
     overview: Overview,
     /// Requests the user has seen; they do not open again by themselves.
     seen: BTreeSet<u64>,
+    /// The objects of the request shown, by its id.
+    listed: Option<(u64, Vec<String>)>,
 }
 
 impl Stage {
@@ -83,6 +89,7 @@ impl Stage {
             layer,
             mode: Mode::Nothing,
             seen: BTreeSet::new(),
+            listed: None,
         }
     }
 
@@ -267,7 +274,14 @@ impl App for Stage {
                 let view = prompt.view(cx, Message::Prompt, Message::Run, Message::Close);
                 stack![view].element().key("prompt")
             }
-            Mode::Consent(request) => view_consent(request, &state, cx, &t).key("consent"),
+            Mode::Consent(request) => {
+                let listed = self
+                    .listed
+                    .as_ref()
+                    .filter(|(shown, _)| *shown == request.id)
+                    .map(|(_, lines)| lines.as_slice());
+                view_consent(request, listed, &state, cx, &t).key("consent")
+            }
             Mode::End { reboot } => view_end(*reboot, &state, &t).key("end"),
             Mode::Greeting => {
                 raised(view_greeting(&t), GREETING_AT, Message::Greeted(false)).key("greeting")
@@ -338,6 +352,24 @@ impl App for Stage {
                 }
             }
             Message::Run => return self.run_prompt(cx),
+            Message::ListRequest(id) => {
+                if self.listed.as_ref().is_some_and(|(shown, _)| *shown == id) {
+                    self.listed = None;
+                } else {
+                    self.listed = Some((id, Vec::new()));
+                    let shell = self.shell.clone();
+                    let ask = async move { shell.request_items(id).await };
+                    let done = move |lines| Message::RequestListed(id, lines);
+                    return Task::perform(ask, done);
+                }
+            }
+            Message::RequestListed(id, lines) => {
+                if let Some((shown, listed)) = &mut self.listed
+                    && *shown == id
+                {
+                    *listed = lines;
+                }
+            }
             Message::Answer(id, allow) => {
                 self.shell.answer_request(id, allow);
                 return self.close();
@@ -374,7 +406,13 @@ impl App for Stage {
 
 /// Somebody else wants to do something that cannot be undone. The first
 /// button is the one that does no harm.
-fn view_consent(request: &Request, state: &State, cx: &Cx, t: &Texts) -> Element<Message> {
+fn view_consent(
+    request: &Request,
+    listed: Option<&[String]>,
+    state: &State,
+    cx: &Cx,
+    t: &Texts,
+) -> Element<Message> {
     let label = state
         .component(&request.holder)
         .map(|info| info.label.as_str());
@@ -391,9 +429,35 @@ fn view_consent(request: &Request, state: &State, cx: &Cx, t: &Texts) -> Element
     .gap(12)
     .padding(12)
     .card();
-    let view: Element<Message> = dialog(t.consent_title(holder))
+    let more = is_abridged(&request.arguments).then(|| {
+        let label = match listed {
+            Some(_) => t.goal_hide_objects(),
+            None => t.goal_show_objects(),
+        };
+        let toggle = button(label)
+            .quiet()
+            .compact()
+            .on_press(Message::ListRequest(id));
+        let list = listed.filter(|lines| !lines.is_empty()).map(|lines| {
+            let rows = lines.iter().map(|line| {
+                text(line.as_str())
+                    .role(TextRole::Small)
+                    .wrap()
+                    .element()
+                    .padding_xy(0, 3)
+            });
+            scroll(column(rows)).element().max_height(200)
+        });
+        col![row![toggle, spacer()]].push_some(list)
+    });
+    let dialog = dialog(t.consent_title(holder))
         .icon("warning", Tone::Warning)
-        .content(what)
+        .content(what);
+    let dialog = match more {
+        Some(more) => dialog.content(more),
+        None => dialog,
+    };
+    let view: Element<Message> = dialog
         .content(text(t.consent_text()).tone(Tone::TextSecondary).wrap())
         .content(synordel_appkit::effect_badge(Effect::Irreversible, cx.locale).align(Align::Start))
         .cancel(t.consent_refuse(), Message::Answer(id, false))

@@ -7,7 +7,7 @@ use synordel_contracts::components::components::Info;
 use synordel_contracts::storage::ObjectInfo;
 use synordel_i18n::{Locale, Zone};
 use synordel_interpreter::{
-    COLLECTION, Catalogue, Goal, Index, Misunderstanding, Proposal, Reading, World, read,
+    COLLECTION, Catalogue, Goal, Index, Misunderstanding, Proposal, Reading, Search, World, read,
 };
 
 pub const HOUR: i64 = 3_600_000_000_000;
@@ -43,7 +43,7 @@ pub fn applications() -> Vec<Info> {
 }
 
 /// Name, kind, days ago created and changed, collection, tag, content.
-type Row = (
+pub type Row = (
     &'static str,
     &'static str,
     f64,
@@ -175,15 +175,26 @@ pub fn info(number: usize, name: &str, kind: &str, created: i64, modified: i64) 
 
 impl Fixture {
     pub fn new(language: &str) -> Fixture {
+        Fixture::with(language, &[])
+    }
+
+    /// The world with more objects. A row in Recovery has `-` in front of its
+    /// name; a collection named twice has its members as `Name#2`.
+    pub fn with(language: &str, more: &[Row]) -> Fixture {
         let mut index = Index::default();
         let mut ids = BTreeMap::new();
         let mut content = Vec::new();
         let mut members: BTreeMap<&str, BTreeSet<ObjectId>> = BTreeMap::new();
-        for (number, row) in ROWS.iter().enumerate() {
+        let mut named: BTreeMap<&str, usize> = BTreeMap::new();
+        for (number, row) in ROWS.iter().chain(more).enumerate() {
             let (name, kind, created, changed, collection, tag, text) = *row;
+            let (name, deleted) = match name.strip_prefix('-') {
+                Some(name) => (name, true),
+                None => (name, false),
+            };
             let ago = |days: f64| NOW - (days * DAY as f64) as i64;
             let mut object = info(number, name, kind, ago(created), ago(changed));
-            object.recovery = (16..19).contains(&number);
+            object.recovery = deleted || (16..19).contains(&number);
             if !tag.is_empty() {
                 object.properties.push(Property {
                     name: "tags".into(),
@@ -191,7 +202,12 @@ impl Fixture {
                 });
             }
             index.insert(&object);
-            ids.insert(name.to_string(), object.id);
+            let count = named.entry(name).or_default();
+            *count += 1;
+            match *count {
+                1 => ids.insert(name.to_string(), object.id),
+                again => ids.insert(format!("{name}#{again}"), object.id),
+            };
             content.push((object.id, text.to_lowercase()));
             if !collection.is_empty() {
                 members.entry(collection).or_default().insert(object.id);
@@ -220,9 +236,19 @@ impl Fixture {
         }
     }
 
-    pub fn search(&self, text: &str) -> Vec<ObjectId> {
-        let text = text.to_lowercase();
-        let found = self.content.iter().filter(|(_, own)| own.contains(&text));
+    pub fn search(&self, wanted: &Search) -> Vec<ObjectId> {
+        let text = wanted.text.to_lowercase();
+        let has = |own: &str| match wanted.whole {
+            true => own
+                .split(|c: char| !c.is_alphanumeric())
+                .any(|word| word == text),
+            false => own.contains(&text),
+        };
+        // As the store: names and contents.
+        let found = self.content.iter().filter(|(id, own)| {
+            let name = self.index.get(*id).map(|entry| entry.name.to_lowercase());
+            has(own) || name.is_some_and(|name| has(&name))
+        });
         found.map(|(id, _)| *id).collect()
     }
 
@@ -237,9 +263,9 @@ impl Fixture {
             match read(goal, &world) {
                 Reading::Plans(plans) => return Ok(plans),
                 Reading::Not(why) => return Err(why),
-                Reading::Search(text) => {
-                    let found = self.search(&text);
-                    assert!(searches.insert(text, found).is_none(), "asked twice");
+                Reading::Search(wanted) => {
+                    let found = self.search(&wanted);
+                    assert!(searches.insert(wanted, found).is_none(), "asked twice");
                 }
             }
         }

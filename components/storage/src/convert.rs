@@ -170,6 +170,7 @@ pub fn query(query: contract::Query) -> store::Query {
             false => store::RecoveryFilter::Exclude,
         },
         limit: query.limit,
+        whole_words: query.whole_words,
     }
 }
 

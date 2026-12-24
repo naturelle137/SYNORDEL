@@ -5,18 +5,19 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use core::cell::RefCell;
 
-use synordel_action_kit::{Names, fill, quote};
+use synordel_action_kit::{Alike, MAX_LINES, Names, fill, further, quote, remark};
 use synordel_contracts::actions::{ActionDescriptor, Effect, Parameter};
 use synordel_contracts::common::{ObjectId, Property, Value, ValueType};
 use synordel_contracts::intent::intent::Step;
+use synordel_i18n::Locale;
 
 use crate::catalogue::Catalogue;
-use crate::index::COLLECTION;
+use crate::index::{COLLECTION, CONTEXT, Entry, Index};
 use crate::moments::{Clock, number, parse};
 use crate::phrase::{Alignment, Bind, Mode, Pattern};
 use crate::reference::{Found, Missing, Scope, Target, Trouble, Want, describe, raw, resolve};
 use crate::words::{FILLERS, Kind, SPOKEN, Token, fold, key, tokens, tolerance, typos};
-use crate::{Goal, Misunderstanding, Proposal, Texts, World, calc, result_of, step_of};
+use crate::{Goal, Misunderstanding, Proposal, Search, Texts, World, calc, result_of, step_of};
 
 /// Steps a plan may have.
 pub const MAX_STEPS: usize = 24;
@@ -37,7 +38,7 @@ const CLOSE: i32 = 3;
 pub enum Reading {
     Plans(Vec<Proposal>),
     /// Look which objects contain this and ask again.
-    Search(String),
+    Search(Search),
     Not(Misunderstanding),
 }
 
@@ -51,6 +52,10 @@ struct Draft {
     last: Option<Target>,
     /// Objects this plan makes: name as compared, kind, step.
     made: Vec<(String, Option<String>, u8)>,
+    /// Meanings of a name that are not followed.
+    others: u32,
+    /// The last objects were those in a collection.
+    scoped: bool,
 }
 
 impl Draft {
@@ -61,6 +66,8 @@ impl Draft {
             rank: 100,
             last: None,
             made: Vec::new(),
+            others: 0,
+            scoped: false,
         }
     }
 
@@ -68,6 +75,15 @@ impl Draft {
         self.confidence = self.confidence.min(100 - confidence);
         self.rank -= rank;
     }
+}
+
+/// The objects of one parameter were those in the collection of another.
+#[derive(Clone)]
+struct Within {
+    objects: String,
+    /// Where the words for the collection begin.
+    slot: usize,
+    source: String,
 }
 
 struct Rules<'a> {
@@ -79,7 +95,7 @@ struct Rules<'a> {
     joints: Vec<(usize, usize)>,
     /// The best guess of what is wrong, with how far it got.
     trouble: RefCell<(u32, Misunderstanding)>,
-    search: RefCell<Option<String>>,
+    search: RefCell<Option<Search>>,
 }
 
 /// Openings that say nothing about the goal. Longer ones first.
@@ -269,8 +285,8 @@ fn start(goal: &Goal<'_>, world: &World<'_>, words: &[Token]) -> Reading {
         search: RefCell::new(None),
     };
     let mut drafts = rules.follow(0, &Draft::start());
-    if let Some(text) = rules.search.take() {
-        return Reading::Search(text);
+    if let Some(wanted) = rules.search.take() {
+        return Reading::Search(wanted);
     }
     drafts.retain(|draft| draft.rank >= LEAST);
     drafts.sort_by_key(|draft| core::cmp::Reverse(draft.rank));
@@ -299,6 +315,7 @@ fn calculation(goal: &Goal<'_>, catalogue: &Catalogue) -> Option<Proposal> {
         value: Value::Text(goal.text.trim().into()),
     }];
     Some(Proposal {
+        others: 0,
         understanding: alloc::format!("{} = {}", answer.question, answer.result),
         steps: alloc::vec![Step {
             action: ACTION.into(),
@@ -336,6 +353,7 @@ fn finish(mut draft: Draft, goal: &Goal<'_>, world: &World<'_>) -> Proposal {
         understanding.push_str(chars.as_str());
     }
     Proposal {
+        others: draft.others,
         understanding,
         steps: draft.steps,
         confidence: draft.confidence.clamp(1, 100) as u32,
@@ -382,21 +400,51 @@ impl Names for Known<'_> {
 
     /// Where it is and when it was changed, if others have the same name.
     fn remark(&self, id: ObjectId) -> Option<String> {
-        let (index, locale) = (self.world.index, self.goal.locale);
+        let index = self.world.index;
         let entry = index.get(id).filter(|entry| index.has_twin(entry))?;
-        let texts = Texts::new(locale);
-        let changed = texts.twin_changed(locale.date_time(entry.modified));
-        let place = match entry.recovery {
-            true => Some(texts.twin_recovery().into()),
-            false => {
-                let collection = index.collections_of(id).next();
-                collection.map(|found| texts.twin_collection(quote(&found.name, locale)))
-            }
-        };
-        Some(place.map_or(changed.clone(), |place| {
-            alloc::format!("{place}, {changed}")
-        }))
+        Some(tell_apart(entry, index, self.goal.locale))
     }
+}
+
+fn alike<'a>(entry: &Entry, index: &'a Index) -> Alike<'a> {
+    Alike {
+        id: entry.id,
+        recovery: entry.recovery,
+        collection: index
+            .collections_of(entry.id)
+            .next()
+            .map(|found| found.name.as_str()),
+        created: entry.created,
+        modified: entry.modified,
+    }
+}
+
+fn tell_apart(entry: &Entry, index: &Index, locale: Locale) -> String {
+    let others = index.twins(entry).map(|other| alike(other, index));
+    remark(&alike(entry, index), others, locale)
+}
+
+/// The objects of a step, one line each: what `und 5 weitere` stands for.
+pub fn items(step: &Step, index: &Index, locale: Locale) -> Vec<String> {
+    let mut all = Vec::new();
+    for argument in &step.arguments {
+        if matches!(argument.value, Value::List(_)) {
+            objects_in(&argument.value, &mut all);
+        }
+    }
+    let mut lines: Vec<String> = all
+        .iter()
+        .take(MAX_LINES)
+        .filter_map(|id| index.get(*id))
+        .map(|entry| {
+            let name = quote(&entry.name, locale);
+            alloc::format!("{name} ({})", tell_apart(entry, index, locale))
+        })
+        .collect();
+    if all.len() > MAX_LINES {
+        lines.push(further(all.len() - MAX_LINES, locale));
+    }
+    lines
 }
 
 impl Rules<'_> {
@@ -461,9 +509,41 @@ impl Rules<'_> {
             let mut longer = alloc::vec![self.tokens[0].clone()];
             longer.extend(words);
             out = self.match_all(&longer, before, false, true);
+            // `Lösche alle Notizen in A und B`: whatever B is, the collection
+            // itself only goes if it is called one.
+            let called = longer
+                .iter()
+                .any(|token| crate::reference::kind_word(token).is_some_and(|k| k.0 == COLLECTION));
+            if before.scoped && !called {
+                out.retain(|draft| {
+                    let steps = &draft.steps[before.steps.len()..];
+                    !steps.iter().any(|step| self.takes_collection(step))
+                });
+            }
             out.iter_mut().for_each(|draft| draft.rank -= 12);
         }
         out
+    }
+
+    /// Whether the step changes a collection itself.
+    fn takes_collection(&self, step: &Step) -> bool {
+        let Some(action) = self.world.catalogue.find(&step.action) else {
+            return false;
+        };
+        let index = self.world.index;
+        step.effect != Effect::Observe
+            && step.arguments.iter().any(|argument| {
+                let into = action.parameters.iter().any(|parameter| {
+                    parameter.name == argument.name
+                        && parameter.kinds.iter().any(|kind| kind == COLLECTION)
+                });
+                let mut all = Vec::new();
+                objects_in(&argument.value, &mut all);
+                !into
+                    && all
+                        .iter()
+                        .any(|id| index.get(*id).is_some_and(Entry::is_collection))
+            })
     }
 
     /// `repeated`: the verb was said before, so there has to be more than it.
@@ -525,6 +605,8 @@ impl Rules<'_> {
             base.rank -= 15;
         }
         let mut partial = alloc::vec![(base, Vec::<Property>::new())];
+        // Objects that were those in the collection said after them.
+        let mut within: Option<Within> = None;
         for bind in &alignment.binds {
             let slot = &words[bind.from..bind.to];
             let Some(parameter) = bind.parameter.map(|index| &action.parameters[index]) else {
@@ -532,21 +614,38 @@ impl Rules<'_> {
                 continue;
             };
             let mut next = Vec::new();
+            let source = within.clone().filter(|within| within.slot == bind.from);
             for (draft, arguments) in partial {
                 // `alle Notizen` aus `Arbeit`: those in Arbeit are meant.
-                let following = alignment.binds.iter().find(|next| next.from == bind.to + 1);
+                // `aus X`, `out of X`.
+                let link = match words.get(bind.to) {
+                    Some(word) if word.is("out") => 2,
+                    _ => 1,
+                };
+                let following = alignment
+                    .binds
+                    .iter()
+                    .find(|next| next.from == bind.to + link);
                 let wider = following.filter(|next| {
                     let of = next.parameter.map(|index| &action.parameters[index]);
-                    words[bind.to].is_any(&["aus", "von", "from"])
+                    words[bind.to].is_any(&["aus", "von", "from", "out"])
                         && of.is_some_and(|of| of.kinds.iter().any(|kind| kind == COLLECTION))
                 });
                 let own = || self.fill_slot(&draft, action, bind, slot, words, pattern.is_bare());
                 let result = match wider {
                     Some(next) if parameter.many => {
-                        let whole = &words[bind.from..next.to];
+                        let mut whole = words[bind.from..next.to].to_vec();
+                        if link == 2 {
+                            whole[bind.to - bind.from].norm = "from".into();
+                            whole.remove(bind.to - bind.from + 1);
+                        }
+                        let whole = &whole[..];
                         // Without the collection it would be about all objects,
                         // whether none, one or many are in it.
-                        let choice = self.is_choice(slot);
+                        // `die Notiz aus Rezepte` is one of those in it, not
+                        // the one in view.
+                        let noun = self.is_noun(slot) && !self.in_view(whole);
+                        let choice = noun || self.is_choice(slot);
                         let fill =
                             |whole| self.fill_slot(&draft, action, bind, whole, words, false);
                         let mut filled = fill(whole);
@@ -559,6 +658,16 @@ impl Rules<'_> {
                             let mut whole = whole.to_vec();
                             whole[bind.to - bind.from].norm = "aus".into();
                             filled = fill(&whole);
+                        }
+                        if let Some(source) = next.parameter
+                            && filled.is_ok()
+                            && choice
+                        {
+                            within = Some(Within {
+                                objects: parameter.name.clone(),
+                                slot: next.from,
+                                source: action.parameters[source].name.clone(),
+                            });
                         }
                         match filled {
                             Ok(found)
@@ -579,6 +688,12 @@ impl Rules<'_> {
                 match result {
                     Ok(found) => {
                         for (draft, value) in found {
+                            // Not those of one `Doppelt` out of the other.
+                            if let Some(within) = &source
+                                && !self.all_within(&arguments, &within.objects, &value)
+                            {
+                                continue;
+                            }
                             let mut arguments = arguments.clone();
                             arguments.push(Property {
                                 name: parameter.name.clone(),
@@ -621,7 +736,9 @@ impl Rules<'_> {
                     });
                 }
             }
-            if let Some(draft) = self.complete(draft, pattern.action, arguments, progress) {
+            let within = within.as_ref();
+            if let Some(draft) = self.complete(draft, pattern.action, (arguments, within), progress)
+            {
                 out.push(draft);
             }
         }
@@ -635,7 +752,8 @@ impl Rules<'_> {
             .index
             .entries()
             .iter()
-            .filter(|entry| entry.recovery && !entry.is_internal())
+            // As the button does: closed contexts are things like others.
+            .filter(|entry| entry.recovery && (!entry.is_internal() || entry.kind == CONTEXT))
             .map(|entry| entry.id)
             .take(crate::reference::MAX_OBJECTS)
             .collect();
@@ -648,7 +766,7 @@ impl Rules<'_> {
         &self,
         mut draft: Draft,
         action: usize,
-        mut arguments: Vec<Property>,
+        (mut arguments, within): (Vec<Property>, Option<&Within>),
         progress: u32,
     ) -> Option<Draft> {
         let action = &self.world.catalogue.actions[action];
@@ -718,7 +836,21 @@ impl Rules<'_> {
                                 argument.value = item.clone();
                             }
                         }
+                        // Out of each collection only what is in it.
+                        if let Some(within) = within.filter(|w| w.source == parameter.name)
+                            && let Value::Object(collection) = &item
+                        {
+                            for argument in &mut arguments {
+                                if argument.name == within.objects {
+                                    argument.value = self.members(&argument.value, *collection);
+                                }
+                            }
+                        }
                         arguments
+                    })
+                    .filter(|arguments| {
+                        let empty = |a: &Property| a.value == Value::List(Vec::new());
+                        !arguments.iter().any(empty)
                     })
                     .collect()
             }
@@ -781,6 +913,77 @@ impl Rules<'_> {
         }
         let focus = index.get(self.goal.focus?)?;
         fits(&focus.kind).then(|| Target::Objects(alloc::vec![focus.id]))
+    }
+
+    /// `die Notiz`: an article and the word for a kind.
+    fn is_noun(&self, slot: &[Token]) -> bool {
+        match trimmed(slot) {
+            [article, noun] => {
+                article.is_any(crate::reference::ARTICLES)
+                    && matches!(crate::reference::kind_word(noun), Some((_, false)))
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether the object in view is one of those the words describe, so that
+    /// `die Notiz aus …` means it.
+    fn in_view(&self, words: &[Token]) -> bool {
+        let Some(focus) = self.goal.focus else {
+            return false;
+        };
+        let scope = self.scope(None, &|_| None, false);
+        crate::reference::describe(self.goal.text, trimmed(words), &scope).is_ok_and(|filter| {
+            filter
+                .places()
+                .any(|place| self.world.index.contains(place, focus))
+                && filter
+                    .kind
+                    .zip(self.world.index.get(focus))
+                    .is_none_or(|(kind, entry)| {
+                        synordel_action_kit::kind_matches(kind, &entry.kind)
+                    })
+        })
+    }
+
+    fn members(&self, value: &Value, collection: ObjectId) -> Value {
+        let mut all = Vec::new();
+        objects_in(value, &mut all);
+        all.retain(|id| self.world.index.contains(collection, *id));
+        match all.as_slice() {
+            [one] => Value::Object(*one),
+            all => Value::List(all.iter().map(|id| Value::Object(*id)).collect()),
+        }
+    }
+
+    /// Whether every object of the argument `objects` is in one of the
+    /// collections of `value`.
+    fn all_within(&self, arguments: &[Property], objects: &str, value: &Value) -> bool {
+        let mut places = Vec::new();
+        objects_in(value, &mut places);
+        let mut all = Vec::new();
+        for argument in arguments.iter().filter(|a| a.name == objects) {
+            objects_in(&argument.value, &mut all);
+        }
+        let index = self.world.index;
+        all.iter()
+            .all(|id| places.iter().any(|place| index.contains(*place, *id)))
+    }
+
+    fn scope<'s>(
+        &'s self,
+        last: Option<&'s Target>,
+        search: &'s dyn Fn(&str) -> Option<Vec<ObjectId>>,
+        changes: bool,
+    ) -> Scope<'s> {
+        Scope {
+            index: self.world.index,
+            clock: self.clock,
+            focus: self.goal.focus,
+            last,
+            search,
+            changes,
+        }
     }
 
     fn is_choice(&self, slot: &[Token]) -> bool {
@@ -942,7 +1145,13 @@ impl Rules<'_> {
                 return Ok(alloc::vec![(draft.clone(), value_of(&target))]);
             }
         }
-        let search = |text: &str| self.world.searches.get(text).cloned();
+        let search = |text: &str| {
+            let wanted = Search {
+                text: text.into(),
+                whole: changes,
+            };
+            self.world.searches.get(&wanted).cloned()
+        };
         let scope = Scope {
             index: self.world.index,
             clock: self.clock,
@@ -952,12 +1161,15 @@ impl Rules<'_> {
             changes,
         };
         let found = resolve(self.goal.text, slot, &want, &scope);
+        let scoped = crate::reference::describe(self.goal.text, trimmed(slot), &scope)
+            .is_ok_and(|filter| filter.collection.is_some());
         let creator = Some(parameter.creator.as_str())
             .filter(|creator| !creator.is_empty() && mode != Mode::Existing);
         let mut out = Vec::new();
         let mut trouble = None;
         match found {
             Ok(found) => {
+                let others = found.len().saturating_sub(KEPT) as u32;
                 for Found {
                     target,
                     score,
@@ -969,6 +1181,8 @@ impl Rules<'_> {
                         continue;
                     }
                     let mut draft = draft.clone();
+                    draft.others = draft.others.max(others);
+                    draft.scoped = scoped;
                     let doubt = (100 - score as i32) * 2 / 3;
                     draft.lower(doubt, doubt);
                     if guess {
@@ -987,7 +1201,10 @@ impl Rules<'_> {
                 }
             }
             Err(Trouble::Search(text)) => {
-                self.search.replace(Some(text));
+                self.search.replace(Some(Search {
+                    text,
+                    whole: changes,
+                }));
                 return Err(None);
             }
             Err(Trouble::Missing(missing)) => trouble = Some(Misunderstanding::Object(missing)),
