@@ -18,7 +18,7 @@ use synordel_contracts::storage::{
 use synordel_rt::{Access as MapAccess, Service};
 
 use crate::call::{Call, Done};
-use crate::catalogue::{COLLECTION, CONTEXT, NOTE};
+use crate::catalogue::{COLLECTION, NOTE};
 use crate::undo::Undo;
 
 const CONTAINS: &str = "contains";
@@ -507,7 +507,7 @@ impl Objects {
             Err(CallError::Service(StoreError::NotFound)) => return Ok(false),
             info => info.map_err(|error| call.failure(error))?,
         };
-        Ok(info.kind != CONTEXT && self.may_change(call, parent).await?)
+        Ok(info.kind == COLLECTION && self.may_change(call, parent).await?)
     }
 
     async fn collect(&self, call: &Call, leave: bool) -> Result<Done, Failure> {
