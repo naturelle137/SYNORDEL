@@ -169,12 +169,15 @@ pub fn crowds(env: &Env) -> Outcome {
         end_thread()
     }
     let stop = AtomicU32::new(0);
-    let threads: [Result<Thread>; 2] = core::array::from_fn(|index| {
-        let thread = Thread::new(env, "pester")?;
-        // The second processor may not exist.
-        let _ = thread.pin(1 << index);
-        thread.start(pester, at(&stop), 0)?;
-        Ok(thread)
+    // One for each processor of the crowds: they leave half of it to them.
+    let processors = env.system().processors.min(2) as usize;
+    let threads: [Option<Result<Thread>>; 2] = core::array::from_fn(|index| {
+        (index < processors).then(|| {
+            let thread = Thread::new(env, "pester")?;
+            thread.pin(1 << index)?;
+            thread.start(pester, at(&stop), 0)?;
+            Ok(thread)
+        })
     });
     let options = DomainOptions::default();
     let mut result = Ok(());
@@ -189,7 +192,7 @@ pub fn crowds(env: &Env) -> Outcome {
         }
     }
     stop.store(1, Ordering::SeqCst);
-    for thread in threads {
+    for thread in threads.into_iter().flatten() {
         ok!(ok!(thread).join());
     }
     result
