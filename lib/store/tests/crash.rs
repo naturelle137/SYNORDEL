@@ -20,6 +20,27 @@ enum Event {
 struct Recorder {
     disk: MemDisk,
     log: RefCell<Vec<Event>>,
+    /// The next flush of a superblock does not happen.
+    interrupt: Cell<bool>,
+}
+
+impl Recorder {
+    /// Of a new store, with the device as it is before.
+    async fn start(blocks: u64) -> (Image, Rc<Recorder>) {
+        let base = fresh(blocks).await;
+        let mut start = Image::new();
+        let mut buffer = vec![0; BLOCK_SIZE];
+        for block in 0..blocks.min(64) {
+            base.io().read(block, &mut buffer).await.unwrap();
+            start.insert(block, buffer.as_slice().into());
+        }
+        let recorder = Rc::new(Recorder {
+            disk: Rc::into_inner(image_to_disk(&start, blocks)).unwrap(),
+            log: RefCell::default(),
+            interrupt: Cell::new(false),
+        });
+        (start, recorder)
+    }
 }
 
 impl BlockIo for Recorder {
@@ -38,7 +59,13 @@ impl BlockIo for Recorder {
         Ok(())
     }
     async fn flush(&self) -> std::result::Result<(), IoError> {
-        self.log.borrow_mut().push(Event::Flush);
+        let mut log = self.log.borrow_mut();
+        if let Some(Event::Write(0 | 16, _)) = log.last()
+            && self.interrupt.take()
+        {
+            return Err(IoError);
+        }
+        log.push(Event::Flush);
         Ok(())
     }
 }
@@ -62,17 +89,7 @@ struct Run {
 /// Runs a workload and notes the state after every step.
 fn record(blocks: u64, seed: u64, steps: usize, sizes: &[usize]) -> Run {
     run(async {
-        let base = fresh(blocks).await;
-        let mut start = Image::new();
-        let mut buffer = vec![0; BLOCK_SIZE];
-        for block in 0..blocks.min(64) {
-            base.io().read(block, &mut buffer).await.unwrap();
-            start.insert(block, buffer.as_slice().into());
-        }
-        let recorder = Rc::new(Recorder {
-            disk: Rc::into_inner(image_to_disk(&start, blocks)).unwrap(),
-            log: RefCell::default(),
-        });
+        let (start, recorder) = Recorder::start(blocks).await;
         let store = mount(recorder.clone(), seed).await.unwrap();
         let mut rng = Rng::new(seed);
         let mut states = BTreeMap::new();
@@ -93,6 +110,55 @@ fn record(blocks: u64, seed: u64, steps: usize, sizes: &[usize]) -> Run {
                 states.insert(generation, allowed);
             }
             state = next;
+            promises.push(Promise {
+                at: recorder.log.borrow().len(),
+                generation: now,
+            });
+        }
+        assert_consistent(&store, "after the workload").await;
+        drop(store);
+        Run {
+            blocks,
+            start,
+            log: Rc::into_inner(recorder).unwrap().log.into_inner(),
+            promises,
+            states,
+        }
+    })
+}
+
+/// Runs changes of which every third one is interrupted between its superblock
+/// and the flush; the next mount goes on with what the device has by then.
+fn record_interruptions(blocks: u64, seed: u64, steps: usize) -> Run {
+    run(async {
+        let (start, recorder) = Recorder::start(blocks).await;
+        let mut store = mount(recorder.clone(), seed).await.unwrap();
+        let mut rng = Rng::new(seed);
+        let mut states = BTreeMap::new();
+        states.insert(store.device().generation, vec![dump_all(&store).await]);
+        let mut promises = vec![];
+        for step in 0..steps {
+            let before = store.device().generation;
+            let objects = store.query(&Query::default()).await.unwrap();
+            let data = rng.bytes(3000);
+            recorder.interrupt.set(step % 3 == 1);
+            let result = if objects.len() < 3 {
+                let made = store.create("a/b", "new", data, vec![], cause("")).await;
+                made.map(drop)
+            } else {
+                let o = rng.pick(&objects);
+                store.commit(o.id, o.head, data, cause("")).await.map(drop)
+            };
+            if step % 3 == 1 {
+                assert_eq!(result.unwrap_err(), Error::Device);
+                store = mount(recorder.clone(), seed + step as u64).await.unwrap();
+            } else {
+                result.unwrap();
+            }
+            let now = store.device().generation;
+            assert_eq!(now, before + 1);
+            states.insert(now, vec![dump_all(&store).await]);
+            // Also what somebody has seen after a mount is there to stay.
             promises.push(Promise {
                 at: recorder.log.borrow().len(),
                 generation: now,
@@ -338,6 +404,16 @@ fn every_write_of_small_workloads() {
         events += run.log.len();
     }
     assert!(events > 600);
+}
+
+#[test]
+fn a_mount_after_a_commit_that_was_not_flushed() {
+    let mut rng = Rng::new(11);
+    for seed in 1..=4 {
+        let run = record_interruptions(1024, seed, 15);
+        let crashes = run.crash(&mut rng, 4, |_| true);
+        println!("seed {seed}: {} events, {crashes} crashes", run.log.len());
+    }
 }
 
 #[test]

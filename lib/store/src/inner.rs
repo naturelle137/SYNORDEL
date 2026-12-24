@@ -194,6 +194,10 @@ impl<B: BlockIo> Inner<B> {
             return Err(Error::Corrupt);
         }
         let space = Space::new(Geometry::new(sb.capacity)?, sb.map);
+        // Whoever wrote this superblock may have ended before its flush. What
+        // is written from now on goes to blocks the generation before still
+        // uses, so that one must never be needed again.
+        io.flush().await?;
         Ok(Rc::new(Inner {
             io,
             env,

@@ -9,8 +9,8 @@ unless noted; `uint` is LEB128, `bytes`/`str` a `uint` length plus data.
   generation refers to, then writes one superblock. That write is the commit.
 - Every block is reached through a reference that carries its checksum, so
   torn, lost, misplaced or outdated blocks are noticed when they are read.
-- Mounting reads two superblocks. Nothing is scanned or replayed; there is no
-  "clean" flag and no unmount.
+- Mounting reads two superblocks and flushes. Nothing is scanned or replayed;
+  there is no "clean" flag and no unmount.
 
 ## Layout
 
@@ -37,7 +37,10 @@ was torn, that is the generation before; whatever the unfinished commit wrote
 lies in blocks that generation calls free.
 
 A commit cancelled or failed between 3 and 4 has an unknown outcome. The
-engine then refuses writes (`Device`) until the store is mounted again.
+engine then refuses writes (`Device`) until the store is mounted again. A mount
+flushes before anything is written: the superblock it has found may be in the
+cache of the device only, and the next commit writes to blocks of the
+generation before. The device must have finished all earlier writes by then.
 
 ## Superblock
 

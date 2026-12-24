@@ -439,7 +439,8 @@ impl BlockIo for &Disk<'_> {
     }
 
     async fn flush(&self) -> Result<(), IoError> {
-        Err(IoError)
+        // Mounting asks for it; nothing is ever written here.
+        Ok(())
     }
 }
 
