@@ -436,9 +436,7 @@ fn view_consent(
             Some(_) => t.goal_hide_objects(),
             None => t.goal_show_objects(),
         };
-        button(label)
-            .quiet()
-            .on_press(Message::ListRequest(id))
+        button(label).quiet().on_press(Message::ListRequest(id))
     });
     let list = listed.filter(|lines| !lines.is_empty()).map(|lines| {
         let rows = lines.iter().map(|line| {
