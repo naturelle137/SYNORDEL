@@ -122,3 +122,22 @@ wait-line "synordel: desktop ready" 60s
 wait-line "opened version 7"
 wait 1s
 screenshot 11-next-day
+
+# ---- somebody else writes into the note while it has text of its own, and
+# one Alt+F4 closes it with both
+key ctrl+home
+key end
+key enter
+type "Abflug um sieben."
+key ctrl+space
+type "schreib Reisepass auf Reise nach Rom"
+wait 300ms
+key enter
+wait-line "synordel_intent::service: 1 steps done"
+wait 1500ms
+screenshot 12-joined
+key alt+f4
+wait-line "version 9 saved"
+wait-line "exited with code 0"
+wait 700ms
+screenshot 13-closed
