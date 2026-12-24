@@ -11,12 +11,13 @@ use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 
-use synordel_contracts::storage::object_store::{Medium, Place};
+use synordel_contracts::storage::object_store::{Health, Medium, Place};
 use synordel_rt::{Startup, info, random, time, warn};
 use synordel_store::{
     BLOCK_SIZE, BlockIo, Environment, Error, FormatOptions, IoError, MemDisk, Options, probe,
 };
 
+use crate::convert;
 use crate::disk::{Disk, Partition};
 use crate::gpt::{self, GptError};
 
@@ -26,8 +27,8 @@ const MEMORY_BLOCKS: u64 = (64 << 20) / BLOCK_SIZE as u64;
 /// formatted. File systems and their relatives have their marks there.
 const HEAD: u64 = (1 << 20) / BLOCK_SIZE as u64;
 const TAIL: u64 = (128 << 10) / BLOCK_SIZE as u64;
-/// Where formatting writes the first superblock, see `docs/store-format.md`.
-const FIRST_SUPERBLOCK: usize = 16;
+/// Where formatting writes the first superblock and its copy, see `docs/store-format.md`.
+const FIRST_SUPERBLOCK: [usize; 2] = [16, 24];
 
 pub enum Device {
     Disk(Partition),
@@ -110,14 +111,14 @@ async fn is_zero(partition: &Partition, start: u64, blocks: u64) -> Result<bool,
 }
 
 /// Nothing was ever stored here. A formatting that was interrupted leaves
-/// nothing but a part of the first superblock.
+/// nothing but a part of the first superblock or of its copy.
 async fn is_blank(partition: &Partition) -> Result<bool, IoError> {
     let head = HEAD.min(partition.blocks());
     let mut data = vec![0; head as usize * BLOCK_SIZE];
     partition.read(0, &mut data).await?;
     let mut blocks = data.chunks(BLOCK_SIZE).enumerate();
     let empty = blocks.all(|(index, block)| {
-        let interrupted = index == FIRST_SUPERBLOCK && block.starts_with(b"SYNSTORE");
+        let interrupted = FIRST_SUPERBLOCK.contains(&index) && block.starts_with(b"SYNSTORE");
         interrupted || block.iter().all(|&byte| byte == 0)
     });
     let tail = TAIL.min(partition.blocks());
@@ -234,18 +235,31 @@ pub async fn open(startup: &Startup, grant: &'static str) -> Mounted {
     }
     let (place, disk) = trouble.unwrap_or((place, String::new()));
     warn!("objects are kept in memory only: {place:?} {disk}");
-    in_memory(Medium { place, disk }).await
+    let health = Health::Good;
+    in_memory(Medium {
+        place,
+        disk,
+        health,
+    })
+    .await
 }
 
 async fn mount(device: Rc<Device>, disk: &str) -> Result<Mounted, Place> {
     match Store::mount(device, Box::new(System), options()).await {
-        Ok(store) => Ok(Mounted {
-            store,
-            medium: Medium {
-                place: Place::Disk,
-                disk: disk.into(),
-            },
-        }),
+        Ok(store) => {
+            let health = convert::health(store.condition());
+            if health != Health::Good {
+                warn!("a part of {disk} cannot be read: {health:?}");
+            }
+            Ok(Mounted {
+                store,
+                medium: Medium {
+                    place: Place::Disk,
+                    disk: disk.into(),
+                    health,
+                },
+            })
+        }
         Err(error) => {
             warn!("the store on {disk} cannot be opened: {error}");
             Err(match error {
@@ -278,6 +292,10 @@ pub async fn remount(old: &Store) -> Result<Store, Error> {
     let store = Store::mount(device, Box::new(System), options()).await?;
     if store.device().uuid != old.device().uuid {
         return Err(Error::NotAStore);
+    }
+    // Never behind what a client was told.
+    if store.stats().generation < old.stats().generation {
+        return Err(Error::Corrupt);
     }
     Ok(store)
 }

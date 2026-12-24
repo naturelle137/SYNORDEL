@@ -91,6 +91,8 @@ foreign = "Only in memory: the disk contains something else. Everything is lost 
 newer = "Only in memory: the disk was written by a newer version. Everything is lost when the computer is switched off."
 damaged = "Only in memory: the object store on the disk is damaged. Everything is lost when the computer is switched off."
 failed = "Only in memory: the disk cannot be read. Everything is lost when the computer is switched off."
+bad_sector = "{disk}: a part cannot be read"
+read_only = "{disk}: read only, changes are not saved"
 
 [licence]
 own = "Synordel is free software under the EUPL-1.2. You may use, study, change and share it."

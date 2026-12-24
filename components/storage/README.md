@@ -8,7 +8,7 @@ disk that has a partition of type `SYNORDEL_STORE`.
 1. A store on any disk is used.
 2. Otherwise an empty partition of our type is formatted. Empty means: the
    first MiB and the last 128 KiB are zero (or only a part of the first
-   superblock is there: a formatting was interrupted).
+   superblock or its copy is there: a formatting was interrupted).
 3. Otherwise, also if one of the disks has a store that cannot be read, the
    objects live in memory (64 MiB). `ObjectStore.medium` says why; the user has
    to be told, because everything is lost when the machine goes off.
@@ -22,6 +22,7 @@ store stay as they are. The backup table is used if the first one is damaged.
 |---|---|
 | Loss of power | Every change that was answered is there, all others completely or not at all |
 | Driver ends | Requests wait for the next driver (up to 20 s) and go on; clients notice nothing but the pause |
+| A superblock sector cannot be read | The store opens from the other place with nothing missing, or not at all (`Failed`); `medium` reports `BadSector`, `ReadOnly` if the sector takes no writes either |
 | Disk reports an error | The request fails with `Device`, the store is mounted again. A change that failed this way may have taken effect: ask for `info` before trying again |
 | Service ends | Clients connect again (`startup.service`), capabilities on objects and open transactions are gone |
 | Disk full | `NoSpace`; moving to Recovery and erasing still work |
@@ -39,9 +40,13 @@ Other changes and transactions of origin `System` return none and are not
 recorded, so drafts of an editor and the places of windows push out no token of
 an action.
 
-Memory: content handed out is charged to this service until the client lets go
-of it; `content` fails with `Invalid` before the engine lacks memory. Four
-`commit_memory` at a time copy their content, others wait.
+## What a client can take
+
+The store pays for nothing a client may keep: content goes into memory the
+client supplies (`content_into`; `content` is retired). Per component (limits
+in `src/vault.rs`): 64 connections to transactions, 16 MiB of uncommitted
+changes, 512 connections to objects, 4 states held for `query_at`. Four
+transfers of content run at a time, one per connection to an object.
 
 Garbage is collected in steps of a few milliseconds after two seconds without
 requests, at the latest after a minute.

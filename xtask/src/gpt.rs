@@ -10,6 +10,11 @@ use anyhow::{Context, Result, ensure};
 pub const SECTOR: u64 = 512;
 /// First sector of the partition: 1 MiB, aligned for every disk.
 pub const FIRST: u64 = 2048;
+
+/// The sector of the data disk at which block `block` of the store begins.
+pub fn store_sector(block: u64) -> u64 {
+    FIRST + block * (4096 / SECTOR)
+}
 /// Sectors for the backup table at the end.
 const TAIL: u64 = 33;
 const ENTRIES: usize = 128;

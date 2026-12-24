@@ -9,14 +9,15 @@ unless noted; `uint` is LEB128, `bytes`/`str` a `uint` length plus data.
   generation refers to, then writes one superblock. That write is the commit.
 - Every block is reached through a reference that carries its checksum, so
   torn, lost, misplaced or outdated blocks are noticed when they are read.
-- Mounting reads two superblocks and flushes. Nothing is scanned or replayed;
-  there is no "clean" flag and no unmount.
+- Mounting reads the superblocks, flushes and writes them again. Nothing is
+  scanned or replayed; there is no "clean" flag and no unmount.
 
 ## Layout
 
 | Blocks | Content |
 |---|---|
-| 0, 16 | superblock slots A and B; the rest up to 31 is reserved |
+| 0, 16 | superblock slots A and B |
+| 8, 24 | copies of A and B; the rest up to 31 is reserved |
 | 32 … | space map, all levels, two places per map page |
 | behind it | tree pages and chunks, mixed |
 
@@ -27,7 +28,7 @@ The capacity is fixed when formatting: 1 MiB at least, below 2^48 blocks.
 1. Tree pages to free blocks, changed map pages to their unused place.
    Chunks were written earlier, also to free blocks.
 2. Flush.
-3. Superblock of generation *n* to slot *n* mod 2.
+3. Superblock of generation *n* to slot *n* mod 2 and to its copy.
 4. Flush. Now the commit is reported.
 
 Blocks freed by generation *n* are reused by *n* + 1 at the earliest, so the
@@ -37,10 +38,28 @@ was torn, that is the generation before; whatever the unfinished commit wrote
 lies in blocks that generation calls free.
 
 A commit cancelled or failed between 3 and 4 has an unknown outcome. The
-engine then refuses writes (`Device`) until the store is mounted again. A mount
-flushes before anything is written: the superblock it has found may be in the
-cache of the device only, and the next commit writes to blocks of the
-generation before. The device must have finished all earlier writes by then.
+engine then refuses writes (`Device`) until the store is mounted again. The
+device must have finished all earlier writes by then.
+
+## Mounting
+
+The valid superblock with the highest generation of the four places counts.
+
+A slot that cannot be read is passed over only if its copy holds that
+generation or the one before: a commit is reported after both are durable, so
+nothing newer can have been there. Otherwise mounting fails (`Device`) and
+writes nothing.
+
+Before anything else is written:
+
+1. Places that cannot be read are zeroed and flushed, so that what they hold
+   cannot come back after its blocks are reused.
+2. The superblock in use goes to its copy, flush, then to its slot, flush. A
+   flush alone is not trusted: a host may have dropped the dirty pages of an
+   earlier failed one and still answer reads from its cache.
+3. The copy of the other slot is written if it is missing.
+
+If that fails the store is mounted read-only (`Condition::ReadOnly`).
 
 ## Superblock
 
@@ -49,7 +68,7 @@ generation before. The device must have finished all earlier writes by then.
 | 0 | 8 | magic `SYNSTORE` |
 | 8 | 4 | format version |
 | 12 | 4 | incompatible features; unknown bits = do not mount |
-| 16 | 4 | compatible features; unknown bits may be ignored |
+| 16 | 4 | compatible features; unknown bits may be ignored. 1: written with its copy |
 | 20 | 4 | number of map entries |
 | 24 | 16 | UUID |
 | 40 | 64 | label, UTF-8, padded with zeros |

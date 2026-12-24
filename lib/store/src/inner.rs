@@ -9,11 +9,11 @@ use core::cell::{Cell, RefCell};
 
 use crate::cache::{ChunkCache, PageCache};
 use crate::error::{Error, Result};
-use crate::io::{BLOCK_SIZE, BlockIo, Environment};
+use crate::io::{BLOCK_SIZE, BlockIo, Environment, IoError};
 use crate::lock::Lock;
 use crate::page::{Page, Ptr, checksum};
 use crate::space::{Geometry, Space};
-use crate::superblock::{Counters, MAX_LABEL, SLOTS, Superblock};
+use crate::superblock::{COPIES, Counters, MAX_LABEL, SLOTS, Superblock};
 use crate::types::ContentHash;
 
 /// Memory budgets. The defaults fit a service with about 100 MiB.
@@ -61,6 +61,18 @@ pub struct DeviceInfo {
     pub time: i64,
 }
 
+/// What a mount had to do about the superblocks.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Condition {
+    #[default]
+    Sound,
+    /// A superblock sector could not be read. Nothing is missing, but the
+    /// device is not to be relied on.
+    Repaired,
+    /// The superblocks could not be written: the store can only be read.
+    ReadOnly,
+}
+
 /// The last committed generation.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct State {
@@ -87,6 +99,8 @@ pub(crate) struct Inner<B: BlockIo> {
     pub uploads: RefCell<BTreeSet<u64>>,
     /// The outcome of a commit is unknown; only a new mount can tell.
     pub failed: Cell<bool>,
+    /// What the mount found.
+    pub condition: Condition,
     /// Where the next compaction step continues.
     pub compaction: Cell<Option<ContentHash>>,
 }
@@ -118,22 +132,143 @@ impl<B: BlockIo> Drop for ReadGuard<B> {
     }
 }
 
-async fn read_superblock<B: BlockIo>(io: &B) -> Result<Superblock> {
-    let mut best: Result<Superblock> = Err(Error::NotAStore);
-    for slot in SLOTS {
+/// One place a superblock is kept in.
+enum Place {
+    /// The device cannot read it.
+    Unreadable,
+    Valid(Box<[u8; BLOCK_SIZE]>, Superblock),
+    Invalid(Error),
+}
+
+impl Place {
+    async fn read<B: BlockIo>(io: &B, block: u64) -> Place {
         let mut raw = Box::new([0; BLOCK_SIZE]);
-        io.read(slot, &mut raw[..]).await?;
-        best = match (best, Superblock::decode(&raw)) {
-            (Ok(a), Ok(b)) => Ok(if a.generation > b.generation { a } else { b }),
-            // A newer version left both; never fall back behind it.
-            (Err(Error::Unsupported), _) | (_, Err(Error::Unsupported)) => Err(Error::Unsupported),
-            (Ok(a), Err(_)) => Ok(a),
-            (Err(_), Ok(b)) => Ok(b),
-            (Err(Error::NotAStore), Err(b)) => Err(b),
-            (Err(a), Err(_)) => Err(a),
-        };
+        match io.read(block, &mut raw[..]).await {
+            Err(_) => Place::Unreadable,
+            Ok(()) => match Superblock::decode(&raw) {
+                Ok(sb) => Place::Valid(raw, sb),
+                Err(error) => Place::Invalid(error),
+            },
+        }
     }
-    best
+
+    fn generation(&self) -> Option<u64> {
+        match self {
+            Place::Valid(_, sb) => Some(sb.generation),
+            _ => None,
+        }
+    }
+}
+
+/// What the two slots and their copies hold.
+struct Found {
+    /// The superblock that counts, as read and decoded.
+    raw: Box<[u8; BLOCK_SIZE]>,
+    newest: Superblock,
+    slots: [Place; 2],
+    copies: [Place; 2],
+}
+
+/// The valid superblock with the highest generation.
+///
+/// An unreadable slot is passed over only if its copy shows that nothing newer
+/// than what is used can have been in it: a commit is reported after both are
+/// durable, so the copy holds either the generation used or the one before it.
+/// A damaged slot next to an unreadable copy says nothing either. In both cases
+/// this fails with `Device`, and the store is left as it is.
+async fn read_superblocks<B: BlockIo>(io: &B) -> Result<Found> {
+    let mut slots = [Place::Unreadable, Place::Unreadable];
+    let mut copies = [Place::Unreadable, Place::Unreadable];
+    for i in 0..2 {
+        slots[i] = Place::read(io, SLOTS[i]).await;
+        copies[i] = Place::read(io, COPIES[i]).await;
+    }
+    let all = || slots.iter().chain(&copies);
+    // A newer version left it; never fall back behind it.
+    if all().any(|place| matches!(place, Place::Invalid(Error::Unsupported))) {
+        return Err(Error::Unsupported);
+    }
+    let newest = all()
+        .filter_map(|place| match place {
+            Place::Valid(raw, sb) => Some((raw, sb)),
+            _ => None,
+        })
+        .max_by_key(|(_, sb)| sb.generation);
+    let Some((raw, newest)) = newest.map(|(raw, sb)| (raw.clone(), sb.clone())) else {
+        if all().any(|place| matches!(place, Place::Unreadable)) {
+            return Err(Error::Device);
+        }
+        let damaged = all().find_map(|place| match place {
+            Place::Invalid(error) if *error != Error::NotAStore => Some(*error),
+            _ => None,
+        });
+        return Err(damaged.unwrap_or(Error::NotAStore));
+    };
+    for (slot, copy) in slots.iter().zip(&copies) {
+        let known = copy
+            .generation()
+            .is_some_and(|generation| newest.generation - generation <= 1);
+        let blind = match (slot, copy) {
+            (Place::Unreadable, _) => !known,
+            (Place::Invalid(Error::Corrupt), Place::Unreadable) => true,
+            _ => false,
+        };
+        if blind {
+            return Err(Error::Device);
+        }
+    }
+    Ok(Found {
+        raw,
+        newest,
+        slots,
+        copies,
+    })
+}
+
+/// Puts the superblocks in order before anything else is written.
+///
+/// A place that cannot be read is made invalid first, so that whatever it
+/// holds cannot come back once newer generations have reused the blocks. Then
+/// the superblock in use is written again, one place after the other: a flush
+/// that failed earlier may have left it in a cache only, from where a later
+/// flush does not write it any more. The other generation gets the copy it may
+/// lack.
+async fn repair<B: BlockIo>(io: &B, found: &Found) -> core::result::Result<(), IoError> {
+    let zero = [0; BLOCK_SIZE];
+    let mut zeroed = false;
+    for (place, block) in found
+        .slots
+        .iter()
+        .zip(SLOTS)
+        .chain(found.copies.iter().zip(COPIES))
+    {
+        if matches!(place, Place::Unreadable) {
+            io.write(block, &zero).await?;
+            zeroed = true;
+        }
+    }
+    if zeroed {
+        io.flush().await?;
+    }
+    let generation = found.newest.generation;
+    let pair = (generation % 2) as usize;
+    // First the place that does not hold it yet: the other must stay whole.
+    let mut places = [COPIES[pair], SLOTS[pair]];
+    if found.slots[pair].generation() != Some(generation) {
+        places.reverse();
+    }
+    for block in places {
+        io.write(block, &found.raw[..]).await?;
+        io.flush().await?;
+    }
+    let other = 1 - pair;
+    if let Place::Valid(raw, sb) = &found.slots[other]
+        && found.copies[other].generation() < Some(sb.generation)
+    {
+        io.write(COPIES[other], &raw[..]).await?;
+        io.flush().await?;
+    }
+    Ok(())
 }
 
 /// Reads the identity of a store without mounting it.
@@ -141,7 +276,7 @@ pub async fn probe<B: BlockIo>(io: &B) -> Result<DeviceInfo> {
     if io.blocks() < crate::space::MIN_BLOCKS {
         return Err(Error::NotAStore);
     }
-    let sb = read_superblock(io).await?;
+    let sb = read_superblocks(io).await?.newest;
     Ok(DeviceInfo {
         uuid: sb.uuid,
         label: sb.label,
@@ -166,8 +301,8 @@ impl<B: BlockIo> Inner<B> {
         });
         // An old store may have a higher generation; it must be gone before
         // the new one appears.
-        for slot in SLOTS {
-            io.write(slot, &[0; BLOCK_SIZE]).await?;
+        for block in SLOTS.into_iter().chain(COPIES) {
+            io.write(block, &[0; BLOCK_SIZE]).await?;
         }
         io.flush().await?;
         let sb = Superblock {
@@ -180,7 +315,9 @@ impl<B: BlockIo> Inner<B> {
             counters: Counters::default(),
             map: geometry.initial_map(),
         };
-        io.write(SLOTS[1], &sb.encode()).await?;
+        let raw = sb.encode();
+        io.write(SLOTS[1], &raw).await?;
+        io.write(COPIES[1], &raw).await?;
         io.flush().await?;
         Ok(())
     }
@@ -189,7 +326,8 @@ impl<B: BlockIo> Inner<B> {
         if io.blocks() < crate::space::MIN_BLOCKS {
             return Err(Error::NotAStore);
         }
-        let sb = read_superblock(&io).await?;
+        let found = read_superblocks(&io).await?;
+        let sb = found.newest.clone();
         if sb.capacity > io.blocks() || sb.root.is_temp() {
             return Err(Error::Corrupt);
         }
@@ -198,6 +336,13 @@ impl<B: BlockIo> Inner<B> {
         // is written from now on goes to blocks the generation before still
         // uses, so that one must never be needed again.
         io.flush().await?;
+        let unreadable = found
+            .slots
+            .iter()
+            .chain(&found.copies)
+            .any(|place| matches!(place, Place::Unreadable));
+        // If that fails the store can still be read; it takes no changes.
+        let repaired = repair(&io, &found).await.is_ok();
         Ok(Rc::new(Inner {
             io,
             env,
@@ -216,7 +361,12 @@ impl<B: BlockIo> Inner<B> {
             writer: Lock::default(),
             readers: RefCell::default(),
             uploads: RefCell::default(),
-            failed: Cell::new(false),
+            failed: Cell::new(!repaired),
+            condition: match (repaired, unreadable) {
+                (false, _) => Condition::ReadOnly,
+                (true, true) => Condition::Repaired,
+                (true, false) => Condition::Sound,
+            },
             compaction: Cell::new(None),
         }))
     }

@@ -88,6 +88,7 @@ pub fn run(options: &Options) -> Result<()> {
         system,
         data: Some(data.clone()),
         data_log: None,
+        unreadable: Vec::new(),
         disks: Vec::new(),
         accel: options.accel.unwrap_or_else(Accel::detect),
         cpus: options.cpus,
