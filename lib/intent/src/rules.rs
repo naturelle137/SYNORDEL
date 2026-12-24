@@ -540,33 +540,41 @@ impl Rules<'_> {
                     words[bind.to].is_any(&["aus", "von", "from"])
                         && of.is_some_and(|of| of.kinds.iter().any(|kind| kind == COLLECTION))
                 });
+                let own = || self.fill_slot(&draft, action, bind, slot, words, pattern.is_bare());
                 let result = match wider {
-                    Some(next) if parameter.many => self
-                        .fill_slot(
-                            &draft,
-                            action,
-                            bind,
-                            &words[bind.from..next.to],
-                            words,
-                            false,
-                        )
-                        .into(),
-                    _ => None,
-                };
-                let result = match result {
-                    Some(Ok(found))
-                        if !found.is_empty()
-                            && found
-                                .iter()
-                                .all(|(_, value)| matches!(value, Value::List(_))) =>
-                    {
-                        Ok(found)
+                    Some(next) if parameter.many => {
+                        let whole = &words[bind.from..next.to];
+                        // Without the collection it would be about all objects,
+                        // whether none, one or many are in it.
+                        let choice = self.is_choice(slot);
+                        let fill =
+                            |whole| self.fill_slot(&draft, action, bind, whole, words, false);
+                        let mut filled = fill(whole);
+                        // `alle Notizen von Arbeit`, unlike those `von gestern`.
+                        if choice
+                            && words[bind.to].is("von")
+                            && let Err(Some(Misunderstanding::Object(Missing::Name { .. }))) =
+                                filled
+                        {
+                            let mut whole = whole.to_vec();
+                            whole[bind.to - bind.from].norm = "aus".into();
+                            filled = fill(&whole);
+                        }
+                        match filled {
+                            Ok(found)
+                                if choice
+                                    || !found.is_empty()
+                                        && found
+                                            .iter()
+                                            .all(|(_, value)| matches!(value, Value::List(_))) =>
+                            {
+                                Ok(found)
+                            }
+                            Err(trouble) if choice => Err(trouble),
+                            _ => own(),
+                        }
                     }
-                    // Without the collection it would be about all objects.
-                    Some(Err(Some(trouble @ Misunderstanding::Object(Missing::Collection(_))))) => {
-                        Err(Some(trouble))
-                    }
-                    _ => self.fill_slot(&draft, action, bind, slot, words, pattern.is_bare()),
+                    _ => own(),
                 };
                 match result {
                     Ok(found) => {
@@ -773,6 +781,18 @@ impl Rules<'_> {
         }
         let focus = index.get(self.goal.focus?)?;
         fits(&focus.kind).then(|| Target::Objects(alloc::vec![focus.id]))
+    }
+
+    fn is_choice(&self, slot: &[Token]) -> bool {
+        let scope = Scope {
+            index: self.world.index,
+            clock: self.clock,
+            focus: None,
+            last: None,
+            search: &|_| None,
+            changes: true,
+        };
+        crate::reference::is_choice(self.goal.text, slot, &scope)
     }
 
     /// Values for one slot. `Err(None)`: does not fit, and that says nothing.

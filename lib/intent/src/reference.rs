@@ -2,7 +2,7 @@
 //! `Einkauf`, `diese`, `alles über Tragflächen`.
 
 use alloc::collections::BTreeSet;
-use alloc::string::{String, ToString};
+use alloc::string::String;
 use alloc::vec::Vec;
 
 use synordel_action_kit::kind_matches;
@@ -434,10 +434,11 @@ impl Filter {
                 return false;
             }
         }
-        if let Some(collection) = self.collection
-            && !scope.index.contains(collection, entry.id)
-        {
-            return false;
+        if let Some(collection) = self.collection {
+            let mut places = self.twins.iter().chain([&collection]);
+            if !places.any(|place| scope.index.contains(*place, entry.id)) {
+                return false;
+            }
         }
         if self.loose && (entry.is_collection() || scope.index.in_any_collection(entry.id)) {
             return false;
@@ -470,7 +471,8 @@ impl Filter {
             .collect();
         if let Some(text) = &self.text {
             let found = (scope.search)(text).ok_or_else(|| text.clone())?;
-            let words: Vec<String> = key(text).split(' ').map(ToString::to_string).collect();
+            let text = key(text);
+            let words: Vec<&str> = text.split(' ').collect();
             // `Rom` is not in `Stromrechnung`, but in `Romreise`.
             let has = |name: &str, word: &str| match scope.changes {
                 true => name
@@ -479,7 +481,9 @@ impl Filter {
                 false => name.contains(word),
             };
             fitting.retain(|entry| {
-                found.contains(&entry.id) || words.iter().all(|word| has(entry.key(), word))
+                found.contains(&entry.id)
+                    // Without a letter it says nothing, not everything.
+                    || !text.is_empty() && words.iter().all(|word| has(entry.key(), word))
             });
         }
         let time = |entry: &Entry| match self.created {
@@ -811,9 +815,14 @@ fn single(
         };
         if qualifiers(text, &rest[at..], &mut filter, scope).is_ok() && !filter.is_empty() {
             let name = raw(text, &rest[..at]);
-            let found = scope.index.find(&name, |entry| {
+            let mut found = scope.index.find(&name, |entry| {
                 usable(entry, kind, want) && filter.fits(entry, scope, want)
             });
+            // `Lösche Einkauf zu Weihnachten` is not about just any `Einkauf`.
+            if scope.changes && filter.text.is_some() && !found.is_empty() {
+                let about = filter.objects(scope, want).map_err(Trouble::Search)?;
+                found.retain(|found| about.contains(&scope.index.entries()[found.entry].id));
+            }
             if !found.is_empty() {
                 return Ok(ambiguous(&found, scope));
             }
@@ -1027,6 +1036,13 @@ pub fn describe(text: &str, tokens: &[Token], scope: &Scope<'_>) -> Result<Filte
         true => Err(None),
         false => Ok(filter),
     }
+}
+
+/// Whether the words pick objects out of all there are, `alle Notizen` or `die
+/// letzte Notiz`, so that a collection behind them says which.
+pub fn is_choice(text: &str, tokens: &[Token], scope: &Scope<'_>) -> bool {
+    let filter = describe(text, trim(tokens), scope);
+    filter.is_ok_and(|filter| filter.all || filter.count.is_some())
 }
 
 const ABOUT: &[&str] = &[

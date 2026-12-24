@@ -159,7 +159,7 @@ Verschiebe alle Notizen von heute ins Archiv => collection.move(object=[Einkauf,
 Verschiebe alle heutigen Notizen nach Archiv => collection.move(object=[Einkauf, Ideen], collection=Archiv)
 Verschiebe alle heute erstellten Notizen nach Archiv => collection.move(object=[Einkauf, Ideen], collection=Archiv)
 Verschiebe alle Notizen von heute in die Sammlung Dezember => collection.create(name="Dezember"); collection.move(object=[Einkauf, Ideen], collection=#1)
-Räume alles aus Rezepte nach Archiv => collection.move(object=Apfelkuchen Rezept, collection=Archiv)
+Räume alles aus Rezepte nach Archiv => collection.move(object=Apfelkuchen Rezept, collection=Archiv, from=Rezepte)
 Verschiebe alle Bilder nach Reisen => collection.move(object=[Logo, Strand], collection=Reisen)
 Verschiebe alle Notizen dieser Woche nach Archiv => collection.move(object=[Einkauf, Ideen, Urlaubsplan, Meeting Protokoll], collection=Archiv)
 Verschiebe alle Notizen der letzten drei Tage nach Archiv => collection.move(object=[Einkauf, Ideen, Urlaubsplan, Meeting Protokoll], collection=Archiv)

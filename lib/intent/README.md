@@ -57,8 +57,10 @@ four combinations, nothing is chosen.
 
 A description of a set is taken literally if the action changes something: the
 name of the collection fits but for its form (no typing errors), names have the
-whole word, and what was found by content makes the plan a guess. A sentence
-counts what it does not name; only irreversible actions name up to 20 objects.
+whole word, and what was found by content makes the plan a guess. What stands
+behind a name counts, too: `Einkauf zu Weihnachten` is not any `Einkauf`. A
+sentence counts what it does not name; only irreversible actions name up to 20
+objects.
 
 `neue Notiz` is what the goal itself makes or an object of that name, never the
 one in view.

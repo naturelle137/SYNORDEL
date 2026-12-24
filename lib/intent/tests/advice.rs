@@ -340,6 +340,80 @@ fn a_set_to_be_changed_is_taken_literally() {
     assert!(plans[0].confidence >= 90);
 }
 
+/// However many are in the collection, it is never about all notes there are.
+#[test]
+fn a_collection_with_one_note_or_none_is_not_everything() {
+    let mut fixture = Fixture::new("de-DE");
+    for (number, name) in [(100, "Einzeln"), (101, "Leer")] {
+        fixture
+            .index
+            .insert(&info(number, name, COLLECTION, NOW, NOW));
+    }
+    fixture.index.insert(&note(102, "Bericht"));
+    fixture
+        .index
+        .set_members(id(100), [id(102)].into_iter().collect());
+    let read = |text: &str| fixture.read(&fixture.goal(text, None, "de-DE"));
+    for text in [
+        "Verschiebe alle Notizen aus Einzeln nach Archiv",
+        "Verschiebe alle Notizen von Einzeln nach Archiv",
+        "Verschiebe die letzte Notiz aus Einzeln nach Archiv",
+        "Entferne alle Notizen aus Einzeln",
+        "Remove all notes from Einzeln",
+    ] {
+        assert_eq!(meant(&read(text).unwrap()), [[id(102)]], "{text}");
+    }
+    for text in [
+        "Verschiebe alle Notizen aus Leer nach Archiv",
+        "Verschiebe alle Notizen von Leer nach Archiv",
+        "Entferne alle Notizen aus Leer",
+    ] {
+        let nothing = Misunderstanding::Object(Missing::Nothing);
+        assert_eq!(read(text), Err(nothing), "{text}");
+    }
+    let plans = read("Verschiebe alle Notizen von gestern nach Archiv").unwrap();
+    assert_eq!(meant(&plans), [[fixture.ids["Urlaubsplan"]]]);
+}
+
+/// What is said about a named object has to be true, too.
+#[test]
+fn a_name_with_a_description_is_not_any_object_of_that_name() {
+    let mut fixture = Fixture::new("de-DE");
+    for (number, days) in [(100, 0), (101, 1)] {
+        let time = NOW - days * DAY;
+        let twin = info(number, "Doppelt", COLLECTION, time, time);
+        fixture.index.insert(&twin);
+        fixture.index.insert(&note(number + 10, "Bericht"));
+        let members = [id(number + 10)].into_iter().collect();
+        fixture.index.set_members(id(number), members);
+    }
+    let read = |text: &str| fixture.read(&fixture.goal(text, None, "de-DE"));
+    // Two collections of the same name have one each.
+    for text in [
+        "Lösche Bericht aus Doppelt",
+        "Lösche Bericht aus Doppelt endgültig",
+    ] {
+        let plans = read(text).unwrap();
+        assert_eq!(meant(&plans), [[id(110)], [id(111)]], "{text}");
+    }
+    let einkauf = fixture.ids["Einkauf"];
+    let plans = read("Lösche die Notiz Einkauf mit Milch").unwrap();
+    assert_eq!(meant(&plans), [[einkauf]]);
+    for text in [
+        "Lösche Einkauf mit Rabatt",
+        "Lösche Einkauf zu Weihnachten endgültig",
+    ] {
+        let why = read(text).unwrap_err();
+        assert!(
+            matches!(why, Misunderstanding::Object(Missing::Name { .. })),
+            "{text}: {why:?}"
+        );
+    }
+    // Marks alone say nothing, not everything.
+    let nothing = Misunderstanding::Object(Missing::Nothing);
+    assert_eq!(read("Lösche alle Notizen über \"!!!\""), Err(nothing));
+}
+
 /// What cannot be brought back is named, not counted.
 #[test]
 fn a_plan_names_everything_it_erases() {
