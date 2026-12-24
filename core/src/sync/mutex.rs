@@ -18,12 +18,11 @@ const FLAGS: usize = HELD | CONTENDED;
 
 type Waiters = VecDeque<(Arc<Thread>, WaitToken)>;
 
-/// Lock for longer operations (page tables). The holder may be preempted,
-/// take page faults on other address spaces and wait for TLB shootdowns;
-/// others sleep and meanwhile lend the holder their scheduling profile, so
-/// that no thread of a middle rank keeps both from running. Not handed on
-/// through a second mutex: they are never nested. Never taken in interrupt
-/// handlers or under a spin lock.
+/// Lock for longer operations (page tables). The holder may be preempted and
+/// wait for TLB shootdowns; others sleep and meanwhile lend it their
+/// scheduling profile, so that no thread of a middle rank keeps both from
+/// running. The loan goes no further: mutexes are not nested. Never taken in
+/// interrupt handlers or under a spin lock.
 pub struct Mutex<T: ?Sized> {
     state: AtomicUsize,
     waiters: SpinLock<Waiters>,
