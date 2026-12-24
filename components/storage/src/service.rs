@@ -154,14 +154,32 @@ impl object_store::Server for Service {
         generation: u64,
     ) -> Result<QueryAtResult> {
         let (query, end) = page_of(query, skip);
-        let view = match generation {
-            0 => Rc::new(self.vault.store().view()),
-            _ => self
-                .vault
-                .held_view(&self.component, generation)
-                .ok_or(StoreError::Conflict)?,
+        let (view, found) = match generation {
+            // Like every read, once more after a failure of the device.
+            0 => {
+                let found = async |store: Store| {
+                    let view = store.view();
+                    let found = view.query(&query).await?;
+                    Ok((Rc::new(view), found))
+                };
+                self.vault.read(found).await?
+            }
+            _ => {
+                let view = self
+                    .vault
+                    .held_view(&self.component, generation)
+                    .ok_or(StoreError::Conflict)?;
+                // After a failure the store is opened again and the state is
+                // gone with the old one: the client starts over.
+                let found = async |_: Store| view.query(&query).await;
+                let found = self.vault.read(found).await;
+                let found = found.map_err(|error| match error {
+                    StoreError::Device => StoreError::Conflict,
+                    other => other,
+                })?;
+                (view, found)
+            }
         };
-        let found = view.query(&query).await.map_err(convert::error)?;
         let first = generation == 0;
         let generation = view.generation();
         let (objects, more) = page(found, skip, end);

@@ -802,3 +802,35 @@ async fn note_of_kind(store: &object_store::Client, kind: &str) {
         .await
         .unwrap();
 }
+
+#[test]
+fn pages_across_a_disk_that_fails() {
+    run(async {
+        let disk = Disk::new(64);
+        let store = open(&start(&[&disk], "de")).await;
+        let changes = store.begin(Origin::User, "", "").await.unwrap();
+        let changes = changes.into_client();
+        for index in 0..600 {
+            let name = format!("Eintrag {index}");
+            changes.create("text/entry", &name, b"", &[]).await.unwrap();
+        }
+        changes.commit().await.unwrap();
+        let query = Query {
+            kinds: vec!["text/entry".into()],
+            ..Query::default()
+        };
+        let first = store.query_at(&query, 0, 0).await.unwrap();
+        // A write that fails; the store is opened again.
+        disk.broken.set(true);
+        let id = first.objects[0].id;
+        let object = capability(&store, id).await;
+        assert_eq!(object.rename("x").await, refused(StoreError::Device));
+        disk.broken.set(false);
+        eventually("a working store", async || object.rename("x").await.is_ok()).await;
+        // The state is gone with the old one, and the whole result is there.
+        let next = store.query_at(&query, 256, first.generation).await;
+        assert_eq!(next.map(drop), refused(StoreError::Conflict));
+        let all = synordel_contracts::content::query_all(&store, &query, usize::MAX);
+        assert_eq!(all.await.unwrap().len(), 600);
+    });
+}
