@@ -41,6 +41,8 @@ pub struct Options {
     /// See `Machine::data_log`.
     pub data_log: Option<PathBuf>,
     pub without_data: bool,
+    /// See `Machine::unreadable`.
+    pub unreadable: Vec<u64>,
     /// Further empty NVMe disks: MiB and properties of the device.
     pub disks: Vec<(u64, String)>,
     pub accel: Option<Accel>,
@@ -60,6 +62,7 @@ impl Options {
             data: None,
             data_log: None,
             without_data: false,
+            unreadable: Vec::new(),
             disks: Vec::new(),
             accel: None,
             size: (1280, 800),
@@ -152,6 +155,7 @@ impl Session {
             system,
             data: (!options.without_data).then_some(data),
             data_log: options.data_log.clone(),
+            unreadable: options.unreadable.clone(),
             disks,
             accel: options.accel.unwrap_or_else(Accel::detect),
             cpus: options.cpus,

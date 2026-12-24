@@ -48,6 +48,8 @@ pub struct Machine {
     /// Every write to the data disk is also recorded in this file, in the
     /// format of the Linux target `dm-log-writes`.
     pub data_log: Option<PathBuf>,
+    /// Sectors of the data disk that cannot be read.
+    pub unreadable: Vec<u64>,
     /// Further NVMe disks: file and properties of the device.
     pub disks: Vec<(PathBuf, String)>,
     pub accel: Accel,
@@ -132,6 +134,9 @@ impl Machine {
         ]);
         if let Some(data) = &self.data {
             match &self.data_log {
+                None if !self.unreadable.is_empty() => {
+                    command.args(["-blockdev", &unreadable(data, &self.unreadable)?])
+                }
                 None => command.args(["-drive", &drive("data", data, disk)?]),
                 Some(log) => command.args([
                     "-blockdev",
@@ -200,6 +205,22 @@ impl Machine {
 fn drive(id: &str, file: &Path, interface: &str) -> Result<String> {
     let file = option_path(file)?;
     Ok(format!("id={id},format=raw,file={file},if={interface}"))
+}
+
+/// The data disk behind QEMU's `blkdebug`: reading one of `sectors` fails.
+fn unreadable(data: &Path, sectors: &[u64]) -> Result<String> {
+    let mut node = format!(
+        "driver=blkdebug,node-name=data,image.driver=file,image.filename={},\
+         image.cache.no-flush=on",
+        option_path(data)?
+    );
+    for (index, sector) in sectors.iter().enumerate() {
+        node += &format!(
+            ",inject-error.{index}.event=none,inject-error.{index}.iotype=read,\
+             inject-error.{index}.sector={sector},inject-error.{index}.errno=5"
+        );
+    }
+    Ok(node)
 }
 
 /// A path inside a QEMU option: commas are doubled.

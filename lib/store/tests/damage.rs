@@ -112,10 +112,11 @@ fn bit_flips_are_detected_and_never_panic() {
 }
 
 #[test]
-fn one_damaged_superblock_falls_back() {
+fn a_damaged_superblock_falls_back() {
     run(async {
         let (store, _) = sample(4096).await;
         let generation = store.device().generation;
+        // Each slot with its copy.
         for slot in [0, 16] {
             let mut image = Image::new();
             for block in 0..4096 {
@@ -123,7 +124,9 @@ fn one_damaged_superblock_falls_back() {
                 store.io().read(block, &mut data).await.unwrap();
                 image.insert(block, data.into());
             }
-            image.insert(slot, vec![0x5a; BLOCK_SIZE].into());
+            for block in [slot, slot + 8] {
+                image.insert(block, vec![0x5a; BLOCK_SIZE].into());
+            }
             let other = mount(image_to_disk(&image, 4096), 3).await.unwrap();
             let expected = generation - u64::from((slot == 16) == (generation % 2 == 1));
             assert_eq!(other.device().generation, expected);

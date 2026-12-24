@@ -6,6 +6,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use synordel_appkit::contracts::common::Size;
+use synordel_appkit::contracts::content::fetch;
 use synordel_appkit::contracts::image::ImageDecoder;
 use synordel_appkit::contracts::image::image_decoder::{DecodeError, ImageInfo};
 use synordel_appkit::contracts::storage::{StoreError, VersionId, data_object};
@@ -54,18 +55,19 @@ impl Explain for Problem {
     }
 }
 
+/// Largest file of a picture.
+const MAX_FILE: u64 = 128 << 20;
+
 /// Bytes of a version, of the head for `None`.
 pub async fn bytes(
     object: &data_object::Client,
     version: Option<VersionId>,
     limit: u64,
 ) -> Result<Vec<u8>, Problem> {
-    let content = object.content(version).await?;
-    if content.size > limit {
-        return Err(Problem::TooLarge);
-    }
-    let mut bytes = vec![0; content.size as usize];
-    let read = content.data.read(0, &mut bytes);
+    let (data, size) = fetch(object, version, limit).await?;
+    let data = data.ok_or(Problem::TooLarge)?;
+    let mut bytes = vec![0; size as usize];
+    let read = data.read(0, &mut bytes);
     read.map_err(|_| Problem::Store(CallError::Disconnected))?;
     Ok(bytes)
 }
@@ -117,10 +119,11 @@ pub async fn decode(
     version: Option<VersionId>,
     limit: Option<Size>,
 ) -> Result<Decoded, Problem> {
-    let content = object.content(version).await?;
+    let (data, size) = fetch(object, version, MAX_FILE).await?;
+    let data = data.ok_or(Problem::TooLarge)?;
     // Not repeated: a picture that ends the decoder would do it again.
     let client = decoder.client().await.ok_or(Problem::Decoder)?;
-    let answer = client.decode(content.data, content.size, limit).await;
+    let answer = client.decode(data, size, limit).await;
     let decoded = answer.map_err(|error| match error {
         CallError::Service(DecodeError::Unsupported) => Problem::Unsupported,
         CallError::Service(DecodeError::Damaged) => Problem::Damaged,

@@ -1,0 +1,28 @@
+#! with system/test-greedy.toml
+# One client opens transactions without end, fills them and holds on to every
+# object. It is refused, and the desktop goes on working.
+wait-seen "greedy: refused at " 60s
+wait-seen "synordel: desktop ready" 60s
+settle
+key esc
+settle
+key ctrl+space
+type "erstelle eine notiz Einkauf mit dem text Milch"
+wait 300ms
+key enter
+wait-line "synordel_intent::service: 1 steps done"
+settle
+screenshot 01-note-beside-a-greedy-client
+key ctrl+space
+type "öffne Einkauf"
+wait 300ms
+key enter
+wait-line "opened version 1"
+wait 300ms
+key ctrl+end
+key enter
+type "Brot"
+# Typing is kept by itself.
+wait-line "version 2 saved" 20s
+wait 300ms
+screenshot 02-saved

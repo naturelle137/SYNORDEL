@@ -9,6 +9,7 @@ use synordel_contracts::block::Block;
 use synordel_contracts::block::block::{self, BlockError};
 use synordel_contracts::common::Origin;
 use synordel_contracts::components::components;
+use synordel_contracts::content::fetch;
 use synordel_contracts::storage::object_store::{self, Place};
 use synordel_contracts::storage::{ObjectStore, Query, StoreError};
 use synordel_rt::exec::{join, join_all};
@@ -172,25 +173,26 @@ pub async fn objects(startup: &Startup) -> Outcome {
     let version = version.await.map_err(text)?;
     info!("bench store write 16 MiB {} MB/s", megabytes(LARGE, start));
     let start = Instant::now();
-    let content = object.content(Some(version.id)).await.map_err(text)?;
+    let content = fetch(&object, Some(version.id), u64::MAX).await;
+    let (content, size) = content.map_err(text)?;
     info!("bench store read 16 MiB {} MB/s", megabytes(LARGE, start));
-    let content = content.data.map(Access::Read).map_err(text)?;
-    check!(content.as_slice() == data, "the content has changed");
-
-    // Clients cannot take the memory the store needs for itself.
-    let mut held = Vec::new();
-    let refused = loop {
-        match object.content(None).await {
-            Ok(content) => held.push(content.data),
-            Err(error) => break error,
-        }
-        check!(held.len() < 100, "there is no limit");
-    };
+    let content = content
+        .ok_or("no memory")?
+        .map(Access::Read)
+        .map_err(text)?;
+    check!(size == LARGE as u64, "{size} bytes");
     check!(
-        refused == CallError::Service(StoreError::Invalid),
-        "{refused:?}"
+        content.as_slice()[..LARGE] == data,
+        "the content has changed"
     );
-    check!(held.len() > 4, "only {} times", held.len());
+
+    // Clients cannot take the memory the store needs for itself: it hands
+    // none out.
+    let retired = object.content(None).await.map(drop);
+    check!(
+        retired == Err(CallError::Service(StoreError::Invalid)),
+        "{retired:?}"
+    );
     // Nor with as many copies at once as a connection can ask for.
     let memory = Memory::create(MIB).map_err(text)?;
     memory.write(0, &sample(MIB, 9)).map_err(text)?;
@@ -208,8 +210,6 @@ pub async fn objects(startup: &Startup) -> Outcome {
         }
     }
     check!(committed == 1, "{committed} of the same base");
-    held.clear();
-    object.content(None).await.map_err(text)?;
 
     // A note of a page in which one word changes, as while somebody types.
     let words = "Der Balkon soll von Mai bis Oktober blühen. ".repeat(60);

@@ -293,7 +293,7 @@ impl Shell {
                     let mut events = store.events();
                     if let Ok(medium) = store.medium().await {
                         shell.change(|state| state.medium = Some(medium));
-                        shell.warn_volatile();
+                        shell.warn_medium();
                     }
                     loop {
                         match shell.load(&store).await {
@@ -322,6 +322,13 @@ impl Shell {
                         // The rest of the same change.
                         let rest = async { while events.next().await.is_some() {} };
                         let _ = timeout(TOGETHER, rest).await;
+                        // The store may have been opened again since.
+                        if let Ok(medium) = store.medium().await
+                            && shell.state.borrow().medium.as_ref() != Some(&medium)
+                        {
+                            shell.change(|state| state.medium = Some(medium));
+                            shell.warn_medium();
+                        }
                     }
                 }
             })

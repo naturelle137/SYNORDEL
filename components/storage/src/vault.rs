@@ -3,21 +3,22 @@
 
 use alloc::collections::BTreeMap;
 use alloc::rc::Rc;
+use alloc::string::String;
 use alloc::vec::Vec;
 use core::cell::{Cell, RefCell};
 use core::convert::Infallible;
 
 use synordel_contracts::common;
-use synordel_contracts::storage::object_store::Medium;
+use synordel_contracts::storage::object_store::{Health, Medium};
 use synordel_contracts::storage::{StoreError, data_object, object_store};
 use synordel_idl::SendError;
 use synordel_rt::sync::{Mutex, Notify};
 use synordel_rt::time::{Duration, Instant, sleep};
-use synordel_rt::{Domain, exec, info, warn};
-use synordel_store::{BlockIo, Committed, Error, ObjectId, Stats};
+use synordel_rt::{exec, info, warn};
+use synordel_store::{BlockIo, Committed, Error, ObjectId, Stats, View};
 
 use crate::convert;
-use crate::medium::{Mounted, Store, remount};
+use crate::medium::{Device, Mounted, Store, remount};
 
 /// Pause before garbage is collected.
 const IDLE: Duration = Duration::from_secs(2);
@@ -31,13 +32,91 @@ const STEP: usize = 128;
 const COMPACT_STEP: usize = 8;
 /// Between two passes over all chunks.
 const COMPACT_PAUSE: Duration = Duration::from_secs(600);
-/// Kept free for the engine when content is handed to clients.
-const RESERVE: u64 = 72 << 20;
-/// Content copied from the memory of clients at the same time. Each copy takes
-/// about 2 MiB, all of them together are part of `RESERVE`.
-const UPLOADS: usize = 4;
+/// Content copied from or to the memory of clients at the same time. Each copy
+/// takes up to 4 MiB.
+const TRANSFERS: usize = 4;
+/// What one component may hold, so that none takes the store from the others:
+/// connections to transactions, memory and content of changes not yet
+/// committed, and connections to single objects.
+const MAX_TRANSACTIONS: usize = 64;
+const MAX_PENDING: usize = 16 << 20;
+const MAX_OBJECTS_OPEN: usize = 512;
+/// States kept for the pages of queries: per component, and for how long
+/// without use.
+const MAX_VIEWS: usize = 4;
+const VIEW_AGE: Duration = Duration::from_secs(60);
 /// Between two attempts to mount.
 const MOUNT_PAUSE: Duration = Duration::from_secs(1);
+
+/// What one component holds.
+#[derive(Default)]
+struct Usage {
+    transactions: usize,
+    pending: usize,
+    objects: usize,
+}
+
+#[derive(Clone, Copy)]
+enum Held {
+    Transaction,
+    Pending,
+    Object,
+}
+
+impl Usage {
+    fn of(&mut self, held: Held) -> (&mut usize, usize) {
+        match held {
+            Held::Transaction => (&mut self.transactions, MAX_TRANSACTIONS),
+            Held::Pending => (&mut self.pending, MAX_PENDING),
+            Held::Object => (&mut self.objects, MAX_OBJECTS_OPEN),
+        }
+    }
+}
+
+/// Part of what a component may hold, given back when dropped.
+pub struct Lease {
+    vault: Rc<Vault>,
+    component: String,
+    held: Held,
+    amount: usize,
+}
+
+impl Lease {
+    /// `Denied` if that is more than the component may have.
+    pub fn grow(&mut self, more: usize) -> Result<(), StoreError> {
+        let mut usage = self.vault.usage.borrow_mut();
+        let (used, most) = usage
+            .entry(self.component.clone())
+            .or_default()
+            .of(self.held);
+        let total = used.checked_add(more).filter(|&total| total <= most);
+        let Some(total) = total else {
+            return Err(StoreError::Denied);
+        };
+        *used = total;
+        self.amount += more;
+        Ok(())
+    }
+}
+
+impl Drop for Lease {
+    fn drop(&mut self) {
+        let mut usage = self.vault.usage.borrow_mut();
+        if let Some(usage) = usage.get_mut(&self.component) {
+            let (used, _) = usage.of(self.held);
+            *used = used.saturating_sub(self.amount);
+        }
+    }
+}
+
+/// A state of the store that the following pages of a query read.
+struct Kept {
+    component: String,
+    view: Rc<View<Rc<Device>>>,
+    /// Queries that have pages of it left to read.
+    readers: usize,
+    used: Instant,
+}
 
 /// A client that wants to know about changes.
 struct Observer {
@@ -50,7 +129,10 @@ pub struct Vault {
     store: RefCell<Store>,
     /// How often the store was mounted.
     mounts: Cell<u64>,
-    medium: Medium,
+    medium: RefCell<Medium>,
+    usage: RefCell<BTreeMap<String, Usage>>,
+    /// The least recently used first.
+    views: RefCell<Vec<Kept>>,
     observers: RefCell<Vec<Observer>>,
     /// Those who hold a capability on a single object.
     holders: RefCell<BTreeMap<ObjectId, Vec<(u64, data_object::EventSender)>>>,
@@ -58,21 +140,21 @@ pub struct Vault {
     reminding: Cell<bool>,
     mounting: Mutex<()>,
     last_mount: Cell<Instant>,
-    uploads: Cell<usize>,
-    uploaded: Notify,
+    transfers: Cell<usize>,
+    transferred: Notify,
     /// For the garbage collection.
     used: Cell<Instant>,
     changed: Cell<bool>,
     work: Notify,
 }
 
-/// Permission to copy content from the memory of a client.
-pub struct Upload<'a>(&'a Vault);
+/// Permission to copy content from or to the memory of a client.
+pub struct Transfer<'a>(&'a Vault);
 
-impl Drop for Upload<'_> {
+impl Drop for Transfer<'_> {
     fn drop(&mut self) {
-        self.0.uploads.update(|count| count - 1);
-        self.0.uploaded.notify_one();
+        self.0.transfers.update(|count| count - 1);
+        self.0.transferred.notify_one();
     }
 }
 
@@ -81,15 +163,17 @@ impl Vault {
         Rc::new(Vault {
             store: RefCell::new(mounted.store),
             mounts: Cell::new(1),
-            medium: mounted.medium,
+            medium: RefCell::new(mounted.medium),
+            usage: RefCell::default(),
+            views: RefCell::default(),
             observers: RefCell::default(),
             holders: RefCell::default(),
             next_holder: Cell::new(1),
             reminding: Cell::new(false),
             mounting: Mutex::new(()),
             last_mount: Cell::new(Instant::default()),
-            uploads: Cell::new(0),
-            uploaded: Notify::new(),
+            transfers: Cell::new(0),
+            transferred: Notify::new(),
             used: Cell::new(Instant::now()),
             // An earlier run may have left something.
             changed: Cell::new(true),
@@ -97,8 +181,8 @@ impl Vault {
         })
     }
 
-    pub fn medium(&self) -> &Medium {
-        &self.medium
+    pub fn medium(&self) -> Medium {
+        self.medium.borrow().clone()
     }
 
     pub fn store(&self) -> Store {
@@ -183,6 +267,12 @@ impl Vault {
         match mounted {
             Ok(store) => {
                 info!("the store is back, generation {}", store.stats().generation);
+                let health = convert::health(store.condition());
+                if health != Health::Good {
+                    self.medium.borrow_mut().health = health;
+                }
+                // Generations of the old store say nothing about this one.
+                self.views.borrow_mut().clear();
                 self.store.replace(store);
                 self.mounts.set(failed + 1);
                 // The last change may have been written or not.
@@ -199,25 +289,110 @@ impl Vault {
         }
     }
 
-    /// Waits until few enough others copy content into the store: no number
-    /// of requests may take more memory than there is.
-    pub async fn upload(&self) -> Upload<'_> {
-        while self.uploads.get() >= UPLOADS {
-            self.uploaded.notified().await;
+    /// Waits until few enough others copy content: no number of requests may
+    /// take more memory than there is.
+    pub async fn transfer(&self) -> Transfer<'_> {
+        while self.transfers.get() >= TRANSFERS {
+            self.transferred.notified().await;
         }
-        self.uploads.update(|count| count + 1);
-        Upload(self)
+        self.transfers.update(|count| count + 1);
+        Transfer(self)
     }
 
-    /// Whether `size` bytes can be given to a client without taking the
-    /// memory the engine needs.
-    pub fn has_room(&self, size: u64) -> bool {
-        let stats = Domain::current().and_then(|domain| domain.stats());
-        // Without a limit (tests) there is nothing to protect.
-        stats.map_or(true, |stats| {
-            let used = stats.memory_bytes.saturating_add(size);
-            stats.memory_limit == 0 || used.saturating_add(RESERVE) <= stats.memory_limit
-        })
+    // ---- what components hold --------------------------------------------------
+
+    fn lease(
+        self: &Rc<Self>,
+        component: &str,
+        held: Held,
+        amount: usize,
+    ) -> Result<Lease, StoreError> {
+        let mut lease = Lease {
+            vault: self.clone(),
+            component: component.into(),
+            held,
+            amount: 0,
+        };
+        lease.grow(amount)?;
+        Ok(lease)
+    }
+
+    pub fn lease_transaction(self: &Rc<Self>, component: &str) -> Result<Lease, StoreError> {
+        let lease = self.lease(component, Held::Transaction, 1);
+        if lease.is_err() {
+            warn!("{component} has too many transactions");
+        }
+        lease
+    }
+
+    pub fn lease_object(self: &Rc<Self>, component: &str) -> Result<Lease, StoreError> {
+        let lease = self.lease(component, Held::Object, 1);
+        if lease.is_err() {
+            warn!("{component} holds too many objects open");
+        }
+        lease
+    }
+
+    /// Empty; grows with a transaction.
+    pub fn pending(self: &Rc<Self>, component: &str) -> Lease {
+        Lease {
+            vault: self.clone(),
+            component: component.into(),
+            held: Held::Pending,
+            amount: 0,
+        }
+    }
+
+    fn expire_views(&self) {
+        let mut views = self.views.borrow_mut();
+        views.retain(|kept| kept.used.elapsed() < VIEW_AGE);
+    }
+
+    /// The state of `generation`, if it is still kept for `component`.
+    pub fn held_view(&self, component: &str, generation: u64) -> Option<Rc<View<Rc<Device>>>> {
+        self.expire_views();
+        let views = self.views.borrow();
+        let mine = |kept: &&Kept| kept.component == component;
+        let found = views.iter().filter(mine);
+        let mut found = found.filter(|kept| kept.view.generation() == generation);
+        found.next().map(|kept| kept.view.clone())
+    }
+
+    /// Notes that a page of the state of `view` was read. `first`: of a new
+    /// query; `more`: there are further pages.
+    pub fn read_view(&self, component: &str, view: Rc<View<Rc<Device>>>, first: bool, more: bool) {
+        let mut views = self.views.borrow_mut();
+        let found = views.iter().position(|kept| {
+            kept.component == component && kept.view.generation() == view.generation()
+        });
+        let mut kept = match found {
+            Some(at) => views.remove(at),
+            None if more => Kept {
+                component: component.into(),
+                view,
+                readers: 0,
+                used: Instant::now(),
+            },
+            // All in one page.
+            None => return,
+        };
+        // Two queries may read one state at the same time.
+        match (first, more) {
+            (true, true) => kept.readers += 1,
+            (false, false) => kept.readers = kept.readers.saturating_sub(1),
+            _ => {}
+        }
+        if kept.readers == 0 {
+            return;
+        }
+        kept.used = Instant::now();
+        let mine = |kept: &Kept| kept.component == component;
+        if views.iter().filter(|kept| mine(kept)).count() >= MAX_VIEWS
+            && let Some(oldest) = views.iter().position(mine)
+        {
+            views.remove(oldest);
+        }
+        views.push(kept);
     }
 
     // ---- events --------------------------------------------------------------
@@ -251,6 +426,8 @@ impl Vault {
     async fn announce(self: &Rc<Self>, ids: &[ObjectId], generation: u64) {
         self.changed.set(true);
         self.work.notify_one();
+        // They keep blocks from being used again.
+        self.expire_views();
         let mut missed = false;
         self.observers.borrow_mut().retain(|observer| {
             for id in ids {

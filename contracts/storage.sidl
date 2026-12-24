@@ -86,7 +86,17 @@ contract synordel.storage.ObjectStore version 1 {
         /// The disk cannot be read.
         Failed,
     }
-    struct Medium { place: Place, disk: string }
+    /// What the disk of the objects is like.
+    enum Health {
+        Good,
+        /// A sector could not be read. Nothing is missing, but the disk is
+        /// not to be relied on.
+        BadSector,
+        /// The disk refuses what it takes to change anything: the objects can
+        /// only be read.
+        ReadOnly,
+    }
+    struct Medium { place: Place, disk: string, health: Health }
 
     /// All properties of an object together take at most 40 KiB.
     method create(kind: string, name: string, content: bytes, properties: list<Property>, origin: Origin, author: string) -> ObjectInfo ! StoreError;
@@ -97,6 +107,7 @@ contract synordel.storage.ObjectStore version 1 {
     /// A capability on exactly this object. Hand this to applications. Without
     /// `read` only `info` and changes are allowed, without `write` no changes.
     /// `delegate` is a promise only: whoever has a channel can pass it on.
+    /// `Denied` for a component that holds 512 of them.
     method open(id: ObjectId, access: Access, author: string) -> client<DataObject> ! StoreError;
     method relate(relation: Relation) ! StoreError;
     method unrelate(source: ObjectId, target: ObjectId, kind: string) ! StoreError;
@@ -108,6 +119,7 @@ contract synordel.storage.ObjectStore version 1 {
     /// Several changes that become visible and durable together or not at all.
     /// With origin `System`, for what components keep for themselves, they
     /// cannot be undone, so that they push out no token of an action.
+    /// `Denied` for a component that has 64 connections to transactions.
     method begin(origin: Origin, author: string, message: string) -> client<Transaction> ! StoreError;
     /// Names the current state of the whole store.
     method snapshot(name: string) -> u64 ! StoreError;
@@ -121,12 +133,19 @@ contract synordel.storage.ObjectStore version 1 {
     /// Returns the token that reverts this one again.
     method undo(token: u64, origin: Origin, author: string, message: string) -> u64 ! StoreError;
     /// Like `query`, for results of any size: leaves out the first `skip`
-    /// objects and answers with as many as fit into a message.
+    /// objects and answers with as many as fit into a message. Every call sees
+    /// the store as it is then: for more than the first page use `query_at`.
     method query_page(query: Query, skip: u32) -> (objects: list<ObjectInfo>, more: bool) ! StoreError;
     /// Forgets the snapshot of this generation.
     method delete_snapshot(generation: u64) ! StoreError;
     /// Whether the objects survive the end of the machine.
     method medium() -> Medium;
+    /// `query_page` on one state of the store: all pages of a result, whatever
+    /// changes between them. `generation` 0 reads the current state; the
+    /// answer names it for the following pages. `Conflict`: it is not kept any
+    /// more (after the last page, a minute without use, for more than four at
+    /// a time or when the store was opened again); start over.
+    method query_at(query: Query, skip: u32, generation: u64) -> (objects: list<ObjectInfo>, more: bool, generation: u64) ! StoreError;
 
     /// For every object whose information, content or relations have changed,
     /// also by this client. An `id` of zeros means that events are missing:
@@ -139,8 +158,8 @@ contract synordel.storage.DataObject version 1 {
     method info() -> ObjectInfo ! StoreError;
     /// Fewer than `length` bytes at the end, and never more than 60 KiB.
     method read(offset: u64, length: u32) -> bytes ! StoreError;
-    /// Version `id`, or the head when absent, in memory of its own. `Invalid`
-    /// if it is too large for that (more than about 100 MiB): use `read`.
+    /// Retired: always `Invalid`, as the store would have to pay for memory
+    /// that its client holds. See `content_into`.
     method content(version: option<VersionId>) -> (data: memory, size: u64) ! StoreError;
     /// Commits a new version. Fails with `Conflict` if `base` is not the
     /// head, so no edit is lost silently. For content that does not fit into a
@@ -160,11 +179,18 @@ contract synordel.storage.DataObject version 1 {
     /// The versions of all branches, newest first, as many as fit into a
     /// message. `VersionInfo.branch` says where each was written.
     method versions() -> list<VersionInfo> ! StoreError;
+    /// Writes version `id`, or the head when absent, to the start of `data`
+    /// and returns its size. If `data` is smaller than that, nothing is
+    /// written. Helper: `synordel_contracts::content::fetch`.
+    method content_into(version: option<VersionId>, data: memory) -> u64 ! StoreError;
 
     /// Something about the object has changed, not only its content.
     event changed(head: VersionId);
 }
 
+/// Each takes at most 8 MiB, and all of one component together at most 16 MiB
+/// (`Invalid` and `Denied`); content counts with its full length for the
+/// latter.
 contract synordel.storage.Transaction version 1 {
     method create(kind: string, name: string, content: bytes, properties: list<Property>) -> ObjectId ! StoreError;
     method commit_object(id: ObjectId, base: VersionId, content: bytes) ! StoreError;

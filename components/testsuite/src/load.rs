@@ -13,6 +13,7 @@ use core::time::Duration;
 
 use synordel_contracts::CallError;
 use synordel_contracts::common::{ObjectId, Origin, Property, Value};
+use synordel_contracts::content::fetch;
 use synordel_contracts::storage::object_store::{self, Access};
 use synordel_contracts::storage::{ObjectInfo, ObjectStore, Query, StoreError};
 use synordel_rt::exec::{join, join_all};
@@ -143,9 +144,13 @@ impl Worker {
         let history = object.history().await.map_err(text)?;
         let back = history.len() / 2;
         if let Some(old) = history.get(back) {
-            let old = object.content(Some(old.id)).await.map_err(text)?;
-            let mut data = alloc::vec![0; old.size as usize];
-            old.data.read(0, &mut data).map_err(text)?;
+            let old = fetch(&object, Some(old.id), u64::MAX).await;
+            let (memory, size) = old.map_err(text)?;
+            let mut data = alloc::vec![0; size as usize];
+            memory
+                .ok_or("no memory")?
+                .read(0, &mut data)
+                .map_err(text)?;
             check!(
                 data == content(who, number - back as u64),
                 "worker {who}: wrong content {back} versions before {number}"

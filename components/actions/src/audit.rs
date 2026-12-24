@@ -13,10 +13,11 @@ use core::time::Duration;
 
 use synordel_contracts::CallError;
 use synordel_contracts::common::{ObjectId, Origin};
+use synordel_contracts::content::fetch;
 use synordel_contracts::storage::object_store::{self, Access};
 use synordel_contracts::storage::{ObjectInfo, ObjectStore, Query, StoreError, VersionId};
 use synordel_rt::sync::{Mutex, Notify};
-use synordel_rt::{Access as MapAccess, Service, time, warn};
+use synordel_rt::{Service, time, warn};
 
 use crate::undo::Undo;
 
@@ -401,13 +402,13 @@ async fn read(
         delegate: false,
     };
     let opened = store.open(object.id, access, "actions").await?;
-    let content = opened.into_client().content(Some(object.head)).await?;
-    let mut bytes = alloc::vec![0; content.size.min(1 << 20) as usize];
-    content
-        .data
-        .map(MapAccess::Read)
-        .and_then(|mapping| mapping.read_bytes(0, &mut bytes))
-        .map_err(CallError::Kernel)?;
+    let opened = opened.into_client();
+    let (data, size) = fetch(&opened, Some(object.head), 16 << 20).await?;
+    let mut bytes = alloc::vec![0; size.min(1 << 20) as usize];
+    match data {
+        Some(data) => data.read(0, &mut bytes).map_err(CallError::Kernel)?,
+        None => bytes.clear(),
+    }
     let text = String::from_utf8_lossy(&bytes);
     Ok(text
         .lines()

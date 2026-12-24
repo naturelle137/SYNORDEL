@@ -7,7 +7,10 @@ use std::rc::Rc;
 
 use synordel_contracts::block::block::{self, AllocateBufferResult, BlockError};
 use synordel_contracts::common::Value;
-use synordel_contracts::storage::{ObjectInfo, ObjectStore, Query, object_store};
+use synordel_contracts::content::fetch;
+use synordel_contracts::storage::{
+    ObjectInfo, ObjectStore, Query, VersionId, data_object, object_store,
+};
 use synordel_rt::exec::{self, JoinHandle};
 use synordel_rt::testing::{Builder, Component};
 use synordel_rt::time::{Duration, sleep, timeout};
@@ -39,6 +42,10 @@ pub struct Disk {
     /// Requests that fail.
     pub broken: Cell<bool>,
     connections: RefCell<Vec<JoinHandle<()>>>,
+    /// Sectors that cannot be read, until the end.
+    pub unreadable: RefCell<Vec<usize>>,
+    /// Sectors that cannot be written.
+    pub unwritable: RefCell<Vec<usize>>,
     /// While this is set there is no driver.
     pub absent: Cell<bool>,
     seed: Cell<u64>,
@@ -90,6 +97,8 @@ impl Disk {
             broken: Cell::new(false),
             connections: RefCell::default(),
             absent: Cell::new(false),
+            unreadable: RefCell::default(),
+            unwritable: RefCell::default(),
             seed: Cell::new(1),
         }
     }
@@ -160,6 +169,11 @@ impl Disk {
     }
 }
 
+fn touches(sectors: &RefCell<Vec<usize>>, lba: u64, blocks: u32) -> bool {
+    let range = lba as usize..lba as usize + blocks as usize;
+    sectors.borrow().iter().any(|sector| range.contains(sector))
+}
+
 struct Driver {
     disk: Rc<Disk>,
     buffers: RefCell<Vec<Mapping>>,
@@ -220,6 +234,9 @@ impl block::Server for Driver {
         self.begin().await?;
         let (at, length) = (lba as usize * 512, blocks as usize * 512);
         assert!(length <= 128 << 10);
+        if touches(&self.disk.unreadable, lba, blocks) {
+            return Err(BlockError::Device);
+        }
         let data = &self.disk.current.borrow()[at..at + length];
         let buffers = self.buffers.borrow();
         buffers[buffer as usize]
@@ -240,6 +257,9 @@ impl block::Server for Driver {
         self.check_power().await;
         let (at, length) = (lba as usize * 512, blocks as usize * 512);
         assert!(at >= FIRST * 512, "outside of the partition");
+        if touches(&self.disk.unwritable, lba, blocks) {
+            return Err(BlockError::Device);
+        }
         let mut data = vec![0; length];
         self.buffers.borrow()[buffer as usize]
             .read_bytes(offset as usize, &mut data)
@@ -305,4 +325,12 @@ pub fn run<F: Future>(test: F) -> F::Output {
         let limit = Duration::from_secs(120);
         timeout(limit, test).await.expect("hangs")
     })
+}
+
+/// The content of a version, through memory of the test's own.
+pub async fn content(object: &data_object::Client, version: Option<VersionId>) -> Vec<u8> {
+    let (memory, size) = fetch(object, version, u64::MAX).await.unwrap();
+    let mut bytes = vec![0; size as usize];
+    memory.unwrap().read(0, &mut bytes).unwrap();
+    bytes
 }

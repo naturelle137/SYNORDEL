@@ -20,6 +20,7 @@ use core::cell::RefCell;
 use core::time::Duration;
 
 use synordel_contracts::common::{ObjectId, Origin, Value};
+use synordel_contracts::content::fetch;
 use synordel_contracts::settings::Settings;
 use synordel_contracts::settings::settings::{self, Context, EventSender, Setting, SettingsError};
 use synordel_contracts::storage::object_store::{self, Access};
@@ -27,7 +28,7 @@ use synordel_contracts::storage::{ObjectInfo, ObjectStore, Query, StoreError, da
 use synordel_contracts::{CallError, Connection, Contract, ServeError, Subscribers};
 use synordel_i18n::Locale;
 use synordel_rt::sync::{Mutex, Notify};
-use synordel_rt::{Access as MapAccess, Service as Remote, Startup, exec, info, time, warn};
+use synordel_rt::{Service as Remote, Startup, exec, info, time, warn};
 
 use document::Document;
 
@@ -129,14 +130,12 @@ impl Service {
         // Between both answers there may be a new version; its content then
         // belongs to a newer head, and the change is refused and repeated.
         let info = object.info().await?;
-        let content = object.content(Some(info.head)).await?;
-        let mut bytes = alloc::vec![0; content.size.min(MAX_SIZE) as usize];
-        let read = content
-            .data
-            .map(MapAccess::Read)
-            .and_then(|mapping| mapping.read_bytes(0, &mut bytes));
-        if let Err(error) = read {
-            return Err(CallError::Kernel(error));
+        let (data, size) = fetch(&object, Some(info.head), 16 * MAX_SIZE).await?;
+        // Of one that is longer only the beginning counts.
+        let mut bytes = alloc::vec![0; size.min(MAX_SIZE) as usize];
+        match data {
+            Some(data) => data.read(0, &mut bytes).map_err(CallError::Kernel)?,
+            None => bytes = object.read(0, MAX_SIZE as u32).await?,
         }
         self.object.replace(Some(info.id));
         self.replace(Document::parse(&String::from_utf8_lossy(&bytes)));

@@ -14,6 +14,12 @@ pub(crate) const MAGIC: [u8; 8] = *b"SYNSTORE";
 pub const FORMAT_VERSION: u32 = 1;
 /// Slots lie apart, so that one bad sector or erase block does not hit both.
 pub(crate) const SLOTS: [u64; 2] = [0, 16];
+/// A second place for what each slot holds, in the reserved blocks behind it.
+/// Without it an unreadable slot leaves open whether it held the newest
+/// generation.
+pub(crate) const COPIES: [u64; 2] = [8, 24];
+/// Compatible feature: this superblock was written with its copy.
+const HAS_COPY: u32 = 1;
 /// Longest label in bytes.
 pub const MAX_LABEL: usize = 64;
 
@@ -66,7 +72,8 @@ impl Superblock {
         let mut raw = [0; BLOCK_SIZE];
         raw[..8].copy_from_slice(&MAGIC);
         raw[8..12].copy_from_slice(&FORMAT_VERSION.to_le_bytes());
-        // 12: incompatible feature flags, 16: compatible ones; none yet.
+        // 12: incompatible feature flags, none yet. 16: compatible ones.
+        raw[16..20].copy_from_slice(&HAS_COPY.to_le_bytes());
         raw[20..24].copy_from_slice(&(self.map.len() as u32).to_le_bytes());
         raw[24..40].copy_from_slice(&self.uuid);
         raw[40..40 + self.label.len()].copy_from_slice(self.label.as_bytes());

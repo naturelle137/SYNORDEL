@@ -9,6 +9,11 @@ publishes it as release notes. Only what a user notices.
   that computes without end leaves the services a share of the processor,
   background work stays in the background, and nothing lets it take much more
   memory than its limit.
+- A damaged sector under one of the two entry points of the object store no
+  longer hides your objects; Synordel tells you that the disk is failing.
+- One program can no longer use up the object store, so that the others stop
+  working.
+- Lists stay complete while objects change.
 
 ## 0.1.0
 

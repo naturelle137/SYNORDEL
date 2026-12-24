@@ -60,7 +60,7 @@ impl BlockIo for Recorder {
     }
     async fn flush(&self) -> std::result::Result<(), IoError> {
         let mut log = self.log.borrow_mut();
-        if let Some(Event::Write(0 | 16, _)) = log.last()
+        if let Some(Event::Write(0 | 8 | 16 | 24, _)) = log.last()
             && self.interrupt.take()
         {
             return Err(IoError);

@@ -170,6 +170,16 @@ impl object_store::Server for Store {
         Err(StoreError::Denied)
     }
 
+    async fn query_at(
+        &self,
+        _: &object_store::Context,
+        _: Query,
+        _: u32,
+        _: u64,
+    ) -> Result<object_store::QueryAtResult, StoreError> {
+        Err(StoreError::Denied)
+    }
+
     async fn query_page(
         &self,
         _: &object_store::Context,
@@ -220,6 +230,15 @@ impl data_object::Server for Object {
         _: Vec<u8>,
         _: String,
     ) -> Result<VersionInfo, StoreError> {
+        Err(StoreError::Denied)
+    }
+
+    async fn content_into(
+        &self,
+        _: &data_object::Context,
+        _: Option<VersionId>,
+        _: Memory,
+    ) -> Result<u64, StoreError> {
         Err(StoreError::Denied)
     }
 
