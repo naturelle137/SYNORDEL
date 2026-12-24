@@ -210,4 +210,8 @@ contract synordel.storage.Transaction version 1 {
     method restore(id: ObjectId, version: VersionId) ! StoreError;
     method branch(id: ObjectId, name: string, version: VersionId) ! StoreError;
     method switch_branch(id: ObjectId, name: string) ! StoreError;
+    /// Dates an object: `created` and `modified` become `time`, nanoseconds
+    /// since 1970-01-01 UTC. For what is brought in from outside; an undo does
+    /// not take it back.
+    method set_time(id: ObjectId, time: i64) ! StoreError;
 }

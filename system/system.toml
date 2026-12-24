@@ -17,8 +17,8 @@
 #   application   true: started by the user; `multiple` allows several
 #                 instances, `opens` lists the kinds of objects ("image/*")
 #   provides      contracts it serves
-#   pci           { class, subclass, interface }: driver, one instance for each
-#                 matching function
+#   pci           { class, subclass, interface } or { vendor, device = [...] }:
+#                 driver, one instance for each matching function
 #
 # Grants ([[component.grant]]) have a name, under which the program finds them,
 # and `description` = { de, en }, which the desktop shows. Kinds:
@@ -165,6 +165,31 @@ kind = "authority"
 rights = ["log"]
 description = { de = "Ins Systemprotokoll schreiben", en = "Write to the system log" }
 
+# The folder of the host, where the machine has one. It parses what the host
+# sends and holds nothing but its device.
+[[component]]
+id = "exchange"
+label = { de = "Austauschordner", en = "Exchange folder" }
+icon = "storage"
+# Memory for transfers belongs to the device bus.
+memory = "16 MiB"
+restart = "always"
+autostart = true
+provides = ["synordel.exchange.Exchange"]
+# virtio-9p: the transitional and the modern device
+pci = { vendor = 0x1af4, device = [0x1009, 0x1049] }
+
+[[component.grant]]
+name = "device"
+kind = "device"
+description = { de = "Den Austauschordner des PCs lesen", en = "Read the exchange folder of the PC" }
+
+[[component.grant]]
+name = "log"
+kind = "authority"
+rights = ["log"]
+description = { de = "Ins Systemprotokoll schreiben", en = "Write to the system log" }
+
 # ---- services ----------------------------------------------------------------
 
 [[component]]
@@ -287,6 +312,13 @@ kind = "service"
 provider = "settings"
 contract = "synordel.system.Settings"
 description = { de = "Einstellungen im Auftrag ändern", en = "Change settings on request" }
+
+[[component.grant]]
+name = "exchange"
+kind = "service"
+provider = "exchange"
+contract = "synordel.exchange.Exchange"
+description = { de = "Dateien aus dem Austauschordner importieren", en = "Import files from the exchange folder" }
 
 [[component.grant]]
 name = "log"
@@ -615,6 +647,13 @@ kind = "service"
 provider = "actions"
 contract = "synordel.system.Actions"
 description = { de = "Objekte in deinem Namen ändern, mit Rückgängig", en = "Change objects in your name, with undo" }
+
+[[component.grant]]
+name = "exchange"
+kind = "service"
+provider = "exchange"
+contract = "synordel.exchange.Exchange"
+description = { de = "Die Dateien im Austauschordner sehen", en = "See the files in the exchange folder" }
 
 [[component.grant]]
 name = "decoder"

@@ -9,6 +9,8 @@ description = "Action service: every function of the system behind one checked, 
 name = "actions"
 
 [dependencies]
+# Notices content that is in the store already.
+blake3 = { version = "1.8", default-features = false, features = ["pure"] }
 synordel-action-kit.workspace = true
 synordel-contracts.workspace = true
 synordel-i18n.workspace = true

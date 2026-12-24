@@ -56,7 +56,14 @@ pub const LARGER: i64 = 1;
 pub const SMALLER: i64 = -1;
 
 /// Prefixes of ids that no other component may use.
-pub const RESERVED: &[&str] = &["object.", "collection.", "store.", "system.", "component."];
+pub const RESERVED: &[&str] = &[
+    "object.",
+    "collection.",
+    "store.",
+    "system.",
+    "component.",
+    "exchange.",
+];
 
 /// All actions of the system. `components` are those of the component manager,
 /// empty if it does not answer.
@@ -896,6 +903,49 @@ fn objects(t: &Texts) -> Vec<ActionDescriptor> {
                 "en: (check|verify|test) [the] [object] (store|storage)",
                 "en: (check|verify|test) [all] [my|the] data",
                 "en: (is|are) [all] my data (ok|okay|intact|fine|safe)",
+            ])
+            .build(),
+        // Its sentence is written from what the folder holds.
+        Describe::new("exchange.import", t.import_label(), Effect::Reversible)
+            .description(t.import_description())
+            .icon("import")
+            .returns(ValueType::List)
+            .parameter(optional(chosen(
+                "kind",
+                t.parameter_kind(),
+                ValueType::Text,
+                Vec::from([
+                    word(
+                        "all",
+                        t.import_all(),
+                        &["alles", "dateien", "datei", "everything", "files", "file"],
+                    ),
+                    word(
+                        "pictures",
+                        t.import_pictures(),
+                        &["bilder", "bild", "fotos", "foto", "pictures", "picture", "photos", "photo", "images", "image"],
+                    ),
+                    word(
+                        "texts",
+                        t.import_texts(),
+                        &["texte", "text", "textdateien", "texts", "text files"],
+                    ),
+                ]),
+            )))
+            .parameter(optional(many(text("files", t.parameter_files()))))
+            .parameter(optional(collection("collection", t.parameter_collection())))
+            .phrases(&[
+                "de: (importiere|importier) [alle|die|meine] {kind}",
+                "de: (importiere|importier) [alle|die|meine] {kind} in {collection}",
+                "de: (importiere|importier) [alle|die|meine] {kind} (aus dem|vom) (Austauschordner|PC)",
+                "de: [alle|die|meine] {kind} importieren",
+                "de: [alle|die|meine] {kind} (aus dem|vom) (Austauschordner|PC) (importieren|holen)",
+                "de: (importiere|importier) [den] Austauschordner",
+                "de: (hole|hol) [alle|die|meine] {kind} (aus dem|vom) (Austauschordner|PC)",
+                "en: import [all|the|my] {kind}",
+                "en: import [all|the|my] {kind} into {collection}",
+                "en: (import|get) [all|the|my] {kind} from the [exchange|shared] (folder|PC)",
+                "en: import the (exchange|shared) folder",
             ])
             .build(),
     ])
