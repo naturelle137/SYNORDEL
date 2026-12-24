@@ -510,10 +510,8 @@ impl Runner<'_> {
                 let pictures = runner.directory.join("loader-error-screen.png");
                 session.screenshot(&pictures)?;
                 ensure!(session.exited()?.is_none(), "restarted without a key");
-                for down in [true, false] {
-                    let key = keyboard::chord("enter")?;
-                    session.input(keyboard::events(&key, down))?;
-                }
+                // The machine may be gone before QEMU answers; its end counts.
+                let _ = session.input(keyboard::stroke(&keyboard::chord("enter")?));
                 let status = session.wait_exit(runner.timeout())?;
                 ensure!(status.is_some(), "a key does not restart");
                 Ok(())
