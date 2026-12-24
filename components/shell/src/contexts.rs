@@ -293,7 +293,7 @@ impl Shell {
                     let mut events = store.events();
                     if let Ok(medium) = store.medium().await {
                         shell.change(|state| state.medium = Some(medium));
-                        shell.warn_volatile();
+                        shell.warn_medium();
                     }
                     loop {
                         match shell.load(&store).await {

@@ -14,6 +14,7 @@ use synordel_appkit::contracts::actions::{
 use synordel_appkit::contracts::common::{ObjectId, Origin, Property};
 use synordel_appkit::contracts::components::Components;
 use synordel_appkit::contracts::components::components::{Info, System};
+use synordel_appkit::contracts::content::query_all;
 use synordel_appkit::contracts::storage::object_store::{Access, Medium, Snapshot, Stats};
 use synordel_appkit::contracts::storage::{
     ObjectInfo, ObjectStore, Query, Relation, StoreError, VersionInfo, data_object,
@@ -227,16 +228,8 @@ impl World for Services {
     fn objects(&self, query: Query) -> Answer<Vec<ObjectInfo>> {
         self.with(|links, locale| async move {
             let store = connected(&links.store, locale).await?;
-            let mut found: Vec<ObjectInfo> = Vec::new();
-            loop {
-                let page = store.query_page(&query, found.len() as u32).await;
-                let page = page.map_err(|error| error.explain(locale))?;
-                let is_empty = page.objects.is_empty();
-                found.extend(page.objects);
-                if !page.more || is_empty || found.len() >= OBJECTS {
-                    return Ok(found);
-                }
-            }
+            let found = query_all(&store, &query, OBJECTS).await;
+            found.map_err(|error| error.explain(locale))
         })
     }
 

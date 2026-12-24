@@ -18,7 +18,7 @@ use crate::keys::{self, Key};
 use crate::lock::Permit;
 use crate::page::{Cell, MAX_KEY, MAX_VALUE, MERGED, Page, Ptr, UNDERFULL, checksum};
 use crate::space::{Class, Extent, Reservation};
-use crate::superblock::{Counters, SLOTS, Superblock};
+use crate::superblock::{COPIES, Counters, SLOTS, Superblock};
 use crate::tree::{Dirty, SEGMENT, Tree};
 use crate::types::ObjectId;
 use crate::undo::UndoEntry;
@@ -514,8 +514,9 @@ impl<B: BlockIo> Txn<B> {
         let sb = Box::new(sb.encode());
         // From here on the device may hold either generation.
         let mut outcome = Outcome(&inner.failed, false);
-        let slot = SLOTS[(self.generation % 2) as usize];
-        inner.io.write(slot, &sb[..]).await?;
+        let pair = (self.generation % 2) as usize;
+        inner.io.write(SLOTS[pair], &sb[..]).await?;
+        inner.io.write(COPIES[pair], &sb[..]).await?;
         inner.io.flush().await?;
         outcome.1 = true;
 

@@ -7,6 +7,5 @@ description = "All service contracts of Synordel as Rust types, clients and serv
 
 [dependencies]
 synordel-idl.workspace = true
-
-[dev-dependencies]
 synordel-sys.workspace = true
+

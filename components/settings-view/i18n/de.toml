@@ -91,6 +91,8 @@ foreign = "Nur im Arbeitsspeicher: Der Datenträger enthält etwas anderes. Beim
 newer = "Nur im Arbeitsspeicher: Der Datenträger stammt von einer neueren Version. Beim Ausschalten geht alles verloren."
 damaged = "Nur im Arbeitsspeicher: Der Objektspeicher auf dem Datenträger ist beschädigt. Beim Ausschalten geht alles verloren."
 failed = "Nur im Arbeitsspeicher: Der Datenträger lässt sich nicht lesen. Beim Ausschalten geht alles verloren."
+bad_sector = "{disk}: ein Teil ist nicht lesbar"
+read_only = "{disk}: nur lesbar, Änderungen werden nicht gespeichert"
 
 [licence]
 own = "Synordel ist freie Software unter der EUPL-1.2. Du darfst sie benutzen, ansehen, ändern und weitergeben."

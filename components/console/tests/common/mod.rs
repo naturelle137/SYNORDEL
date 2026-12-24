@@ -374,6 +374,7 @@ impl World for Fake {
         let medium = Medium {
             place: Place::Disk,
             disk: "QEMU NVMe Ctrl".into(),
+            health: Default::default(),
         };
         ready(Ok((stats, medium)))
     }
