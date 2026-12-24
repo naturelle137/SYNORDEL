@@ -30,6 +30,18 @@ store stay as they are. The backup table is used if the first one is damaged.
 Writes are answered to the engine as soon as they are in memory shared with the
 driver; its flushes wait for them (`src/disk.rs`).
 
+The driver gives a new instance no buffer before the writes of the one before
+are finished, and mounting flushes, so an end at any moment costs nothing that
+was answered.
+
+`Transaction` and `undo` return tokens, the last 1000 of them can be used.
+Other changes return none and are not recorded, so drafts of an editor push out
+no token of an action.
+
+Memory: content handed out is charged to this service until the client lets go
+of it; `content` fails with `Invalid` before the engine lacks memory. Four
+`commit_memory` at a time copy their content, others wait.
+
 Garbage is collected in steps of a few milliseconds after two seconds without
 requests, at the latest after a minute.
 

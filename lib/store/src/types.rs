@@ -114,6 +114,8 @@ pub struct Cause {
     pub origin: Origin,
     pub author: String,
     pub message: String,
+    /// Whether the change is recorded for `Store::undo`.
+    pub undoable: bool,
 }
 
 impl Cause {
@@ -122,6 +124,16 @@ impl Cause {
             origin,
             author: author.into(),
             message: message.into(),
+            undoable: true,
+        }
+    }
+
+    /// For changes whose token nobody gets: only `Options::undo_records` are
+    /// kept, and a useless one would push out one that somebody holds.
+    pub fn without_undo(self) -> Self {
+        Self {
+            undoable: false,
+            ..self
         }
     }
 }

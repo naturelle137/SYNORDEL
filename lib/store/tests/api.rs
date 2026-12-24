@@ -490,6 +490,41 @@ fn undo_records_are_bounded() {
 }
 
 #[test]
+fn changes_without_undo_push_nothing_out() {
+    run(async {
+        let store = fresh(4096).await;
+        let options = Options {
+            undo_records: 3,
+            ..Options::default()
+        };
+        let store = Store::mount(store.io().clone(), Box::new(TestEnv::new(5)), options)
+            .await
+            .unwrap();
+        let note = |name| store.create("a/b", name, "", vec![], cause(""));
+        let (moved, other) = (note("moved").await.unwrap(), note("other").await.unwrap());
+        let recovery = store.set_recovery(moved.value.id, true, cause(""));
+        let token = recovery.await.unwrap().undo;
+        let quiet = || cause("draft").without_undo();
+        let mut head = other.value.head;
+        for i in 0..10 {
+            let draft = Property {
+                name: "draft".into(),
+                value: Value::Int(i),
+            };
+            let done = store.set_property(other.value.id, draft, quiet()).await;
+            assert_eq!(done.unwrap().undo, 0);
+            let done = store.commit(other.value.id, head, vec![i as u8], quiet());
+            let done = done.await.unwrap();
+            assert_eq!(done.undo, 0);
+            head = done.value.id;
+        }
+        store.undo(token, cause("")).await.unwrap();
+        assert!(!store.info(moved.value.id).await.unwrap().recovery);
+        assert_consistent(&store, "end").await;
+    });
+}
+
+#[test]
 fn identical_content_is_stored_once() {
     run(async {
         let store = fresh(8192).await;

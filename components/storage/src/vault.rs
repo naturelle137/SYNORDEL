@@ -33,6 +33,9 @@ const COMPACT_STEP: usize = 8;
 const COMPACT_PAUSE: Duration = Duration::from_secs(600);
 /// Kept free for the engine when content is handed to clients.
 const RESERVE: u64 = 72 << 20;
+/// Content copied from the memory of clients at the same time. Each copy takes
+/// about 2 MiB, all of them together are part of `RESERVE`.
+const UPLOADS: usize = 4;
 /// Between two attempts to mount.
 const MOUNT_PAUSE: Duration = Duration::from_secs(1);
 
@@ -55,10 +58,22 @@ pub struct Vault {
     reminding: Cell<bool>,
     mounting: Mutex<()>,
     last_mount: Cell<Instant>,
+    uploads: Cell<usize>,
+    uploaded: Notify,
     /// For the garbage collection.
     used: Cell<Instant>,
     changed: Cell<bool>,
     work: Notify,
+}
+
+/// Permission to copy content from the memory of a client.
+pub struct Upload<'a>(&'a Vault);
+
+impl Drop for Upload<'_> {
+    fn drop(&mut self) {
+        self.0.uploads.update(|count| count - 1);
+        self.0.uploaded.notify_one();
+    }
 }
 
 impl Vault {
@@ -73,6 +88,8 @@ impl Vault {
             reminding: Cell::new(false),
             mounting: Mutex::new(()),
             last_mount: Cell::new(Instant::default()),
+            uploads: Cell::new(0),
+            uploaded: Notify::new(),
             used: Cell::new(Instant::now()),
             // An earlier run may have left something.
             changed: Cell::new(true),
@@ -87,6 +104,11 @@ impl Vault {
     pub fn store(&self) -> Store {
         self.used.set(Instant::now());
         self.store.borrow().clone()
+    }
+
+    /// Number of the current mount, for [`Vault::change_since`].
+    pub fn mount(&self) -> u64 {
+        self.mounts.get()
     }
 
     /// Does not count as use, because it may be asked for again and again.
@@ -119,7 +141,17 @@ impl Vault {
         self: &Rc<Self>,
         request: impl AsyncFnOnce(Store) -> Result<Committed<T>, Error>,
     ) -> Result<Committed<T>, StoreError> {
-        let mount = self.mounts.get();
+        self.change_since(self.mount(), request).await
+    }
+
+    /// Like [`Vault::change`] for one that was prepared on the store of
+    /// `mount`. If that one is gone the change fails, which says nothing about
+    /// the current one.
+    pub async fn change_since<T>(
+        self: &Rc<Self>,
+        mount: u64,
+        request: impl AsyncFnOnce(Store) -> Result<Committed<T>, Error>,
+    ) -> Result<Committed<T>, StoreError> {
         match request(self.store()).await {
             Ok(done) => {
                 self.announce(&done.changed, done.generation).await;
@@ -165,6 +197,16 @@ impl Vault {
                 false
             }
         }
+    }
+
+    /// Waits until few enough others copy content into the store: no number
+    /// of requests may take more memory than there is.
+    pub async fn upload(&self) -> Upload<'_> {
+        while self.uploads.get() >= UPLOADS {
+            self.uploaded.notified().await;
+        }
+        self.uploads.update(|count| count + 1);
+        Upload(self)
     }
 
     /// Whether `size` bytes can be given to a client without taking the

@@ -764,6 +764,9 @@ impl<B: BlockIo> Transaction<B> {
             let info = txn.tree().version(&id, &version).await?.info(version);
             applied.versions.push(info);
         }
+        if !cause.undoable {
+            txn.undo.clear();
+        }
         applied.committed = finish(txn).await?;
         Ok(applied)
     }

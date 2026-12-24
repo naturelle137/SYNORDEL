@@ -55,9 +55,10 @@ pub async fn serve_store(
 }
 
 impl Service {
-    /// For changes that are not recorded in a version.
+    /// For changes that are not recorded in a version and whose token is not
+    /// handed out.
     fn cause(&self, origin: Origin) -> Cause {
-        Cause::new(convert::origin(origin), self.component.as_str(), "")
+        Cause::new(convert::origin(origin), self.component.as_str(), "").without_undo()
     }
 
     fn author(&self, author: String) -> String {
@@ -80,7 +81,7 @@ impl object_store::Server for Service {
         origin: Origin,
         author: String,
     ) -> Result<ObjectInfo> {
-        let cause = Cause::new(convert::origin(origin), self.author(author), "");
+        let cause = Cause::new(convert::origin(origin), self.author(author), "").without_undo();
         let properties = convert::properties(properties);
         let create =
             async |store: Store| store.create(&kind, &name, content, properties, cause).await;
@@ -214,6 +215,7 @@ impl object_store::Server for Service {
         let (client, server) = pair::<Transaction>().map_err(|_| StoreError::Device)?;
         let changes = Changes {
             vault: self.vault.clone(),
+            mount: self.vault.mount(),
             open: Mutex::new(Some(Collected {
                 transaction: self.vault.store().begin(cause),
                 size: 0,
@@ -322,22 +324,10 @@ impl Object {
         }
     }
 
+    /// The contract hands out no token for changes of a single object.
     fn cause(&self, message: String) -> Cause {
         let origin = synordel_store::Origin::Application;
-        Cause::new(origin, self.author.as_str(), message)
-    }
-
-    async fn commit(
-        &self,
-        base: VersionId,
-        content: Content<Rc<Device>>,
-        message: String,
-    ) -> Result<VersionInfo> {
-        let base = convert::version(base);
-        let cause = self.cause(message);
-        let commit = async |store: Store| store.commit(self.id, base, content, cause).await;
-        let done = self.vault.change(commit).await?;
-        Ok(convert::version_info(done.value))
+        Cause::new(origin, self.author.as_str(), message).without_undo()
     }
 
     /// Whether `data` is worth a transfer: the usual reason for a conflict is
@@ -444,7 +434,11 @@ impl data_object::Server for Object {
         message: String,
     ) -> Result<VersionInfo> {
         self.may_write()?;
-        Object::commit(self, base, data.into(), message).await
+        let base = convert::version(base);
+        let cause = self.cause(message);
+        let commit = async |store: Store| store.commit(self.id, base, data, cause).await;
+        let done = self.vault.change(commit).await?;
+        Ok(convert::version_info(done.value))
     }
 
     async fn commit_memory(
@@ -460,10 +454,21 @@ impl data_object::Server for Object {
         if size > available as u64 {
             return Err(StoreError::Invalid);
         }
+        let turn = self.vault.upload().await;
         self.check_base(base).await?;
-        let copy = async |store: Store| upload(&store, &data, size).await;
-        let content = self.vault.read(copy).await?;
-        Object::commit(self, base, content, message).await
+        let copy = async |store: Store| {
+            let mount = self.vault.mount();
+            let content = upload(&store, &data, size).await?;
+            Ok((mount, store, content))
+        };
+        let (mount, store, content) = self.vault.read(copy).await?;
+        drop(turn);
+        let base = convert::version(base);
+        let cause = self.cause(message);
+        // The content belongs to the store it was copied into.
+        let commit = async |_: Store| store.commit(self.id, base, content, cause).await;
+        let done = self.vault.change_since(mount, commit).await?;
+        Ok(convert::version_info(done.value))
     }
 
     async fn rename(&self, _: &data_object::Context, name: String) -> Result<()> {
@@ -547,6 +552,8 @@ struct Collected {
 /// transaction that is over leaves nothing.
 struct Changes {
     vault: Rc<Vault>,
+    /// The store it was begun on.
+    mount: u64,
     open: Mutex<Option<Collected>>,
 }
 
@@ -706,7 +713,7 @@ impl transaction::Server for Changes {
         let collected = self.open.lock().await.take();
         let transaction = collected.ok_or(StoreError::Invalid)?.transaction;
         let commit = async |_: Store| transaction.commit().await;
-        let done = self.vault.change(commit).await?;
+        let done = self.vault.change_since(self.mount, commit).await?;
         Ok(transaction::CommitResult {
             generation: done.generation,
             undo: done.undo,

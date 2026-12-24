@@ -511,7 +511,22 @@ fn a_disk_that_fails_for_a_while() {
             .await;
             sleep(Duration::from_millis(1100)).await;
         }
+        // It says nothing about the store that is there now, which goes on
+        // without being opened once more.
+        let mut events = store.events();
+        let quiet = Duration::from_millis(100);
+        while timeout(quiet, events.next()).await.is_ok() {}
         assert_eq!(late.commit().await, refused(StoreError::Device));
+        let opened = async {
+            loop {
+                let object_store::Event::Changed { id, .. } = events.next().await.unwrap();
+                if id == ObjectId::default() {
+                    break;
+                }
+            }
+        };
+        let again = timeout(quiet, opened).await;
+        assert!(again.is_err(), "the store was opened again");
         let version = object.commit(head, b"after", "").await.unwrap();
         assert_eq!(object.read(0, 9).await.unwrap(), b"after");
         service.kill();
@@ -572,5 +587,29 @@ fn garbage_is_collected_when_idle() {
             after.versions < 20 && after.used < before.used / 4
         })
         .await;
+    });
+}
+
+/// Changes whose token nobody gets, such as the drafts of an editor, leave the
+/// others alone.
+#[test]
+fn drafts_do_not_end_the_undo_of_actions() {
+    run(async {
+        let store = open(&start(&[], "de")).await;
+        let (moved, id) = (
+            note(&store, "Weg", b"").await,
+            note(&store, "Notiz", b"").await,
+        );
+        let action = store.begin(Origin::User, "", "").await.unwrap();
+        let action = action.into_client();
+        action.set_recovery(moved, true).await.unwrap();
+        let token = action.commit().await.unwrap().undo;
+        let object = capability(&store, id).await;
+        for round in 0..1100 {
+            let draft = text("draft", &round.to_string());
+            object.set_property(&draft).await.unwrap();
+        }
+        store.undo(token, Origin::User, "", "").await.unwrap();
+        assert!(!store.info(moved).await.unwrap().recovery);
     });
 }
