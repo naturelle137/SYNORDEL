@@ -12,6 +12,7 @@ use alloc::collections::BTreeMap;
 use alloc::rc::Rc;
 use core::cell::{Cell, RefCell};
 
+use synordel_contracts::common::Value;
 use synordel_contracts::compositor::compositor::{self as contract, Options, SurfaceError};
 use synordel_contracts::compositor::surface::EventSender;
 use synordel_contracts::compositor::{Compositor, ShellControl, Surface, shell_control};
@@ -226,7 +227,12 @@ pub async fn run(startup: Startup, fonts: Fonts) -> Result<(), synordel_rt::Conn
     let display = startup.service("display");
     let mut output = Output::open(&display).await?;
     let (width, height) = output.size();
-    let shared = Shared::new(Desktop::new(fonts, width, height, now()));
+    let mut desktop = Desktop::new(fonts, width, height, now());
+    // See `key-repeat-floor` in `docs/contracts.md`.
+    if let Some(Value::Int(floor)) = startup.argument("keys.repeat_floor") {
+        desktop.set_key_repeat_floor(u32::try_from(*floor).unwrap_or(0));
+    }
+    let shared = Shared::new(desktop);
 
     let timers = shared.clone();
     exec::spawn(async move { timers.run_timers().await });

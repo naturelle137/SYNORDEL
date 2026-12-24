@@ -104,6 +104,10 @@ pub trait Platform {
     /// For grants of the kinds `Authority`, `Framebuffer`, `Bundle` and
     /// `BootInfo`.
     fn resource(&self, grant: &GrantSpec) -> Result<Resource, StartError>;
+    /// Arguments that every component starts with because of the command line.
+    fn boot_arguments(&self) -> Vec<(&'static str, i64)> {
+        Vec::new()
+    }
     /// The machine as a whole; version and commit are filled in later.
     fn system(&self) -> Result<System, Error>;
     /// The component manager itself.

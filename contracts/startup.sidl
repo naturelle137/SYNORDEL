@@ -18,7 +18,9 @@ struct Startup {
     /// - boot information (no capability): `acpi_rsdp`, `pcie_base`,
     ///   `pcie_first_bus`, `pcie_last_bus`
     /// and, before all of these, `locale`: the language chosen at boot, `de` or
-    /// `en`, for texts that are made without a client.
+    /// `en`, for texts that are made without a client. After `locale`,
+    /// `keys.repeat_floor` (milliseconds) if `key-repeat-floor` is on the
+    /// command line.
     arguments: list<Property>,
     /// Services are not listed here, `Host.connect` opens them.
     grants: list<Grant>,

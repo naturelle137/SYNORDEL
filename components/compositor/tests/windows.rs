@@ -205,6 +205,23 @@ fn keys_repeat() {
 }
 
 #[test]
+fn a_floor_keeps_late_releases_from_repeating() {
+    let mut stage = Stage::with_shell();
+    let id = stage.window("Fenster", 300, 200);
+    stage.desktop.set_key_repeat_floor(10_000);
+    // Whatever the user chooses afterwards.
+    stage
+        .act(|desktop| desktop.set_key_repeat(250, 10))
+        .unwrap();
+    stage.key(A, true);
+    stage.wait(9_999);
+    assert_eq!(stage.typed(id), "a");
+    stage.wait(501);
+    assert_eq!(stage.typed(id), "aaaaaa");
+    stage.key(A, false);
+}
+
+#[test]
 fn windows_move() {
     let mut stage = Stage::with_shell();
     let id = stage.window("Fenster", 300, 200);

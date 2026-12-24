@@ -60,6 +60,8 @@ pub(super) struct Keys {
     repeat: Option<Repeat>,
     pub repeat_delay: Duration,
     pub repeat_period: Duration,
+    /// See `Desktop::set_key_repeat_floor`.
+    pub repeat_floor: Duration,
     /// Super was pressed and nothing else since.
     super_alone: bool,
     cycle: Option<Cycle>,
@@ -77,6 +79,7 @@ impl Keys {
             repeat: None,
             repeat_delay: REPEAT_DELAY,
             repeat_period: REPEAT_PERIOD,
+            repeat_floor: Duration::ZERO,
             super_alone: false,
             cycle: None,
             waiting: None,
@@ -130,7 +133,7 @@ impl Desktop {
         if !usage::is_modifier(usage) && !usage::is_lock(usage) {
             self.keys.repeat = Some(Repeat {
                 usage,
-                next: self.now + self.keys.repeat_delay,
+                next: self.now + self.keys.repeat_delay.max(self.keys.repeat_floor),
             });
         }
         self.deliver(usage, stroke, false);
