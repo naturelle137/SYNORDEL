@@ -663,7 +663,10 @@ fn many_objects() {
             app.press("Alle Objekte").await;
             app.expect("3.002 Objekte").await;
             println!("slowest step {slowest:?}, a change {:?}", start.elapsed());
-            assert!(slowest < std::time::Duration::from_millis(250), "{slowest:?}");
+            assert!(
+                slowest < std::time::Duration::from_millis(250),
+                "{slowest:?}"
+            );
         })
         .await;
     });
