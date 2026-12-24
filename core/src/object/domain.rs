@@ -12,6 +12,7 @@ use super::{Handle, Header};
 use crate::mm::aspace::AddressSpace;
 use crate::mm::frames;
 use crate::mm::memory::Account;
+use crate::sched::budget::Effective;
 use crate::sched::{self, Body, Entry, Thread};
 use crate::sync::SpinLock;
 
@@ -51,6 +52,8 @@ struct Life {
 pub struct Domain {
     pub header: Header,
     pub name: Name,
+    /// Highest scheduling level its threads reach without authority.
+    pub ceiling: u8,
     pub account: Arc<Account>,
     pub space: Arc<AddressSpace>,
     pub handles: HandleTable,
@@ -67,11 +70,17 @@ fn has_ended(state: u32) -> bool {
 }
 
 impl Domain {
-    pub fn new(name: Name, memory_limit: u64, handle_limit: u32) -> Result<Arc<Domain>> {
+    pub fn new(
+        name: Name,
+        memory_limit: u64,
+        handle_limit: u32,
+        ceiling: u8,
+    ) -> Result<Arc<Domain>> {
         let account = Arc::try_new(Account::new(memory_limit)).map_err(|_| Error::NoMemory)?;
         let domain = Arc::try_new(Domain {
             header: Header::new(),
             name,
+            ceiling,
             space: AddressSpace::new(account.clone())?,
             account,
             handles: HandleTable::new(handle_limit),
@@ -94,7 +103,9 @@ impl Domain {
 
     /// The domain of kernel threads. Not listed among the others.
     pub fn new_kernel() -> Arc<Domain> {
-        let domain = Self::new(Name::new("core"), 0, 0).expect("memory for the kernel domain");
+        let ceiling = Effective::ceiling(false);
+        let domain =
+            Self::new(Name::new("core"), 0, 0, ceiling).expect("memory for the kernel domain");
         DOMAINS.lock().clear();
         domain.life.lock().state = domain_state::RUNNING;
         domain

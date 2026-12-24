@@ -3,6 +3,13 @@
 One section for each release, newest first; `.github/workflows/release.yml`
 publishes it as release notes. Only what a user notices.
 
+## Unreleased
+
+- A program that misbehaves can no longer bring the system to a standstill: one
+  that computes without end leaves the services a share of the processor,
+  background work stays in the background, and nothing lets it take much more
+  memory than its limit.
+
 ## 0.1.0
 
 The first version you can look at and use: Synordel starts in a virtual

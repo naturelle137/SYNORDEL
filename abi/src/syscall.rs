@@ -31,7 +31,8 @@ pub enum Syscall {
     ObjectWatch = 11,
     /// (port, handle, key). Drops the watch and its undelivered packets.
     ObjectUnwatch = 12,
-    /// (handle, clear, set). USER bits on any object; SIGNALED on events.
+    /// (handle, clear, set). USER bits on any object; SIGNALED on events;
+    /// SIGNALED of a timer can be cleared, which acknowledges a periodic one.
     /// Needs SIGNAL.
     ObjectSignal = 13,
     /// (handle, topic, *mut u8, len) -> bytes available (may exceed len).
@@ -105,7 +106,8 @@ pub enum Syscall {
     EventCreate = 67,
     /// () -> timer
     TimerCreate = 68,
-    /// (timer, deadline, period ns | 0). Clears SIGNALED. `Full` if the
+    /// (timer, deadline, period ns | 0). Clears SIGNALED; every expiry sets
+    /// it, and it stays until this or `object_signal` clears it. `Full` if the
     /// periodic timers of the domain would expire too often together.
     TimerSet = 69,
     TimerCancel = 70,

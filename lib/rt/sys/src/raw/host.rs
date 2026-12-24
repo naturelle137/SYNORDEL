@@ -549,11 +549,14 @@ pub mod calls {
     pub fn object_signal(object: RawHandle, clear: u32, set: u32) -> Result<()> {
         let kernel = kernel();
         let object = kernel.capability(object, Rights::SIGNAL)?.object;
-        let mut allowed = signals::USER_MASK;
+        let (mut clearable, mut settable) = (signals::USER_MASK, signals::USER_MASK);
         if object.object_type() == ObjectType::Event {
-            allowed |= signals::SIGNALED;
+            settable |= signals::SIGNALED;
         }
-        if (clear | set) & !allowed != 0 {
+        if matches!(object.object_type(), ObjectType::Event | ObjectType::Timer) {
+            clearable |= signals::SIGNALED;
+        }
+        if clear & !clearable != 0 || set & !settable != 0 {
             return Err(Error::Invalid);
         }
         Kernel::change_signals(&object, clear, set);

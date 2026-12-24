@@ -127,7 +127,7 @@ impl Thread {
 
     pub fn new_user(name: Name, domain: &Arc<Domain>) -> Result<Arc<Thread>> {
         let stack = KernelStack::new()?;
-        let profile = Effective::DEFAULT;
+        let profile = Effective::initial(domain.ceiling);
         Self::build(
             name,
             domain,

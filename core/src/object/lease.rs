@@ -16,23 +16,32 @@ use synordel_abi::{Error, Result, signals};
 use super::Header;
 use super::signal::Observer;
 use crate::mm::aspace::AddressSpace;
+use crate::mm::memory::{Account, Charge};
 use crate::sched::Thread;
 use crate::sched::wait::{WaitToken, Wake};
-use crate::sync::SpinLock;
+use crate::sync::{SpinGuard, SpinLock};
 
 /// Leases can be derived from leases, but not without end.
 const MAX_DEPTH: u32 = 32;
+/// What a node takes from the kernel's heap, with its place in the list of its
+/// parent. Nodes outlive their handles while others are derived from them, so
+/// the number of handles does not bound them.
+const NODE_COST: u64 = 256;
 
 pub struct LeaseNode {
     revoked: AtomicBool,
     depth: u32,
     /// Keeps nothing alive but the chain itself.
-    _parent: Option<Arc<LeaseNode>>,
+    parent: Option<Arc<LeaseNode>>,
     inner: SpinLock<Inner>,
+    /// Of the domain that derived the lease.
+    _charge: Charge,
 }
 
 struct Inner {
-    children: Vec<Weak<LeaseNode>>,
+    /// By address; a child takes itself out when it goes, so that no dead
+    /// entry keeps its memory.
+    children: BTreeMap<usize, Weak<LeaseNode>>,
     /// Address spaces with mappings through this lease, or about to get one.
     spaces: Vec<Weak<AddressSpace>>,
     dependents: BTreeMap<u64, Dependent>,
@@ -69,7 +78,7 @@ fn remember<T>(list: &mut Vec<Weak<T>>, item: Weak<T>) -> Result<()> {
 }
 
 impl LeaseNode {
-    pub fn new(parent: Option<Arc<LeaseNode>>) -> Result<Arc<LeaseNode>> {
+    pub fn new(parent: Option<Arc<LeaseNode>>, account: &Arc<Account>) -> Result<Arc<LeaseNode>> {
         let depth = parent.as_ref().map_or(0, |p| p.depth + 1);
         if depth >= MAX_DEPTH {
             return Err(Error::Full);
@@ -77,23 +86,30 @@ impl LeaseNode {
         let node = Arc::try_new(LeaseNode {
             revoked: AtomicBool::new(false),
             depth,
-            _parent: parent.clone(),
+            parent: parent.clone(),
             inner: SpinLock::new(Inner {
-                children: Vec::new(),
+                children: BTreeMap::new(),
                 spaces: Vec::new(),
                 dependents: BTreeMap::new(),
                 next: 0,
             }),
+            _charge: Charge::new(account, NODE_COST)?,
         })
         .map_err(|_| Error::NoMemory)?;
         if let Some(parent) = parent {
+            // `node` outlives the guard: dropping it takes the same lock.
             let mut inner = parent.inner.lock();
             if parent.is_revoked() {
+                drop(inner);
                 return Err(Error::Revoked);
             }
-            remember(&mut inner.children, Arc::downgrade(&node))?;
+            inner.children.insert(node.address(), Arc::downgrade(&node));
         }
         Ok(node)
+    }
+
+    fn address(&self) -> usize {
+        core::ptr::from_ref(self) as usize
     }
 
     #[inline]
@@ -115,13 +131,21 @@ impl LeaseNode {
         remember(&mut inner.spaces, space.clone())
     }
 
-    /// Runs something short unless the lease was revoked. Once a revocation
-    /// has returned, nothing runs any more.
-    pub fn while_valid(&self, f: impl FnOnce() -> Result<()>) -> Result<()> {
-        let _inner = self.inner.lock();
+    /// Holds off every revocation while the guard lives, for one short
+    /// operation: once a revocation has returned, none takes effect any more.
+    /// Nothing may be dropped or announced under it that could drop a
+    /// capability or an observer: both take this lock.
+    pub fn hold(&self) -> Result<impl Sized + '_> {
+        let inner: SpinGuard<'_, Inner> = self.inner.lock();
         if self.is_revoked() {
             return Err(Error::Revoked);
         }
+        Ok(inner)
+    }
+
+    /// [`Self::hold`] around a closure.
+    pub fn while_valid<R>(&self, f: impl FnOnce() -> Result<R>) -> Result<R> {
+        let _held = self.hold()?;
         f()
     }
 
@@ -155,7 +179,7 @@ impl LeaseNode {
             let inner = node.inner.lock();
             // Under the lock: after this nothing new is registered.
             node.revoked.store(true, Ordering::Release);
-            nodes.extend(inner.children.iter().filter_map(Weak::upgrade));
+            nodes.extend(inner.children.values().filter_map(Weak::upgrade));
             spaces.extend(inner.spaces.iter().filter_map(Weak::upgrade));
             at += 1;
         }
@@ -196,6 +220,20 @@ impl LeaseNode {
         let first = self.inner.lock().dependents.pop_first();
         first.map(|(_, dependent)| dependent)
     }
+}
+
+impl Drop for LeaseNode {
+    fn drop(&mut self) {
+        if let Some(parent) = &self.parent {
+            let removed = parent.inner.lock().children.remove(&self.address());
+            drop(removed);
+        }
+    }
+}
+
+/// [`LeaseNode::hold`] for the lease of a capability, if it has one.
+pub fn hold(lease: &Option<Arc<LeaseNode>>) -> Result<Option<impl Sized + '_>> {
+    lease.as_deref().map(LeaseNode::hold).transpose()
 }
 
 /// The capability to revoke.

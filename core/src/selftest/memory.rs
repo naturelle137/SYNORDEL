@@ -11,6 +11,7 @@ use crate::arch::time;
 use crate::mm::aspace::{Access, AddressSpace, Placement, Protection};
 use crate::mm::memory::{Account, Memory};
 use crate::mm::{LARGE_PAGE, PAGE, frames, heap as kernel_heap, physical_to_virtual};
+use crate::object::lease::{Lease, LeaseNode};
 use crate::random;
 
 const RW: Protection = Protection {
@@ -157,7 +158,8 @@ pub fn object() -> Outcome {
         check!(memory.frame(2).is_none());
         let used = account.used();
         ok!(memory.write(2 * PAGE - 2, b"abcd"));
-        check!(account.used() == used + 2 * PAGE);
+        // Two pages, and the list of the frames with the first one.
+        check!(account.used() == used + 2 * PAGE + 4 * 8);
         let mut bytes = [1; 6];
         ok!(memory.read(2 * PAGE - 3, &mut bytes));
         check!(&bytes == b"\0abcd\0");
@@ -493,5 +495,57 @@ pub fn random_mappings() -> Outcome {
         space.close();
     }
     check!(account.used() == 0);
+    Ok(())
+}
+
+/// The list of the frames of 2 MiB comes with the first of them and is paid
+/// for, small memory only for what it can hold.
+pub fn frame_lists() -> Outcome {
+    let account = Arc::new(Account::new(0));
+    let memory = ok!(Memory::new(2 * LARGE_PAGE, false, &account));
+    let empty = account.used();
+    ok!(memory.commit(0));
+    check!(account.used() == empty + PAGE + 512 * 8);
+    ok!(memory.commit(1));
+    check!(account.used() == empty + 2 * PAGE + 512 * 8);
+    ok!(memory.commit(512));
+    check!(account.used() == empty + 3 * PAGE + 2 * 512 * 8);
+    drop(memory);
+    check!(account.used() == 0);
+    let small = ok!(Memory::new(3 * PAGE, true, &account));
+    check!(account.used() == 8 + 3 * PAGE + 3 * 8);
+    drop(small);
+    check!(account.used() == 0);
+    // Without room for the list there is no page either.
+    let account = Arc::new(Account::new(PAGE + 64));
+    let memory = ok!(Memory::new(LARGE_PAGE, false, &account));
+    let empty = account.used();
+    check!(memory.commit(0).err() == Some(Error::NoMemory));
+    check!(account.used() == empty);
+    Ok(())
+}
+
+/// A revocation takes all mappings of an address space back with one
+/// shootdown, however many there are, and leaves the others.
+pub fn revoke_batch() -> Outcome {
+    const MAPPINGS: usize = 500;
+    let account = Arc::new(Account::new(0));
+    let space = ok!(AddressSpace::new(account.clone()));
+    let memory = ok!(Memory::new(PAGE, true, &account));
+    let node = ok!(LeaseNode::new(None, &account));
+    let control = ok!(Lease::new(node.clone()));
+    let map = |lease| space.map(memory.clone(), 0, PAGE, ANYWHERE, RO, RO, lease);
+    let kept = ok!(map(None));
+    let mut mapped = Vec::new();
+    for _ in 0..MAPPINGS {
+        mapped.push(ok!(map(Some(node.clone()))));
+    }
+    let before = space.generation.load(Ordering::SeqCst);
+    control.revoke();
+    check!(space.generation.load(Ordering::SeqCst) == before + 1);
+    check!(mapped.iter().all(|a| !space.is_present(*a)));
+    check!(space.is_present(kept));
+    check!(space.fault(mapped[MAPPINGS / 2], Access::Read) == Err(Error::Fault));
+    space.close();
     Ok(())
 }

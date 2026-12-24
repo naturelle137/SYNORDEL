@@ -9,6 +9,9 @@ pub mod paging;
 pub mod stack;
 pub mod tlb;
 
+use alloc::collections::VecDeque;
+use alloc::vec::Vec;
+
 pub use synordel_abi::PAGE_SIZE;
 use synordel_abi::boot::PHYSICAL_MAP_BASE;
 
@@ -47,5 +50,42 @@ pub unsafe fn zero_frames(physical: u64, count: usize) {
             inout("rcx") count * PAGE_SIZE => _,
             in("al") 0u8,
             options(nostack, preserves_flags));
+    }
+}
+
+/// Entries a list keeps room for however empty it is. Lists that belong to an
+/// object are bounded by the number of handles up to this.
+const KEEP: usize = 16;
+
+fn oversized(len: usize, capacity: usize) -> bool {
+    capacity > KEEP && len <= capacity / 4
+}
+
+/// Gives back the room of a queue that has become much emptier. What once
+/// filled it is not charged for it any more. Without memory it stays as it is.
+pub fn compact_queue<T>(queue: &mut VecDeque<T>) {
+    if oversized(queue.len(), queue.capacity()) {
+        let mut smaller = VecDeque::new();
+        if smaller
+            .try_reserve_exact((queue.len() * 2).max(KEEP))
+            .is_ok()
+        {
+            smaller.append(queue);
+            *queue = smaller;
+        }
+    }
+}
+
+/// [`compact_queue`] for a list.
+pub fn compact_list<T>(list: &mut Vec<T>) {
+    if oversized(list.len(), list.capacity()) {
+        let mut smaller = Vec::new();
+        if smaller
+            .try_reserve_exact((list.len() * 2).max(KEEP))
+            .is_ok()
+        {
+            smaller.append(list);
+            *list = smaller;
+        }
     }
 }

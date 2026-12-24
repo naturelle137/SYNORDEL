@@ -78,10 +78,10 @@ pub fn lease() -> Outcome {
     let account = Arc::new(Account::new(0));
     let space = ok!(AddressSpace::new(account.clone()));
     let memory = ok!(Memory::new(4 * PAGE, true, &account));
-    let root = ok!(LeaseNode::new(None));
-    let child = ok!(LeaseNode::new(Some(root.clone())));
-    let sibling = ok!(LeaseNode::new(Some(root.clone())));
-    let leaf = ok!(LeaseNode::new(Some(child.clone())));
+    let root = ok!(LeaseNode::new(None, kernel_account()));
+    let child = ok!(LeaseNode::new(Some(root.clone()), kernel_account()));
+    let sibling = ok!(LeaseNode::new(Some(root.clone()), kernel_account()));
+    let leaf = ok!(LeaseNode::new(Some(child.clone()), kernel_account()));
     let handle =
         |node: &Arc<LeaseNode>| Handle::new(memory.clone(), Rights::ALL, Some(node.clone()));
     let deep = handle(&leaf);
@@ -130,15 +130,15 @@ pub fn lease() -> Outcome {
     check!(space.fault(through_leaf + 2 * PAGE, Access::Read).is_err());
     ok!(space.fault(through_sibling, Access::Read));
     check!(map(&deep) == Err(Error::Revoked));
-    check!(LeaseNode::new(Some(leaf.clone())).err() == Some(Error::Revoked));
+    check!(LeaseNode::new(Some(leaf.clone()), kernel_account()).err() == Some(Error::Revoked));
     let mut packets = [Packet::default(); 2];
     check!(ok!(port.wait(&mut packets, 0, None)) == 1);
     check!(packets[0].key == 7 && packets[0].signals == signals::REVOKED);
 
     // Derivation is bounded.
-    let mut node = ok!(LeaseNode::new(None));
+    let mut node = ok!(LeaseNode::new(None, kernel_account()));
     let mut depth = 1;
-    while let Ok(next) = LeaseNode::new(Some(node.clone())) {
+    while let Ok(next) = LeaseNode::new(Some(node.clone()), kernel_account()) {
         node = next;
         depth += 1;
     }
@@ -156,8 +156,8 @@ pub fn overlapping_revocations() -> Outcome {
     }
     let account = Arc::new(Account::new(0));
     let memory = ok!(Memory::new(PAGE, true, &account));
-    let whole = ok!(LeaseNode::new(None));
-    let part = ok!(LeaseNode::new(Some(whole.clone())));
+    let whole = ok!(LeaseNode::new(None, kernel_account()));
+    let part = ok!(LeaseNode::new(Some(whole.clone()), kernel_account()));
     let spaces = [
         ok!(AddressSpace::new(account.clone())),
         ok!(AddressSpace::new(account.clone())),
@@ -224,7 +224,7 @@ fn end(handle: &Handle) -> End {
 
 fn send(from: &Handle, bytes: &[u8], handles: Vec<Option<Handle>>) -> Result<(), Error> {
     end(from)
-        .write(Message::from_kernel(bytes, handles)?)
+        .write(Message::from_kernel(bytes, handles)?, None)
         .map_err(|(error, _)| error)
 }
 
@@ -375,11 +375,14 @@ pub fn port() -> Outcome {
         signals::READABLE | signals::PEER_CLOSED
     ));
     check!(port.watch(a.object(), None, 1, signals::READABLE) == Err(Error::Exists));
-    ok!(port.queue(Packet {
-        key: 9,
-        data: [1, 2],
-        ..Packet::default()
-    }));
+    ok!(port.queue(
+        Packet {
+            key: 9,
+            data: [1, 2],
+            ..Packet::default()
+        },
+        None
+    ));
     ok!(send(&b, b"x", Vec::new()));
     check!(ok!(port.wait(&mut out, 0, None)) == 2);
     check!(out[0].key == 9 && out[0].kind == PacketKind::User as u32 && out[0].data == [1, 2]);
@@ -427,13 +430,13 @@ pub fn port_budget() -> Outcome {
     };
     check!(error == Error::NoMemory && count > 10 && count < 1000);
     let mut queued = 0;
-    while port.queue(Packet::default()).is_ok() {
+    while port.queue(Packet::default(), None).is_ok() {
         queued += 1;
     }
     check!(queued < 8);
     let used = account.used();
     ok!(port.unwatch(watched.object(), 0));
-    ok!(port.queue(Packet::default()));
+    ok!(port.queue(Packet::default(), None));
     let mut out = [Packet::default(); 8];
     check!(ok!(port.wait(&mut out, 0, None)) == queued + 1);
     ok!(watch(0));
@@ -536,5 +539,88 @@ pub fn call() -> Outcome {
         Err((error, _)) => Some(error),
     };
     check!(result == Some(Error::PeerClosed));
+    Ok(())
+}
+
+/// Every node of a chain of leases is paid for, also when only its end has a
+/// handle left, and everything comes back when that goes.
+pub fn lease_budget() -> Outcome {
+    let account = Arc::new(Account::new(2 * PAGE));
+    let mut node = ok!(LeaseNode::new(None, &account));
+    let cost = account.used();
+    check!(cost >= 128);
+    for links in 2..=8 {
+        node = ok!(LeaseNode::new(Some(node), &account));
+        check!(account.used() == links * cost);
+    }
+    // Siblings until the budget is gone.
+    let mut siblings = Vec::new();
+    let error = loop {
+        match LeaseNode::new(Some(node.clone()), &account) {
+            Ok(sibling) => siblings.push(sibling),
+            Err(error) => break error,
+        }
+        check!(siblings.len() < 1000);
+    };
+    check!(error == Error::NoMemory);
+    drop(siblings);
+    check!(account.used() == 8 * cost);
+    drop(node);
+    check!(account.used() == 0);
+    Ok(())
+}
+
+/// Lists that were long give their room back once they have emptied.
+pub fn emptied_lists() -> Outcome {
+    // Observers of one object.
+    let object = event();
+    let port = ok!(Port::new(kernel_account()));
+    let _owner = Handle::new(port.clone(), Rights::ALL, None);
+    for key in 0..1000 {
+        ok!(port.watch(object.object(), None, key, signals::SIGNALED));
+    }
+    let signals = &object.object().header().signals;
+    check!(signals.capacity() >= 1000);
+    for key in 0..1000 {
+        ok!(port.unwatch(object.object(), key));
+    }
+    check!(signals.capacity() <= 64);
+    // Messages of a channel.
+    let [near, far] = pair()?;
+    for _ in 0..CHANNEL_QUEUE_LIMIT {
+        ok!(send(&near, b"x", Vec::new()));
+    }
+    let far = end(&far);
+    check!(far.capacity().0 >= CHANNEL_QUEUE_LIMIT);
+    for _ in 0..CHANNEL_QUEUE_LIMIT {
+        check!(far.read(8, 0).is_ok());
+    }
+    check!(far.capacity().0 <= 64);
+    Ok(())
+}
+
+/// What a capability is used for under its lease happens before the end of
+/// the revocation or not at all.
+pub fn revoked_operations() -> Outcome {
+    let node = ok!(LeaseNode::new(None, kernel_account()));
+    let control = ok!(Lease::new(node.clone()));
+    let port = ok!(Port::new(kernel_account()));
+    let _owner = Handle::new(port.clone(), Rights::ALL, None);
+    let [near, far] = pair()?;
+    ok!(port.queue(Packet::default(), Some(&node)));
+    let message = ok!(Message::from_kernel(b"x", Vec::new()));
+    ok!(end(&near).write(message, Some(&node)).map_err(|_| ()));
+    check!(node.while_valid(|| Ok(1)) == Ok(1));
+    control.revoke();
+    check!(node.while_valid(|| Ok(1)) == Err(Error::Revoked));
+    check!(port.queue(Packet::default(), Some(&node)) == Err(Error::Revoked));
+    let message = ok!(Message::from_kernel(b"x", Vec::new()));
+    let refused = end(&near).write(message, Some(&node));
+    check!(matches!(refused, Err((Error::Revoked, _))));
+    let far = end(&far);
+    check!(far.read(8, 0).is_ok());
+    check!(far.read(8, 0).is_err());
+    let mut out = [Packet::default(); 4];
+    check!(ok!(port.wait(&mut out, 0, None)) == 1);
     Ok(())
 }

@@ -9,7 +9,7 @@ use core::fmt;
 
 use synordel_contracts::startup::Startup;
 use synordel_idl::{EncodeError, wire};
-use synordel_sys::abi::{Class, DomainOptions, PAGE_SIZE, Profile};
+use synordel_sys::abi::{Class, DomainOptions, PAGE_SIZE, Profile, domain_flags};
 use synordel_sys::{Access, Authority, Channel, Domain, Error, Memory, thread};
 
 use crate::random;
@@ -388,7 +388,14 @@ pub fn start(
 ) -> Result<Domain, StartError> {
     let program = Program::parse(content)?;
     let mut message = wire::encode_message(startup)?;
-    let domain = Domain::create(authority, options.name, &options.limits)?;
+    let mut limits = options.limits;
+    // A background program stays one: its domain gets that ceiling.
+    if let Some((profile, _)) = &options.profile
+        && profile.class == Class::Background as u32
+    {
+        limits.flags |= domain_flags::BACKGROUND;
+    }
+    let domain = Domain::create(authority, options.name, &limits)?;
     let result = (|| {
         let entry = load(&domain, file, offset, &program)?;
         let stack_top = map_stack(&domain, options.stack)?;

@@ -109,21 +109,44 @@ impl Effective {
     /// Threads begin with it, and need an authority to get beyond it.
     pub const DEFAULT: Effective = Effective::level(Class::Normal, 8);
 
+    /// Highest level a thread of a domain reaches without authority: the
+    /// default, or for a background domain the top of its class.
+    pub const fn ceiling(background: bool) -> u8 {
+        if background {
+            Self::level_of(Class::Background, 15)
+        } else {
+            Self::level_of(Class::Normal, 8)
+        }
+    }
+
+    /// Profile a new thread of a domain with this ceiling starts with.
+    pub fn initial(ceiling: u8) -> Effective {
+        if ceiling < Self::DEFAULT.level {
+            Self::level(Class::Background, 8)
+        } else {
+            Self::DEFAULT
+        }
+    }
+
     pub const fn level(class: Class, priority: u32) -> Effective {
+        Effective {
+            level: Self::level_of(class, priority),
+            budget: None,
+        }
+    }
+
+    const fn level_of(class: Class, priority: u32) -> u8 {
         let base = match class {
             Class::Background => 1,
             // A deadline thread without budget is a normal one.
             Class::Normal | Class::Deadline => 17,
             Class::Interactive => 33,
         };
-        Effective {
-            level: (base + priority) as u8,
-            budget: None,
-        }
+        (base + priority) as u8
     }
 
-    /// Checks a profile from ring 3.
-    pub fn from_profile(profile: &Profile, privileged: bool) -> Result<Effective> {
+    /// Checks a profile from ring 3. `ceiling`: of the domain of the thread.
+    pub fn from_profile(profile: &Profile, privileged: bool, ceiling: u8) -> Result<Effective> {
         let class = match profile.class {
             0 => Class::Deadline,
             1 => Class::Interactive,
@@ -137,7 +160,7 @@ impl Effective {
         let mut effective = Self::level(class, profile.priority);
         // Ranks are strict: what is above the default would keep everybody
         // who has it from the processors.
-        if (class < Class::Normal || effective.level > Self::DEFAULT.level) && !privileged {
+        if (class < Class::Normal || effective.level > ceiling) && !privileged {
             return Err(Error::Denied);
         }
         if class == Class::Deadline {

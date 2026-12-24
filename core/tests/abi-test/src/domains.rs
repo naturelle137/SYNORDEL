@@ -300,7 +300,7 @@ pub fn domain_errors(env: &Env) -> Outcome {
     check!(create(b"a\nb", 0) == Err(Error::Invalid));
     check!(create(b"x", 8) == Err(Error::Fault));
     let odd = DomainOptions {
-        flags: 1,
+        flags: 1 << 31,
         ..DomainOptions::default()
     };
     check!(create(b"x", at(&odd)) == Err(Error::Invalid));
@@ -524,5 +524,50 @@ pub fn shootdown(env: &Env) -> Outcome {
         ok!(ok!(thread).join());
     }
     check!(state.wrong.load(Ordering::SeqCst) == 0);
+    Ok(())
+}
+
+/// A domain created for background work cannot raise itself above it, and
+/// what it creates could not either.
+pub fn ceiling(env: &Env) -> Outcome {
+    let options = DomainOptions {
+        flags: domain_flags::BACKGROUND,
+        ..DomainOptions::default()
+    };
+    let climber = ok!(Child::start(env, "climber", child::CLIMBER, &options));
+    let mut buffer = [0u8; 1];
+    ok!(receive_blocking(climber.channel, &mut buffer));
+    check!(buffer[0] == 0b1111);
+    check!(ok!(climber.end()) == (domain_state::EXITED, 0));
+    let unknown = DomainOptions {
+        flags: 2,
+        ..DomainOptions::default()
+    };
+    let name = "x";
+    check!(domain_create(env.authority, at(name), 1, at(&unknown)) == Err(Error::Invalid));
+    Ok(())
+}
+
+/// Whoever shares an object can take only so many places at it: its owner
+/// still waits for it.
+pub fn observer_places(env: &Env) -> Outcome {
+    let event = ok!(event_create());
+    let options = DomainOptions::default();
+    let crowder = ok!(Child::start(env, "crowder", child::CROWDER, &options));
+    let shared = ok!(handle_duplicate(event, SAME));
+    ok!(send(crowder.channel, &[], &[shared]));
+    let mut buffer = [0u8; 8];
+    ok!(receive_blocking(crowder.channel, &mut buffer));
+    check!(u64::from_le_bytes(buffer) == 1024);
+    let signaled = u64::from(signals::SIGNALED);
+    check!(object_wait(event, signaled, now() + MS) == Err(Error::TimedOut));
+    let port = ok!(port_create());
+    // Sixteen places are the owner's whatever others have taken.
+    for key in 0..16 {
+        ok!(object_watch(port, event, key, signaled));
+    }
+    check!(object_watch(port, event, 16, signaled) == Err(Error::Full));
+    ok!(handle_close(port));
+    ok!(handle_close(event));
     Ok(())
 }

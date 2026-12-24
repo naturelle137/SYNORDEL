@@ -50,7 +50,8 @@ pub fn object(env: &Env) -> Outcome {
     check!(ok!(stats(env.domain)).memory_bytes == before);
     let pattern: [u8; 100] = core::array::from_fn(|i| i as u8);
     ok!(memory_write(memory, at(&pattern), 2 * PAGE - 50, 100));
-    check!(ok!(stats(env.domain)).memory_bytes == before + 2 * PAGE);
+    // Two pages, and the list of the three frames with the first one.
+    check!(ok!(stats(env.domain)).memory_bytes == before + 2 * PAGE + 3 * 8);
     ok!(memory_read(memory, at_mut(&mut bytes), 2 * PAGE - 50, 100));
     check!(bytes == pattern);
     check!(memory_read(memory, at_mut(&mut bytes), 3 * PAGE - 1, 2) == Err(Error::Invalid));

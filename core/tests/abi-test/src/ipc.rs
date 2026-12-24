@@ -732,3 +732,86 @@ pub fn moves(env: &Env) -> Outcome {
     check!(longest < 5000 * MS);
     Ok(())
 }
+
+/// A periodic timer shows every expiry to whoever acknowledges the one before.
+pub fn periodic_timer(_: &Env) -> Outcome {
+    let timer = ok!(timer_create());
+    let signaled = u64::from(signals::SIGNALED);
+    let start = now() + MS;
+    ok!(timer_set(timer, start, 2 * MS));
+    for round in 0..5 {
+        ok!(object_wait(timer, signaled, now() + 2_000 * MS));
+        check!(now() >= start + round * 2 * MS);
+        ok!(object_signal(timer, signaled, 0));
+    }
+    // Only the kernel says that it has expired.
+    check!(object_signal(timer, 0, signaled) == Err(Error::Invalid));
+    ok!(timer_cancel(timer));
+    ok!(object_signal(timer, signaled, 0));
+    check!(object_wait(timer, signaled, now() + 5 * MS) == Err(Error::TimedOut));
+    ok!(handle_close(timer));
+    Ok(())
+}
+
+/// When a revocation has returned, a signal or a timer setting that another
+/// thread was making through the lease does not take effect any more.
+pub fn revoked_operations(env: &Env) -> Outcome {
+    struct State {
+        leased: u64,
+        timer: bool,
+        calls: AtomicU32,
+    }
+    extern "C" fn user(address: u64, _: u64) -> ! {
+        // SAFETY: the test waits for the end of this thread.
+        let state: &State = unsafe { shared(address) };
+        loop {
+            let result = if state.timer {
+                timer_set(state.leased, now() + MS, 0)
+            } else {
+                object_signal(state.leased, 0, signals::USER_0.into())
+            };
+            if result.is_err() {
+                break;
+            }
+            state.calls.fetch_add(1, Ordering::SeqCst);
+        }
+        end_thread()
+    }
+    for round in 0..40 {
+        let timer = round % 2 == 0;
+        let object = if timer {
+            ok!(timer_create())
+        } else {
+            ok!(event_create())
+        };
+        let watched = u64::from(if timer {
+            signals::SIGNALED
+        } else {
+            signals::USER_0
+        });
+        let mut pair = [RawHandle::INVALID; 2];
+        ok!(handle_lease(object, SAME, at_mut(&mut pair)));
+        let [leased, lease] = pair.map(|h| u64::from(h.0));
+        let state = State {
+            leased,
+            timer,
+            calls: AtomicU32::new(0),
+        };
+        let thread = ok!(Thread::spawn(env, user, &state, 0));
+        while state.calls.load(Ordering::SeqCst) < 3 {
+            ok!(thread_yield());
+        }
+        ok!(lease_revoke(lease));
+        // What the owner undoes now stays undone.
+        if timer {
+            ok!(timer_cancel(object));
+        }
+        ok!(object_signal(object, watched, 0));
+        ok!(thread.join());
+        check!(object_wait(object, watched, now() + 2 * MS) == Err(Error::TimedOut));
+        for handle in [leased, lease, object] {
+            ok!(handle_close(handle));
+        }
+    }
+    Ok(())
+}

@@ -10,7 +10,7 @@ use super::lease::{Dependent, LeaseNode};
 use super::signal::{Observer, Target};
 use super::{Header, Object};
 use crate::mm::memory::Account;
-use crate::mm::round_up;
+use crate::mm::{compact_queue, round_up};
 use crate::sched::wait::{WaitToken, Wake};
 use crate::sched::{self, Thread};
 use crate::sync::{Once, SpinLock};
@@ -209,6 +209,7 @@ impl Port {
 
     fn wake_one(mut inner: crate::sync::SpinGuard<'_, Inner>) {
         while let Some((thread, token)) = inner.waiters.pop_front() {
+            compact_queue(&mut inner.waiters);
             if thread.wake(token, Wake::Signaled) {
                 return;
             }
@@ -221,7 +222,10 @@ impl Port {
         }
     }
 
-    pub fn queue(&self, packet: Packet) -> Result<()> {
+    /// `lease`: what the capability depends on; after its revocation nothing
+    /// is queued any more.
+    pub fn queue(&self, packet: Packet, lease: Option<&Arc<LeaseNode>>) -> Result<()> {
+        let held = lease.map(|l| l.hold()).transpose()?;
         let mut inner = self.inner.lock();
         if inner.user >= USER_LIMIT {
             return Err(Error::Full);
@@ -233,7 +237,10 @@ impl Port {
             ..packet
         }));
         self.header.signals.assign(0, signals::READABLE);
-        Self::wake_one(inner);
+        // Waking and announcing go on without the lease.
+        drop(inner);
+        drop(held);
+        Self::wake_one(self.inner.lock());
         self.header.signals.notify();
         Ok(())
     }
@@ -290,7 +297,9 @@ impl Port {
                         .waiters
                         .iter()
                         .position(|(t, k)| Arc::ptr_eq(t, &me) && *k == token);
-                    found.and_then(|at| inner.waiters.remove(at))
+                    let removed = found.and_then(|at| inner.waiters.remove(at));
+                    compact_queue(&mut inner.waiters);
+                    removed
                 };
                 drop(removed);
                 return Err(reason.error());

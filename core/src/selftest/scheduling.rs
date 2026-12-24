@@ -8,12 +8,13 @@ use synordel_abi::{Class, Error, FOREVER, Packet, Profile, Rights, Syscall, sign
 
 use super::{Done, NORMAL, Outcome, check, kernel_account, ok, spawn};
 use crate::arch::{cpu, percpu, time};
-use crate::mm::aspace::{Placement, Protection};
-use crate::mm::memory::Memory;
+use crate::mm::aspace::{AddressSpace, Placement, Protection};
+use crate::mm::memory::{Account, Memory};
 use crate::mm::{PAGE, heap};
 use crate::object::Handle;
 use crate::object::channel::{self, Message};
 use crate::object::domain::{Domain, Name};
+use crate::object::lease::{Lease, LeaseNode};
 use crate::object::port::Port;
 use crate::object::timer::Timer;
 use crate::sched::budget::Effective;
@@ -374,15 +375,161 @@ fn compete(profiles: &[Effective], ms: u64) -> Result<Contest, &'static str> {
 
 pub fn priority() -> Outcome {
     let level = Effective::level;
-    let contest = compete(&[level(Class::Normal, 8), level(Class::Normal, 9)], 50)?;
-    check!(contest.used[0] == 0);
+    // The higher rank has the processor but for the minimum share.
+    let contest = compete(&[level(Class::Normal, 8), level(Class::Normal, 9)], 200)?;
+    check!(contest.shares()[0] < 200);
     let contest = compete(&[level(Class::Background, 15), level(Class::Normal, 0)], 50)?;
     check!(contest.used[0] == 0);
     let contest = compete(
         &[level(Class::Interactive, 0), level(Class::Normal, 15)],
-        50,
+        200,
     )?;
-    check!(contest.used[1] == 0);
+    check!(contest.shares()[1] < 200);
+    Ok(())
+}
+
+/// An interactive thread that computes without end does not keep a normal one
+/// from its processor, also when that arrives later. Background gets nothing.
+pub fn minimum_share() -> Outcome {
+    let level = Effective::level;
+    let hog = level(Class::Interactive, 8);
+    let mut share = Vec::new();
+    // As in `fairness`, a busy host may spoil a measurement.
+    for _ in 0..5 {
+        share = compete(&[NORMAL, hog.clone()], 400)?.shares();
+        crate::log!("minimum share: {share:?} of 1000");
+        if (60..=160).contains(&share[0]) {
+            break;
+        }
+    }
+    check!((60..=160).contains(&share[0]));
+    // Several starved threads share it; background has no part in it.
+    let contest = compete(
+        &[
+            NORMAL,
+            level(Class::Normal, 4),
+            level(Class::Background, 8),
+            hog.clone(),
+        ],
+        400,
+    )?;
+    check!(contest.used[0] > 0 && contest.used[1] > 0);
+    check!(contest.used[2] == 0);
+    check!(contest.shares()[3] > 800);
+    // The hog has the processor to itself and no timer set when the other
+    // thread is woken for it, from another processor if there is one.
+    let bit = quiet_cpu();
+    let (first, later) = (Spinners::default(), Spinners::default());
+    spawn(|s: &Spinners| spin(s), &first, hog, bit)?;
+    sched::sleep(30 * MS);
+    let thread = spawn(|s: &Spinners| spin(s), &later, NORMAL, bit)?;
+    let start = time::now();
+    while thread.cpu_ns.load(Ordering::Relaxed) == 0 && time::now() < start + 2 * SECOND {
+        sched::sleep(5 * MS);
+    }
+    let ran = thread.cpu_ns.load(Ordering::Relaxed) > 0;
+    first.stop.store(true, Ordering::Relaxed);
+    later.stop.store(true, Ordering::Relaxed);
+    first.done.wait(1)?;
+    later.done.wait(1)?;
+    check!(ran);
+    Ok(())
+}
+
+/// A revocation waits for the mappings of a borrower, whose thread of the
+/// lowest rank holds them: it runs with the rank of the one that revokes.
+pub fn revoke_inheritance() -> Outcome {
+    struct Shared {
+        space: Arc<AddressSpace>,
+        lease: Arc<Lease>,
+        held: Done,
+        spinners: Spinners,
+        revoked: Done,
+        done: Done,
+    }
+    let account = Arc::new(Account::new(0));
+    let space = ok!(AddressSpace::new(account.clone()));
+    let memory = ok!(Memory::new(PAGE, true, &account));
+    let node = ok!(LeaseNode::new(None, &account));
+    let anywhere = Placement {
+        address: 0,
+        fixed: false,
+    };
+    let read = Protection {
+        read: true,
+        ..Protection::default()
+    };
+    let lease = Some(node.clone());
+    ok!(space.map(memory, 0, PAGE, anywhere, read, read, lease));
+    let shared = Shared {
+        space: space.clone(),
+        lease: ok!(Lease::new(node)),
+        held: Done::default(),
+        spinners: Spinners::default(),
+        revoked: Done::default(),
+        done: Done::default(),
+    };
+    let bit = quiet_cpu();
+    let background = Effective::level(Class::Background, 0);
+    let borrower = spawn(
+        |shared: &Shared| {
+            let held = shared.space.hold();
+            shared.held.mark();
+            time::spin(5 * MS);
+            drop(held);
+            shared.done.mark();
+        },
+        &shared,
+        background.clone(),
+        bit,
+    )?;
+    shared.held.wait(1)?;
+    spawn(|s: &Shared| spin(&s.spinners), &shared, NORMAL, bit)?;
+    sched::sleep(2 * MS);
+    spawn(
+        |shared: &Shared| {
+            shared.lease.revoke();
+            shared.revoked.mark();
+        },
+        &shared,
+        Effective::level(Class::Interactive, 8),
+        bit,
+    )?;
+    // Without the loan the holder would never run again.
+    let revoked = shared.revoked.wait(1);
+    let level = borrower.effective().level;
+    shared.spinners.stop.store(true, Ordering::Relaxed);
+    shared.spinners.done.wait(1)?;
+    shared.done.wait(1)?;
+    shared.revoked.wait(1)?;
+    revoked?;
+    check!(level == background.level);
+    space.close();
+    Ok(())
+}
+
+/// Threads of a background domain start in background and get above it only
+/// with the authority.
+pub fn ceiling() -> Outcome {
+    let ceiling = Effective::ceiling(true);
+    let domain = ok!(Domain::new(Name::new("low"), 0, 0, ceiling));
+    let thread = ok!(Thread::new_user(Name::new("main"), &domain));
+    let _owner = Handle::new(thread.clone(), Rights::ALL, None);
+    check!(thread.effective().level == Effective::level(Class::Background, 8).level);
+    let profile = |class, priority| Profile {
+        class: class as u32,
+        priority,
+        period_ns: 0,
+        budget_ns: 0,
+        affinity: 0,
+    };
+    let top = profile(Class::Background, 15);
+    check!(Effective::from_profile(&top, false, ceiling).is_ok());
+    for above in [profile(Class::Normal, 0), profile(Class::Normal, 8)] {
+        let refused = Effective::from_profile(&above, false, ceiling);
+        check!(refused.err() == Some(Error::Denied));
+        check!(Effective::from_profile(&above, true, ceiling).is_ok());
+    }
     Ok(())
 }
 
@@ -407,7 +554,7 @@ fn budgeted(period_ms: u64, budget_ms: u64) -> Result<Effective, Error> {
         budget_ns: budget_ms * MS,
         affinity: 0,
     };
-    Effective::from_profile(&profile, true)
+    Effective::from_profile(&profile, true, Effective::ceiling(false))
 }
 
 /// A host that stops a virtual processor for long without calling it stolen
@@ -471,6 +618,7 @@ pub fn deadline() -> Outcome {
     drop(held);
     check!(budgeted(10, 5).is_ok());
     check!(budgeted(10, 11).is_err());
+    let ceiling = Effective::ceiling(false);
     let unprivileged = Profile {
         class: Class::Interactive as u32,
         priority: 8,
@@ -478,15 +626,15 @@ pub fn deadline() -> Outcome {
         budget_ns: 0,
         affinity: 0,
     };
-    check!(Effective::from_profile(&unprivileged, false).err() == Some(Error::Denied));
+    check!(Effective::from_profile(&unprivileged, false, ceiling).err() == Some(Error::Denied));
     for (priority, allowed) in [(8, true), (9, false), (15, false)] {
         let normal = Profile {
             class: Class::Normal as u32,
             priority,
             ..unprivileged
         };
-        check!(Effective::from_profile(&normal, false).is_ok() == allowed);
-        check!(Effective::from_profile(&normal, true).is_ok());
+        check!(Effective::from_profile(&normal, false, ceiling).is_ok() == allowed);
+        check!(Effective::from_profile(&normal, true, ceiling).is_ok());
     }
     Ok(())
 }
@@ -524,7 +672,7 @@ pub fn inheritance() -> Outcome {
             // Some work with the caller's profile.
             time::spin(2 * MS);
             let answer = Message::from_kernel(request.bytes(), Vec::new()).expect("memory");
-            end.write(answer).unwrap_or_else(|_| panic!("answer"));
+            end.write(answer, None).unwrap_or_else(|_| panic!("answer"));
             shared.done.mark();
         },
         &shared,
@@ -622,7 +770,12 @@ pub fn exits() -> Outcome {
         execute: true,
         ..read
     };
-    let domain = ok!(Domain::new(Name::new("exits"), 0, 0));
+    let domain = ok!(Domain::new(
+        Name::new("exits"),
+        0,
+        0,
+        Effective::ceiling(false)
+    ));
     let memory = ok!(Memory::new(2 * PAGE, false, &domain.account));
     ok!(memory.write(0, CODE));
     let map = |page: u64, protection| {
