@@ -134,36 +134,33 @@ async fn numbered(
 
 pub async fn open(object: &data_object::Client) -> Result<Opened, Problem> {
     let now = current(object).await?;
+    let clean = |saved| Opened {
+        saved,
+        draft: None,
+        elsewhere: None,
+    };
     let Some(draft) = Draft::of(&now.info) else {
-        return Ok(Opened {
-            saved: now,
-            draft: None,
-            elsewhere: None,
-        });
+        return Ok(clean(now));
     };
-    if draft.base == now.info.head {
-        let text = difference::apply(&now.text, &draft.change);
-        let text = text.filter(|text| **text != *now.text);
-        return Ok(Opened {
-            saved: now,
-            draft: text.map(Into::into),
-            elsewhere: None,
-        });
-    }
-    // The version may be gone; then the new text itself is all there is.
-    let base = version(object, draft.base).await.unwrap_or_default();
+    let base = if draft.base == now.info.head {
+        now.text.clone()
+    } else {
+        // The version may be gone; then the new text itself is all there is.
+        version(object, draft.base).await.unwrap_or_default()
+    };
     let Some(text) = difference::apply(&base, &draft.change) else {
-        return Ok(Opened {
-            saved: now,
-            draft: None,
-            elsewhere: None,
-        });
+        return Ok(clean(now));
     };
-    if *text == *now.text {
-        // It had become a version, only the draft was still there.
+    if *text == *now.text || is_version(object, draft.base, &text).await? {
+        // It had become a version, only the draft was still there. Left
+        // alone it would later pass for something the user has not saved.
+        let _ = object.set_property(&no_draft()).await;
+        return Ok(clean(now));
+    }
+    if draft.base == now.info.head {
         return Ok(Opened {
             saved: now,
-            draft: None,
+            draft: Some(text.into()),
             elsewhere: None,
         });
     }
@@ -176,6 +173,32 @@ pub async fn open(object: &data_object::Client) -> Result<Opened, Problem> {
         draft: Some(text.into()),
         elsewhere: Some(now),
     })
+}
+
+/// Whether a version written after `base` has exactly this text.
+async fn is_version(
+    object: &data_object::Client,
+    base: VersionId,
+    text: &str,
+) -> Result<bool, Problem> {
+    // The newest first.
+    let all = object.versions().await?;
+    let later = all.iter().take_while(|version| version.id != base);
+    for candidate in later.filter(|version| version.size == text.len() as u64) {
+        if let Ok(other) = version(object, candidate.id).await
+            && *other == *text
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn no_draft() -> Property {
+    Property {
+        name: DRAFT.into(),
+        value: Value::None,
+    }
 }
 
 async fn client(link: &Link<DataObject>) -> Result<data_object::Client, Problem> {
@@ -198,10 +221,7 @@ pub async fn journal(link: &Link<DataObject>, base: &Saved, text: &str) -> Resul
             change,
         }
         .property(),
-        None => Property {
-            name: DRAFT.into(),
-            value: Value::None,
-        },
+        None => no_draft(),
     };
     let mut attempts = 0;
     loop {
@@ -263,17 +283,31 @@ pub async fn commit(
             }
             Err(error) => return Err(error.into()),
         }
-        // What was typed meanwhile is in the next draft.
-        let empty = Property {
-            name: DRAFT.into(),
-            value: Value::None,
-        };
-        let _ = object.set_property(&empty).await;
+        // What was typed meanwhile is in the next draft. A draft that stays
+        // holds this text, so `open` knows it.
+        let _ = object.set_property(&no_draft()).await;
         let info = object.info().await?;
         // Nothing is newer than what was written just now.
         let number = info.versions;
         return Ok(Kept::Version(Saved { info, text, number }));
     }
+}
+
+/// [`commit`] of the text of the user. Unless `drafted` says that the draft
+/// holds exactly this text, it is written first: if it cannot be removed after
+/// the version, it must not be an older one.
+pub async fn commit_own(
+    link: &Link<DataObject>,
+    base: &Saved,
+    text: Rc<str>,
+    message: &str,
+    drafted: bool,
+) -> Result<Kept, Problem> {
+    if !drafted {
+        // Without a draft the version is still worth trying.
+        let _ = journal(link, base, &text).await;
+    }
+    commit(link, base, text, message).await
 }
 
 /// Goes back to an old version by a new one with its content.
@@ -319,7 +353,8 @@ pub async fn adopt(
     ours: Rc<str>,
     (message, taken): (&str, &str),
 ) -> Result<Kept, Problem> {
-    match commit(link, theirs, ours, message).await? {
+    // The draft, if any, is one of the version before theirs.
+    match commit_own(link, theirs, ours, message, false).await? {
         Kept::Version(_) => {
             let saved = restore(link, theirs.info.head, taken).await?;
             Ok(Kept::Version(saved))

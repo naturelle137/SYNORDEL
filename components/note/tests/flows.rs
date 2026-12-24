@@ -365,6 +365,121 @@ fn closing_in_a_conflict_asks_if_the_store_refuses() {
 }
 
 #[test]
+fn a_draft_that_stayed_after_a_version_is_not_taken_for_new_text() {
+    block_on(async {
+        let system = Rc::new(System::new().await);
+        let note = system.store.add("text/note", "Idee", "Eins").await;
+        let inner = system.clone();
+        play(&system, note, setup(), async move |mut app| {
+            app.keys("Ctrl+End").await;
+            app.enter(" zwei").await;
+            app.advance(700);
+            app.settle().await;
+            assert!(has_draft(&inner, note).await);
+            inner.store.set_keeps_properties(true);
+            // Saved before the draft of these letters is due.
+            app.type_now(" drei");
+            app.keys("Ctrl+S").await;
+            assert_eq!(inner.store.text(note).await, "Eins zwei drei");
+            assert!(has_draft(&inner, note).await);
+        })
+        .await;
+        system.store.set_keeps_properties(false);
+        // The object goes on without the note.
+        let other = object(&system, note).await;
+        let head = other.info().await.unwrap().head;
+        other.commit(head, b"Anders", "Anderswo").await.unwrap();
+        let inner = system.clone();
+        play(&system, note, setup(), async move |mut app| {
+            app.settle().await;
+            app.expect_gone("Welche Fassung soll gelten?").await;
+            app.expect_gone("Dein letzter Text ist wieder da.").await;
+            assert_eq!(app.app().text(), "Anders".into());
+            assert!(!has_draft(&inner, note).await);
+        })
+        .await;
+    });
+}
+
+#[test]
+fn a_draft_that_failed_in_a_conflict_is_written_again_without_a_key() {
+    block_on(async {
+        let system = Rc::new(System::new().await);
+        let note = system.store.add("text/note", "Idee", "Eins").await;
+        let inner = system.clone();
+        play(&system, note, setup(), async move |mut app| {
+            conflict(&inner, note, &mut app, " und zwei").await;
+            app.advance(700);
+            app.settle().await;
+            inner.store.set_broken(true);
+            app.type_now("!");
+            app.advance(700);
+            // The attempt has failed; no further key follows.
+            app.settle().await;
+            inner.store.set_broken(false);
+            app.advance(2_500);
+            app.settle().await;
+            app.expect("Welche Fassung soll gelten?").await;
+        })
+        .await;
+        // It ended without a word: everything typed is there.
+        assert_eq!(system.store.text(note).await, "Anders");
+        assert_eq!(text_after_a_start(&system, note).await, "Eins und zwei!");
+    });
+}
+
+#[test]
+fn closing_while_a_change_elsewhere_is_joined_closes_at_once() {
+    block_on(async {
+        let system = Rc::new(System::new().await);
+        let note = system
+            .store
+            .add("text/note", "Liste", "eins\nzwei\ndrei")
+            .await;
+        let inner = system.clone();
+        play(&system, note, setup(), async move |mut app| {
+            app.keys("Ctrl+End").await;
+            app.enter("!").await;
+            let other = object(&inner, note).await;
+            let head = other.info().await.unwrap().head;
+            let theirs = b"EINS\nzwei\ndrei";
+            other.commit(head, theirs, "Anderswo").await.unwrap();
+            // The note has not heard of it yet.
+            app.input(synordel_appkit::ui::Input::CloseRequested);
+            app.until("the end", |stage| stage.closed).await;
+            assert!(!has_draft(&inner, note).await);
+        })
+        .await;
+        assert_eq!(system.store.text(note).await, "EINS\nzwei\ndrei!");
+    });
+}
+
+#[test]
+fn closing_into_a_new_conflict_shows_the_question_first() {
+    block_on(async {
+        let system = Rc::new(System::new().await);
+        let note = system.store.add("text/note", "Idee", "Eins").await;
+        let inner = system.clone();
+        play(&system, note, setup(), async move |mut app| {
+            app.keys("Ctrl+End").await;
+            app.enter(" und zwei").await;
+            let other = object(&inner, note).await;
+            let head = other.info().await.unwrap().head;
+            other.commit(head, b"Anders", "Anderswo").await.unwrap();
+            app.input(synordel_appkit::ui::Input::CloseRequested);
+            app.expect("Welche Fassung soll gelten?").await;
+            app.advance(5_000);
+            app.settle().await;
+            assert!(!app.closed);
+            app.input(synordel_appkit::ui::Input::CloseRequested);
+            app.until("the end", |stage| stage.closed).await;
+        })
+        .await;
+        assert_eq!(text_after_a_start(&system, note).await, "Eins und zwei");
+    });
+}
+
+#[test]
 fn the_title_is_the_name_of_the_object() {
     block_on(async {
         let system = Rc::new(System::new().await);

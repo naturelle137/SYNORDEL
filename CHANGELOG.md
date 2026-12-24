@@ -3,6 +3,15 @@
 One section for each release, newest first; `.github/workflows/release.yml`
 publishes it as release notes. Only what a user notices.
 
+## Unreleased
+
+- Closing a note while a change from elsewhere is added to it now closes it
+  at once.
+- A note no longer asks you to choose between a change and your own older
+  text.
+- While you decide between two versions of a note, what you type is saved
+  again after a failed attempt, without another key press.
+
 ## 0.1.0
 
 The first version you can look at and use: Synordel starts in a virtual

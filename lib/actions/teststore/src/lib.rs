@@ -49,6 +49,8 @@ struct Inner {
     connections: RefCell<Vec<JoinHandle<()>>>,
     /// All requests fail with `Device`.
     broken: Cell<bool>,
+    /// Properties are written, but cannot be taken away.
+    keeps_properties: Cell<bool>,
 }
 
 fn error(error: engine::Error) -> StoreError {
@@ -239,6 +241,7 @@ impl TestStore {
                 clients: RefCell::default(),
                 connections: RefCell::default(),
                 broken: Cell::new(false),
+                keeps_properties: Cell::new(false),
             }),
         }
     }
@@ -313,6 +316,12 @@ impl TestStore {
     /// From now on (or no longer) every request fails.
     pub fn set_broken(&self, broken: bool) {
         self.inner.broken.set(broken);
+    }
+
+    /// From now on (or no longer) removing a property fails with `Device`,
+    /// while everything else works.
+    pub fn set_keeps_properties(&self, keeps: bool) {
+        self.inner.keeps_properties.set(keeps);
     }
 
     /// Creates an object directly, as the user.
@@ -707,6 +716,9 @@ impl data_object::Server for Object {
     }
 
     async fn set_property(&self, _: &data_object::Context, new: Property) -> Reply<()> {
+        if self.store.inner.keeps_properties.get() && new.value == Value::None {
+            return Err(StoreError::Device);
+        }
         let result = self
             .write()?
             .set_property(self.id, property(new), self.cause(""))

@@ -372,7 +372,7 @@ impl Note {
 
     /// A version of the text as it is, if it has changed.
     fn commit(&mut self, cx: &Cx) -> Task<Message> {
-        if !self.is_open() || self.gone || self.conflict.is_some() {
+        if !self.is_open() || self.gone {
             return Task::none();
         }
         if self.busy != Busy::No {
@@ -380,6 +380,10 @@ impl Note {
             return Task::none();
         }
         self.wanted = false;
+        if self.conflict.is_some() {
+            // No version before the user has chosen, but the draft is due.
+            return self.journal();
+        }
         if !self.is_changed() {
             // Typed and taken back: no version, and no draft either.
             self.changed_since = None;
@@ -388,9 +392,12 @@ impl Note {
         let (base, text) = (self.saved.clone(), self.text());
         let message = difference::summary(&base.text, &text, cx.locale);
         self.changed_since = None;
+        let drafted = self.is_safe();
         self.work(
             Busy::Version,
-            |link| async move { keep::commit(&link, &base, text, &message).await },
+            move |link| async move {
+                keep::commit_own(&link, &base, text, &message, drafted).await
+            },
             Message::Committed,
         )
     }
@@ -426,8 +433,16 @@ impl Note {
             }
             // Too much for a draft.
             Ok(false) => {
-                self.wanted = true;
                 self.ask_without_version();
+                if self.conflict.is_some() {
+                    // Nor can it become a version: trying again is no use.
+                    self.busy = Busy::No;
+                    return match core::mem::take(&mut self.look_again) {
+                        true => self.look_at_object(),
+                        false => Task::none(),
+                    };
+                }
+                self.wanted = true;
             }
             Err(problem) => {
                 let failed = self.failed(problem);
@@ -476,8 +491,12 @@ impl Note {
             }
             Ok(Kept::Elsewhere(theirs)) => {
                 self.busy = Busy::No;
-                self.closing = false;
-                return self.elsewhere(theirs, cx);
+                let task = self.elsewhere(theirs, cx);
+                // Joined, closing goes on; a question is shown first.
+                if self.conflict.is_some() {
+                    self.closing = false;
+                }
+                return task;
             }
             Ok(Kept::Version(saved)) => {
                 info!("version {} saved", saved.number);
@@ -675,6 +694,7 @@ impl Note {
         }
         let locale = cx.locale;
         let is_kept = self.is_safe() && !self.is_changed();
+        let drafted = self.is_safe();
         let open = (!is_kept).then(|| (self.saved.clone(), self.text()));
         self.work(
             Busy::Other,
@@ -686,7 +706,7 @@ impl Note {
                     }
                     Some((base, text)) => {
                         let message = difference::summary(&base.text, &text, locale);
-                        let kept = keep::commit(&link, &base, text, &message).await?;
+                        let kept = keep::commit_own(&link, &base, text, &message, drafted).await?;
                         if let Kept::Elsewhere(_) = kept {
                             let conflict = CallError::Service(StoreError::Conflict);
                             return Err(Problem::Store(conflict));
