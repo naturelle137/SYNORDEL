@@ -395,6 +395,8 @@ fn a_draft_that_stayed_after_a_version_is_not_taken_for_new_text() {
             app.expect_gone("Welche Fassung soll gelten?").await;
             app.expect_gone("Dein letzter Text ist wieder da.").await;
             assert_eq!(app.app().text(), "Anders".into());
+            app.advance(700);
+            app.settle().await;
             assert!(!has_draft(&inner, note).await);
         })
         .await;

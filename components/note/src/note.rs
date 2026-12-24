@@ -288,9 +288,9 @@ impl Note {
                 self.look_again = true;
                 return Task::none();
             }
-            // The store has restarted. The text here is newer than any draft.
-            let now = opened.elsewhere.as_ref().unwrap_or(&opened.saved).clone();
-            return self.elsewhere(now, cx).and(self.save_later());
+            // The store has restarted. The text here is newer than any draft,
+            // and the object may have changed since this was read.
+            return self.look_at_object().and(self.save_later());
         }
         self.phase = Phase::Open;
         self.saved = opened.saved.clone();
@@ -314,6 +314,11 @@ impl Note {
             let t = Texts::new(cx.locale);
             let toast = Task::toast(Toast::new(t.draft_back()));
             task = task.and(toast).and(self.save_later());
+        }
+        if opened.stale {
+            // Written like any draft, one without changes removes it.
+            self.safe = None;
+            task = task.and(self.save_later());
         }
         if let Some(theirs) = &opened.elsewhere {
             task = task.and(self.elsewhere(theirs.clone(), cx));

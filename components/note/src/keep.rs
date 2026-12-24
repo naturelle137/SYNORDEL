@@ -59,6 +59,8 @@ pub struct Opened {
     pub draft: Option<Rc<str>>,
     /// The object has gone on without the draft.
     pub elsewhere: Option<Saved>,
+    /// There is a draft of a text that became a version: it has to go.
+    pub stale: bool,
 }
 
 /// The difference between a version and the text of the user.
@@ -138,6 +140,7 @@ pub async fn open(object: &data_object::Client) -> Result<Opened, Problem> {
         saved,
         draft: None,
         elsewhere: None,
+        stale: false,
     };
     let Some(draft) = Draft::of(&now.info) else {
         return Ok(clean(now));
@@ -154,14 +157,17 @@ pub async fn open(object: &data_object::Client) -> Result<Opened, Problem> {
     if *text == *now.text || is_version(object, draft.base, &text).await? {
         // It had become a version, only the draft was still there. Left
         // alone it would later pass for something the user has not saved.
-        let _ = object.set_property(&no_draft()).await;
-        return Ok(clean(now));
+        return Ok(Opened {
+            stale: true,
+            ..clean(now)
+        });
     }
     if draft.base == now.info.head {
         return Ok(Opened {
             saved: now,
             draft: Some(text.into()),
             elsewhere: None,
+            stale: false,
         });
     }
     let info = ObjectInfo {
@@ -172,6 +178,7 @@ pub async fn open(object: &data_object::Client) -> Result<Opened, Problem> {
         saved: numbered(object, info, base).await?,
         draft: Some(text.into()),
         elsewhere: Some(now),
+        stale: false,
     })
 }
 
