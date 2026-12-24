@@ -425,17 +425,28 @@ pub struct Machine {
     _work: exec::CancelOnDrop<()>,
 }
 
-pub const PATIENCE: Duration = Duration::from_millis(300);
+/// Limit of a command where the device is not going to answer.
+pub const PATIENCE: Duration = Duration::from_secs(2);
 
 impl Machine {
+    /// With the limits of the real driver: a host that pauses this process for
+    /// a moment is no fault of the device.
     pub fn start(device: Device) -> Machine {
+        Machine::with(device, Limits::default())
+    }
+
+    /// For devices that do not answer.
+    pub fn impatient(device: Device) -> Machine {
+        Machine::with(device, Limits { command: PATIENCE })
+    }
+
+    fn with(device: Device, limits: Limits) -> Machine {
         let device = Rc::new(device);
         let work = exec::spawn(device.clone().work()).cancel_on_drop();
         let (client, server) = synordel_contracts::pair::<PciFunction>().unwrap();
         let connection: Connection<PciFunction> = server.into();
         let function = Function(device.clone());
         exec::spawn(async move { pci_function::serve(connection, function).await });
-        let limits = Limits { command: PATIENCE };
         let driver =
             Builder::new()
                 .capability("device", client)
@@ -473,7 +484,7 @@ pub struct Client {
 
 /// Ends a test that hangs.
 pub fn run<F: Future>(test: F) -> F::Output {
-    let limit = Duration::from_secs(60);
+    let limit = Duration::from_secs(120);
     exec::block_on(async {
         synordel_rt::time::timeout(limit, test)
             .await

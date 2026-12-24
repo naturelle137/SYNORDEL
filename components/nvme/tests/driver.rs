@@ -173,7 +173,7 @@ fn many_at_once_in_any_order() {
 #[test]
 fn survives_a_device_that_does_not_answer() {
     run(async {
-        let machine = Machine::start(Device::new(512, 512));
+        let machine = Machine::impatient(Device::new(512, 512));
         let client = machine.client().await;
         machine.device.faults.ignore.set(1);
         let data = sample(4096, 1);
@@ -202,7 +202,7 @@ fn does_not_depend_on_interrupts() {
     run(async {
         let mut device = Device::new(512, 512);
         device.vectors = 1;
-        let machine = Machine::start(device);
+        let machine = Machine::impatient(device);
         let client = machine.client().await;
         client.write(3, &sample(512, 1)).await.unwrap();
         machine.device.faults.silent.set(true);
@@ -247,7 +247,7 @@ fn reports_errors() {
 #[test]
 fn ends_with_its_device() {
     run(async {
-        let machine = Machine::start(Device::new(512, 512));
+        let machine = Machine::impatient(Device::new(512, 512));
         let client = machine.client().await;
         machine.device.faults.ignore.set(u32::MAX);
         machine.device.faults.dead.set(true);
@@ -255,7 +255,7 @@ fn ends_with_its_device() {
         assert_eq!(machine.driver.exit_code().await, 1);
         let dead = Device::new(512, 512);
         dead.faults.dead.set(true);
-        assert_eq!(Machine::start(dead).driver.exit_code().await, 1);
+        assert_eq!(Machine::impatient(dead).driver.exit_code().await, 1);
     });
 }
 
