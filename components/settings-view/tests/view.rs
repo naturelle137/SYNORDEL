@@ -6,10 +6,12 @@ use std::rc::Rc;
 use synordel_appkit::contracts::actions::{Actions, Effect, Mandate, actions};
 use synordel_appkit::contracts::common::{Property, Value};
 use synordel_appkit::contracts::settings::{Settings, settings};
+use synordel_appkit::testing::Desktop;
 use synordel_appkit::ui::testing::Setup;
 use synordel_i18n::Language;
 use synordel_objects_ui::testing::{Live, System};
 use synordel_rt::exec::block_on;
+use synordel_rt::testing::Builder;
 use synordel_settings_view::Configuration;
 
 fn setup() -> Setup {
@@ -82,6 +84,49 @@ fn settings_take_effect_and_can_be_undone() {
             app.settle().await;
             assert_eq!(service.get("general.name").await.unwrap(), text("Ada"));
             assert!(app.repaint_error().0 <= 2);
+        })
+        .await;
+    });
+}
+
+#[test]
+fn a_text_typed_just_before_closing_is_kept() {
+    block_on(async {
+        let system = System::new().await;
+        // The whole component: it ends as soon as the window closes.
+        let desktop = Desktop::new(900, 640);
+        let grants = desktop
+            .grants(Builder::new())
+            .connection("storage", system.store.provider())
+            .connection("components", system.manager.provider())
+            .service::<Settings>("settings", &system.settings)
+            .service::<Actions>("actions", &system.actions);
+        let component = grants.spawn("configuration", synordel_settings_view::run);
+        let window = desktop.window().await;
+        window.settle().await;
+        window.click(725, 191);
+        window.type_text("Ada");
+        window.request_close();
+        assert_eq!(component.exit_code().await, 0);
+        let name = service(&system).get("general.name").await.unwrap();
+        assert_eq!(name, text("Ada"));
+    });
+}
+
+#[test]
+fn a_text_that_is_refused_keeps_the_window_open_once() {
+    block_on(async {
+        let system = Rc::new(System::new().await);
+        let inner = system.clone();
+        play(&system, setup(), async move |mut app| {
+            app.click_at(725, 191);
+            app.type_now("Ada");
+            inner.store.set_broken(true);
+            app.input(synordel_appkit::ui::Input::CloseRequested);
+            app.settle().await;
+            assert!(!app.closed);
+            app.input(synordel_appkit::ui::Input::CloseRequested);
+            app.until("the end", |stage| stage.closed).await;
         })
         .await;
     });

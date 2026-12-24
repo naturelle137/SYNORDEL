@@ -28,6 +28,8 @@ use crate::texts::Texts;
 const KIND: &str = "system/configuration";
 /// Pause after which a typed text counts.
 const TYPING: Duration = Duration::from_millis(700);
+/// How long closing waits for the service.
+const LAST_CHANCE: Duration = Duration::from_millis(1500);
 /// Largest configuration that is read.
 const MAX_TEXT: u64 = 256 << 10;
 /// Entries of the log on the page about intelligence.
@@ -92,6 +94,7 @@ pub enum Message {
     /// Text of a licence: title and text.
     Read(&'static str, &'static str),
     CloseReading,
+    Closed,
 }
 
 pub struct Configuration {
@@ -105,6 +108,9 @@ pub struct Configuration {
     pub(crate) settings: Option<Rc<Vec<Setting>>>,
     /// Text being typed for a setting.
     pub(crate) typing: Option<(String, String)>,
+    /// Values on their way to the service.
+    saving: usize,
+    closing: bool,
     /// Field to try the keyboard.
     pub(crate) attempt: String,
     pub(crate) past: Option<Rc<Past>>,
@@ -129,6 +135,8 @@ impl Configuration {
             page: PAGES[0],
             settings: None,
             typing: None,
+            saving: 0,
+            closing: false,
             attempt: String::new(),
             past: None,
             past_known: false,
@@ -227,6 +235,7 @@ impl Configuration {
                         .explain(locale),
                 })
             };
+        self.saving += 1;
         Task::perform(set, move |result| {
             Message::Done(Rc::new(setting), value, result)
         })
@@ -380,6 +389,12 @@ impl App for Configuration {
                 return self.set(&key, value);
             }
             Message::Done(setting, value, result) => {
+                self.saving = self.saving.saturating_sub(1);
+                // A value that was not taken is worth a look before the end.
+                self.closing &= result.is_ok();
+                if self.closing && self.saving == 0 {
+                    return Task::close();
+                }
                 return match result {
                     Ok(()) => {
                         let label = value_text(&setting, &value, &t);
@@ -469,6 +484,8 @@ impl App for Configuration {
                 return Task::focus("licence");
             }
             Message::CloseReading => self.reading = None,
+            Message::Closed if self.closing => return Task::close(),
+            Message::Closed => {}
         }
         Task::none()
     }
@@ -478,8 +495,13 @@ impl App for Configuration {
     }
 
     fn close_requested(&mut self, cx: &Cx) -> Task<Message> {
-        // A name typed just now is still on its way.
+        // A name typed just now is not stored yet, and what is on its way ends
+        // with the component.
         let typed = self.update(Message::Typed, cx);
-        typed.and(Task::close())
+        if self.saving == 0 {
+            return typed.and(Task::close());
+        }
+        self.closing = true;
+        typed.and(Task::after(LAST_CHANCE, Message::Closed).keyed("closing"))
     }
 }

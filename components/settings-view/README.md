@@ -3,7 +3,9 @@
 Component `configuration`. Settings, their groups, texts and choices come from
 `contracts/settings.sidl`; a new setting of the service appears by itself.
 Values are set through `Settings.set`, versions of the configuration are
-restored through the action `object.restore_version`, both with undo.
+restored through the action `object.restore_version`, both with undo. A typed
+text is set 0.7 s after the last key and on closing, which waits up to 1.5 s for
+the answer.
 
 `intelligence.enabled` is not shown, because this version has no model that it
 could switch off. The page about intelligence states what is true of this version (no model, no
