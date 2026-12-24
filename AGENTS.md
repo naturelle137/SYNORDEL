@@ -35,12 +35,17 @@ intelligence, brand, iconography); read only the section your work needs.
 - Intelligence never grants rights: every agent or model acts through
   `Actions` with a mandate.
 - New crates: `docs/dependencies.md`. No binary blobs in git except
-  fonts, `brand/generated` and small golden pictures.
+  fonts, `brand/generated`, small golden pictures and `docs/screenshots`.
 - Documentation is English and written for agents: current state only, terse,
   one fact in one place, no tutorials. Exceptions for human readers: `README.md`
   (German, then English, one file, keep both in step) and `CONTRIBUTING.md`.
 - Licences: code EUPL-1.2; documentation, logos, icons CC BY-SA 4.0.
 - Name: "Synordel" in text, "SYNORDEL" only as wordmark, `synordel` in code.
+
+## Releases
+`CHANGELOG.md` section for users, `version` in the workspace and in
+`system/system.toml`, merge, then tag `vX.Y.Z`: `.github/workflows/release.yml`
+builds, starts and publishes the package (`scripts/release.sh`).
 
 ## Definition of done
 Gate green locally and in CI; tests prove the behaviour, for system behaviour

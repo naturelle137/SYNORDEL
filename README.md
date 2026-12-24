@@ -23,17 +23,14 @@ Synordel ist ein Desktop-Betriebssystem, das von Grund auf neu entsteht: mit eig
 - **Fehler bleiben, wo sie passieren.** Treiber und Dienste laufen getrennt voneinander und starten nach einem Absturz neu.
 - **KI ist Zusatz, nicht Voraussetzung.** Sie darf vorschlagen, aber sich selbst keine Rechte geben. Das System funktioniert vollständig ohne sie.
 
+![Ein Kontext mit verknüpften Objekten](docs/screenshots/context.png)
+![Ein Ziel in eigenen Worten wird zum Plan](docs/screenshots/goal.png)
+
 ## Ausprobieren
 
-Du brauchst einen Linux-PC mit KVM, QEMU, Git und [Distrobox](https://distrobox.it) oder [Rust](https://rustup.rs). Der Prozessor sollte AVX2 und SMAP beherrschen (Intel ab Broadwell, AMD ab Ryzen).
+Lade die neueste Version von der [Release-Seite](https://github.com/naturelle137/SYNORDEL/releases), entpacke sie und starte `./start.sh`. Du brauchst einen Linux-PC mit KVM, QEMU und OVMF. Der Prozessor sollte AVX2 und SMAP beherrschen (Intel ab Broadwell, AMD ab Ryzen).
 
-```sh
-git clone https://github.com/naturelle137/SYNORDEL.git
-cd SYNORDEL
-scripts/vm
-```
-
-Der erste Bau dauert einige Minuten. Wie die Entwicklungsumgebung eingerichtet wird, steht in [CONTRIBUTING.md](CONTRIBUTING.md).
+Wie du Synordel selbst baust, steht in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Mitmachen
 
@@ -61,17 +58,13 @@ Synordel is a desktop operating system written from scratch, with its own kernel
 - **Failures stay where they happen.** Drivers and services run isolated from each other and restart after a crash.
 - **AI is an addition, not a requirement.** It may suggest, but never grant itself permissions. The system works completely without it.
 
+![A goal in your own words becomes a plan](docs/screenshots/goal.png)
+
 ## Try it
 
-You need a Linux PC with KVM, QEMU, Git, and [Distrobox](https://distrobox.it) or [Rust](https://rustup.rs). The processor should support AVX2 and SMAP (Intel Broadwell or AMD Ryzen and later).
+Download the latest version from the [releases page](https://github.com/naturelle137/SYNORDEL/releases), unpack it and run `./start.sh`. You need a Linux PC with KVM, QEMU and OVMF. The processor should support AVX2 and SMAP (Intel Broadwell or AMD Ryzen and later).
 
-```sh
-git clone https://github.com/naturelle137/SYNORDEL.git
-cd SYNORDEL
-scripts/vm
-```
-
-The first build takes a few minutes. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to set up the development environment.
+[CONTRIBUTING.md](CONTRIBUTING.md) explains how to build Synordel yourself.
 
 ## Contribute
 

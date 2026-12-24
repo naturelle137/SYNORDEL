@@ -1,0 +1,48 @@
+name: release
+
+# A tag vX.Y.Z builds, tests and publishes that version. Started by hand it
+# only builds the package, as an artifact.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install
+      - run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends qemu-system-x86 ovmf
+      - name: Allow KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo udevadm settle
+      - run: scripts/release.sh
+      - name: Start the package as a user does
+        run: |
+          cd build/release && mkdir try && tar -xzf synordel-*.tar.gz -C try && cd try/synordel-*
+          timeout 90 ./start.sh --ephemeral --display none > serial.txt 2>&1 || true
+          grep -a "synordel: desktop ready" serial.txt || { tail -50 serial.txt; exit 1; }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: package
+          path: build/release/synordel-*.tar.gz
+      - name: Publish
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "Synordel ${GITHUB_REF_NAME#v}" \
+            --notes-file build/release/notes.md \
+            build/release/synordel-*.tar.gz build/release/SHA256SUMS docs/screenshots/*.png

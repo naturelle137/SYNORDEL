@@ -1,0 +1,40 @@
+# Changelog
+
+One section for each release, newest first; `.github/workflows/release.yml`
+publishes it as release notes. Only what a user notices.
+
+## 0.1.0
+
+The first version you can look at and use: Synordel starts in a virtual
+machine, up to a complete desktop.
+
+**What you can do**
+
+- **Work with objects** instead of files and folders. Contexts are your work
+  areas; the desktop shows their objects and how they are related.
+- **Write notes** that save themselves. Every version stays: look at an old
+  one, bring it back, or continue it on a branch.
+- **Say what you want** with Ctrl+Space, in German or English: "erstelle eine
+  Notiz Bahnfahrt und lege sie in die Sammlung Urlaub". You see the plan first
+  and can take back what is reversible. Erasing for good always asks.
+- **Find things** by name, content, kind and relation in the object space.
+- **Look inside**: the system monitor shows every component and what it may
+  access. End a driver, and it comes back while you go on working.
+- Use the console with typed objects and actions, look at PNG pictures, choose
+  light or dark, German or English, 100 to 300 % size.
+
+**Under the surface**
+
+- Own microkernel in Rust: capabilities instead of an administrator account,
+  revocable permissions, every driver and service isolated.
+- Own object store: versions, transactions, checksums; survives a power cut at
+  any moment.
+- Goals are understood by fixed rules on your machine. There is no AI model in
+  this version, and nothing is sent anywhere.
+
+**What is missing**
+
+- No network, no sound, no exchange of data with the host PC, no web browser.
+- No login: whoever opens the window sees everything.
+- Not tested on a real PC, only in QEMU. Do not trust it with data you cannot
+  afford to lose.
