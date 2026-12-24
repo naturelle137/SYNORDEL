@@ -8,9 +8,9 @@ use synordel_abi::{Class, Error, FOREVER, Packet, Profile, Rights, Syscall, sign
 
 use super::{Done, NORMAL, Outcome, check, kernel_account, ok, spawn};
 use crate::arch::{cpu, percpu, time};
-use crate::mm::PAGE;
 use crate::mm::aspace::{Placement, Protection};
 use crate::mm::memory::Memory;
+use crate::mm::{PAGE, heap};
 use crate::object::Handle;
 use crate::object::channel::{self, Message};
 use crate::object::domain::{Domain, Name};
@@ -23,6 +23,7 @@ use crate::sched::{self, Entry, Thread};
 use crate::sync::{Mutex, SpinLock};
 
 const MS: u64 = 1_000_000;
+const SECOND: u64 = 1000 * MS;
 /// The second processor if there is one: the tests' main thread stays off it.
 fn quiet_cpu() -> u64 {
     if percpu::count() > 1 { 2 } else { 1 }
@@ -63,6 +64,19 @@ pub fn timer() -> Outcome {
     Ok(())
 }
 
+/// A thread that has looked a timer up may set it after another one has closed
+/// the last capability. Nobody can cancel that setting any more.
+pub fn timer_closed() -> Outcome {
+    let before = heap::held();
+    for _ in 0..5000 {
+        let timer = ok!(Timer::new(kernel_account()));
+        drop(Handle::new(timer.clone(), Rights::ALL, None));
+        ok!(timer.set(FOREVER - 1, SECOND));
+    }
+    check!(heap::held() < before + 64 * PAGE);
+    Ok(())
+}
+
 /// Many timers at the same moment, or many who watch one: a single interrupt
 /// serves a part of them, others the rest.
 pub fn timer_batches() -> Outcome {
@@ -99,6 +113,44 @@ pub fn timer_batches() -> Outcome {
     while told < 200 {
         told += ok!(port.wait(&mut packets, time::now() + 5_000 * MS, None));
     }
+    Ok(())
+}
+
+/// An expiry does not take much longer because many watch the timer for
+/// something else: its time in the interrupt handler is nobody's.
+pub fn timer_crowds() -> Outcome {
+    let port = ok!(Port::new(kernel_account()));
+    let _owner = Handle::new(port.clone(), Rights::ALL, None);
+    let mut timers = Vec::new();
+    for _ in 0..60 {
+        let timer = ok!(Timer::new(kernel_account()));
+        timers.push(Handle::new(timer, Rights::ALL, None));
+    }
+    let expire = || -> Result<u64, &'static str> {
+        let mut best = u64::MAX;
+        for _ in 0..30 {
+            let interrupts = cpu::interrupts_disable();
+            let set = timers.iter().try_for_each(|timer| {
+                let timer: Arc<Timer> = timer.typed()?;
+                timer.set(1, 0)
+            });
+            let start = time::now();
+            timerq::expire(percpu::this());
+            best = best.min(time::now() - start);
+            cpu::interrupts_restore(interrupts);
+            ok!(set);
+        }
+        Ok(best)
+    };
+    let alone = expire()?;
+    for key in 0..1024 {
+        for timer in &timers {
+            ok!(port.watch(timer.object(), None, key, signals::USER_MASK));
+        }
+    }
+    let crowded = expire()?;
+    crate::log!("bench expire-60-timers {alone} ns, watched {crowded} ns");
+    check!(crowded < 16 * alone);
     Ok(())
 }
 

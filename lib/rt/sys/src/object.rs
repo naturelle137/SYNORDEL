@@ -495,7 +495,7 @@ impl Thread {
         raw::thread_self().map(|raw| Handle::from_raw(raw).into())
     }
 
-    /// Classes above `Normal` need an authority with `SCHEDULING`.
+    /// More than `Normal` with priority 8 needs an authority with `SCHEDULING`.
     pub fn set_profile(&self, profile: &Profile, authority: Option<&Authority>) -> Result<()> {
         let authority = authority.map_or(RawHandle::INVALID, |authority| authority.raw());
         raw::thread_set_profile(self.raw(), authority, profile)

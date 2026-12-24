@@ -83,7 +83,10 @@ impl Observer {
 
 pub struct Signals {
     bits: AtomicU32,
-    observers: SpinLock<VecDeque<Arc<Observer>>>,
+    /// With a copy of their masks: every change of the bits searches the whole
+    /// list, for timers in the interrupt handler, and must not have to look
+    /// at a thousand observers all over the heap for that.
+    observers: SpinLock<VecDeque<(u32, Arc<Observer>)>>,
 }
 
 impl Signals {
@@ -127,13 +130,14 @@ impl Signals {
             let (observer, bits) = {
                 let mut observers = self.observers.lock();
                 let bits = self.bits();
-                let Some(at) = observers.iter().position(|o| o.mask & bits != 0) else {
+                let Some(at) = observers.iter().position(|(mask, _)| mask & bits != 0) else {
                     return true;
                 };
                 if *left == 0 {
                     return false;
                 }
-                (observers.remove(at).expect("just found"), bits)
+                let (_, observer) = observers.remove(at).expect("just found");
+                (observer, bits)
             };
             *left -= 1;
             observer.fire(bits);
@@ -160,7 +164,7 @@ impl Signals {
                     return Err(Error::Full);
                 }
                 observers.try_reserve(1).map_err(|_| Error::NoMemory)?;
-                observers.push_back(observer.clone());
+                observers.push_back((observer.mask, observer.clone()));
                 return Ok(());
             }
             bits
@@ -172,7 +176,7 @@ impl Signals {
     /// Removes an observer that has not fired.
     pub fn forget(&self, observer: &Arc<Observer>) {
         let mut observers = self.observers.lock();
-        let found = observers.iter().position(|o| Arc::ptr_eq(o, observer));
+        let found = observers.iter().position(|(_, o)| Arc::ptr_eq(o, observer));
         // Drop outside of the lock.
         let removed = found.and_then(|at| observers.swap_remove_back(at));
         drop(observers);
@@ -182,7 +186,7 @@ impl Signals {
     /// The last capability is gone: threads stop waiting, watches vanish.
     pub fn cancel(&self) {
         let observers = core::mem::take(&mut *self.observers.lock());
-        for observer in &observers {
+        for (_, observer) in &observers {
             match &observer.target {
                 Target::Thread(thread, token) => {
                     thread.wake(*token, Wake::Cancelled);

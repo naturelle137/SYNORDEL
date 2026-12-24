@@ -35,7 +35,16 @@ pub struct Timer {
 
 impl Drop for Timer {
     fn drop(&mut self) {
-        self.account.release_expiries(self.state.lock().rate);
+        let (key, rate) = {
+            let mut state = self.state.lock();
+            (state.key.take(), state.rate)
+        };
+        // Set after the last capability was closed, by a thread that had
+        // looked it up before: the entry would stay until its deadline.
+        if let Some(key) = key {
+            timerq::remove(key);
+        }
+        self.account.release_expiries(rate);
     }
 }
 
