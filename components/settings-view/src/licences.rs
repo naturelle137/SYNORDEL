@@ -67,6 +67,7 @@ mod tests {
         "autocfg",
         "cc",
         "crc32fast",
+        "fatfs",
         "fdeflate",
         "flate2",
         "find-msvc-tools",

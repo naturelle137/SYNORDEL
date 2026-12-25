@@ -32,7 +32,7 @@ impl Shell {
         self.add_report(Report {
             id: 0,
             weight,
-            text: text.into(),
+            text,
             answer: None,
             lasts: true,
             about: Some("update".into()),

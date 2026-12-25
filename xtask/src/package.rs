@@ -70,11 +70,12 @@ fn list(text: &str) -> Vec<String> {
         let trimmed = line.trim();
         if let Some(item) = trimmed.strip_prefix("- ") {
             items.push(item.to_owned());
-        } else if line.starts_with(' ') && !trimmed.is_empty() {
-            if let Some(last) = items.last_mut() {
-                last.push(' ');
-                last.push_str(trimmed);
-            }
+        } else if line.starts_with(' ')
+            && !trimmed.is_empty()
+            && let Some(last) = items.last_mut()
+        {
+            last.push(' ');
+            last.push_str(trimmed);
         }
     }
     items
