@@ -834,3 +834,67 @@ fn pictures_of_all_variants() {
         assert!(cuts.borrow().iter().all(|(_, error)| *error <= 2));
     });
 }
+
+/// A list of open tasks opens a note at the line of one of them.
+#[test]
+fn a_note_opens_at_the_line_it_is_asked_for() {
+    block_on(async {
+        let system = Rc::new(System::new().await);
+        let start = "eins\n- [ ] zwei\ndrei";
+        let note = system.store.add("text/note", "Liste", start).await;
+        let grants = system
+            .application(note, "note")
+            .argument("line", Value::Int(2));
+        let run = system.run(
+            "note",
+            grants,
+            setup(),
+            |kit| Note::new(kit),
+            async move |mut app| {
+                app.expect("zwei").await;
+                app.enter("!").await;
+                assert_eq!(app.app().text(), "eins\n- [ ] zwei!\ndrei".into());
+            },
+        );
+        run.await;
+    });
+}
+
+/// `task.tick` while the note is open: the tick and the typing are both kept,
+/// also in the very line that is ticked, and nobody is asked.
+#[test]
+fn a_tick_elsewhere_joins_what_is_being_typed() {
+    block_on(async {
+        let system = Rc::new(System::new().await);
+        let start = "- [ ] Rosmarin\n- [ ] Erde\nEnde";
+        let note = system.store.add("text/note", "Liste", start).await;
+        let inner = system.clone();
+        play(&system, note, setup(), async move |mut app| {
+            let other = object(&inner, note).await;
+            let tick = async |from: &str, to: &str| {
+                let text = inner.store.text(note).await.replace(from, to);
+                let head = other.info().await.unwrap().head;
+                other.commit(head, text.as_bytes(), "Abgehakt").await.unwrap();
+            };
+            app.keys("Ctrl+End").await;
+            app.enter(" gut").await;
+            tick("- [ ] Rosmarin", "- [x] Rosmarin").await;
+            let both = "- [x] Rosmarin\n- [ ] Erde\nEnde gut";
+            app.until("both", |s| s.app().text() == both.into()).await;
+            // In the line that is being written.
+            app.keys("Ctrl+S").await;
+            app.keys("Ctrl+Home").await;
+            app.keys("Down").await;
+            app.keys("End").await;
+            app.enter(", 40 l").await;
+            tick("- [ ] Erde", "- [x] Erde").await;
+            let both = "- [x] Rosmarin\n- [x] Erde, 40 l\nEnde gut";
+            app.until("both", |s| s.app().text() == both.into()).await;
+            assert!(!app.outline().contains("Welche Fassung"));
+            app.keys("Ctrl+S").await;
+            assert_eq!(inner.store.text(note).await, both);
+        })
+        .await;
+    });
+}
+

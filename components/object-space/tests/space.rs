@@ -738,6 +738,38 @@ fn open_tasks_are_listed_and_ticked() {
     });
 }
 
+/// The list can be narrowed to what lies in the context the user works in.
+#[test]
+fn open_tasks_of_the_current_context() {
+    block_on(async {
+        let (system, example) = system().await;
+        let context = system.store.add("system/context", "Garten", "").await;
+        system.store.contain(context, example.shopping).await;
+        system
+            .store
+            .add("text/note", "Büro", "- [ ] Ablage")
+            .await;
+        let active = Property {
+            name: "active".into(),
+            value: Value::Time(1),
+        };
+        let store = system.store.client();
+        let transaction = store.begin(Origin::User, "shell", "").await.unwrap();
+        let transaction = transaction.into_client();
+        transaction.set_property(context, &active).await.unwrap();
+        transaction.commit().await.unwrap();
+        play(&system, setup(), async move |mut app| {
+            app.press("Offene Aufgaben").await;
+            app.expect("3 Aufgaben").await;
+            app.press_tab(0).await;
+            app.keys("Right").await;
+            app.expect("2 Aufgaben").await;
+            assert!(!app.outline().contains("Ablage"));
+        })
+        .await;
+    });
+}
+
 /// Notes with many tasks are listed without a wait.
 #[test]
 fn many_tasks() {

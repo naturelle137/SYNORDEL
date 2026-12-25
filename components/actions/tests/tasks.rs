@@ -97,6 +97,10 @@ fn what_is_open_is_listed_ticked_and_taken_back() {
         let open = more.replace("- [x] Rosmarin", "- [ ] Rosmarin");
         assert_eq!(system.store.text(shopping).await, open);
 
+        let there = [("note", Value::Object(shopping)), ("line", Value::Int(3))];
+        run(&user, "task.open", &there).await;
+        assert_eq!(system.manager.take(), ["launch note object line=Int(3)"]);
+
         run(&user, "task.tick", &at(garden, 1, "Gießen")).await;
         let none = run(&user, "task.find", &[("note", Value::Object(garden))]).await;
         assert_eq!(none.summary, "In „Garten“ ist nichts offen.");
