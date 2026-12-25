@@ -758,8 +758,9 @@ fn open_tasks_of_the_current_context() {
         play(&system, setup(), async move |mut app| {
             app.press("Offene Aufgaben").await;
             app.expect("3 Aufgaben").await;
-            app.press_tab(0).await;
-            app.keys("Right").await;
+            // The right half of the switch "Überall | Garten".
+            let switch = app.find("Überall | Garten").expect("the switch").rect;
+            app.click_at(switch.x + switch.w * 3 / 4, switch.y + switch.h / 2);
             app.expect("2 Aufgaben").await;
             assert!(!app.outline().contains("Ablage"));
         })
