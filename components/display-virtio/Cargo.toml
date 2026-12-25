@@ -1,0 +1,21 @@
+[package]
+name = "synordel-display-virtio"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Display driver for virtio-gpu: 2D resources, hardware pointer, the size the host asks for"
+
+[package.metadata.synordel]
+name = "display-virtio"
+
+[dependencies]
+synordel-contracts.workspace = true
+synordel-rt.workspace = true
+synordel-virtio.workspace = true
+
+[dev-dependencies]
+synordel-rt = { workspace = true, features = ["testing"] }
+
+[lints.clippy]
+await_holding_refcell_ref = "deny"
+undocumented_unsafe_blocks = "deny"

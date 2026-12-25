@@ -192,6 +192,15 @@ impl<R: Registers> Transport<R> {
         Ok(agreed)
     }
 
+    /// Raises vector `vector` when the device configuration changes.
+    pub fn announce_config(&self, vector: u16) -> Result<(), Error> {
+        self.write16(common::CONFIG_VECTOR, vector);
+        match self.read16(common::CONFIG_VECTOR) == vector {
+            true => Ok(()),
+            false => Err(Error("the device cannot raise the interrupt")),
+        }
+    }
+
     /// Entries queue `number` can have, at most `most`.
     pub fn queue_size(&self, number: u16, most: u16) -> Result<u16, Error> {
         if number >= self.read16(common::QUEUES) {
@@ -250,6 +259,21 @@ impl<R: Registers> Transport<R> {
             .and_then(|offset| self.notify.at(offset, 2));
         if let Some(at) = at {
             self.notify.bar.write16(at, number);
+        }
+    }
+
+    /// A word of the device configuration, 0 beyond its end.
+    pub fn config32(&self, offset: usize) -> u32 {
+        let found = self.device.as_ref();
+        let at = found.and_then(|region| Some((region, region.at(offset, 4)?)));
+        at.map_or(0, |(region, at)| region.bar.read32(at))
+    }
+
+    /// Writes a word of the device configuration; nothing beyond its end.
+    pub fn set_config32(&self, offset: usize, value: u32) {
+        let found = self.device.as_ref();
+        if let Some((region, at)) = found.and_then(|region| Some((region, region.at(offset, 4)?))) {
+            region.bar.write32(at, value);
         }
     }
 
