@@ -50,6 +50,8 @@ origin = "daraus entstanden"
 about = "bezieht sich auf"
 subject = "darauf bezieht sich"
 related = "verbunden mit"
+mentions = "erwähnt"
+mentioned = "erwähnt in"
 back = "{kind} (umgekehrt)"
 
 [branch]

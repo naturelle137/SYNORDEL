@@ -117,6 +117,14 @@ antialiasing, kerning on, tabular figures in tables and the clock.
 - **Consent:** somebody else wants something irreversible: a dialog with who and
   what; the first button, Enter and Esc refuse, a click beside it puts it off. Agreed, it happens at once; an
   application does not ask a second time.
+- **Links:** `@` and a few letters in a note open a choice at the caret (360
+  wide, six objects at most: type glyph, name, type and a place; arrows, Enter
+  or a click link; Esc leaves the text). A link is its object's name, accent
+  colour and underline; grey and dashed until the user has confirmed one that
+  came as text; muted with "(in Recovery)" for an object there; with its last
+  name after erasing. Click or Alt+Enter opens or confirms, and the status line
+  says which. Below the text "Mentioned in" lists what refers to the note, with
+  the sentence.
 - **First start:** one card with three points, gone with Enter or Esc.
 - **Start:** what was open is back in its context and place.
 - **Keyboard:** everything reachable without pointer; visible focus: 2 px

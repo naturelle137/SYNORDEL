@@ -4,6 +4,7 @@
 //! touches only one of them. Very long paragraphs are split at a space; the
 //! editor then starts a new line there, but the text stays the same.
 
+use super::atom::{Atom, Atoms, Shown};
 use super::words;
 use alloc::rc::Rc;
 use alloc::string::String;
@@ -112,6 +113,9 @@ pub struct Document {
     /// Scroll position of the editor: the first piece it shows. Kept here
     /// because edits above it move it.
     pub(crate) top: usize,
+    atoms: Option<Atoms>,
+    /// Caret on the surface as the editor saw it last.
+    caret_at: Cell<synordel_gfx::Rect>,
 }
 
 impl Default for Document {
@@ -129,13 +133,28 @@ fn unify(text: &str) -> String {
     }
 }
 
-/// Splits text into pieces. The last one has no line break.
-fn pieces(text: &str) -> Vec<Piece> {
+/// Splits text into pieces. The last one has no line break. No unit is cut.
+fn pieces(text: &str, atoms: Option<&Atoms>) -> Vec<Piece> {
     let mut list = Vec::with_capacity(text.len() / 40 + 1);
     let mut paragraphs = text.split('\n').peekable();
     while let Some(mut paragraph) = paragraphs.next() {
         while paragraph.len() > LONGEST {
-            let at = split_at(paragraph);
+            let mut at = split_at(paragraph);
+            if let Some(atoms) = atoms {
+                // Units are short: one that is cut begins not far before.
+                let mut limit = LONGEST;
+                while !paragraph.is_char_boundary(limit) {
+                    limit -= 1;
+                }
+                let inside = atoms(&paragraph[..limit]).into_iter();
+                let cut = |atom: &Atom| atom.range.start < at && at < atom.range.end;
+                if let Some(atom) = inside.into_iter().find(cut) {
+                    at = match atom.range.start {
+                        0 => atom.range.end,
+                        start => start,
+                    };
+                }
+            }
             list.push(Piece::new(paragraph[..at].into(), false));
             paragraph = &paragraph[at..];
         }
@@ -161,7 +180,7 @@ impl Document {
         let text = unify(text);
         Self {
             length: text.len(),
-            pieces: pieces(&text),
+            pieces: pieces(&text, None),
             selection: Selection::default(),
             single_line: false,
             undo: Vec::new(),
@@ -169,7 +188,129 @@ impl Document {
             undo_bytes: 0,
             revision: 0,
             top: 0,
+            atoms: None,
+            caret_at: Cell::default(),
         }
+    }
+
+    /// Another text with the units of this document.
+    pub fn like(document: &Document, text: &str) -> Document {
+        let mut new = Document::new(text);
+        if let Some(atoms) = &document.atoms {
+            new.set_atoms(atoms.clone());
+        }
+        new
+    }
+
+    /// Makes the parts `atoms` finds units. Before the first edit.
+    pub fn set_atoms(&mut self, atoms: Atoms) {
+        self.pieces = pieces(&self.text(), Some(&atoms));
+        self.atoms = Some(atoms);
+        self.revision += 1;
+    }
+
+    /// The units of a paragraph.
+    pub(crate) fn atoms_in(&self, paragraph: &str) -> Vec<Atom> {
+        self.atoms
+            .as_ref()
+            .map(|atoms| atoms(paragraph))
+            .unwrap_or_default()
+    }
+
+    /// The unit that `at` lies inside of, as a range of the text.
+    fn atom_around(&self, at: usize) -> Option<Range<usize>> {
+        let p = self.position(at);
+        let start = at - p.byte;
+        let atom = self
+            .atoms_in(&self.pieces[p.piece].text)
+            .into_iter()
+            .find(|atom| atom.range.start < p.byte && p.byte < atom.range.end)?;
+        Some(start + atom.range.start..start + atom.range.end)
+    }
+
+    /// Whether `range` is exactly one unit.
+    pub fn is_atom(&self, range: &Range<usize>) -> bool {
+        let p = self.position(range.start);
+        let atoms = self.atoms_in(&self.pieces[p.piece].text);
+        let own = p.byte..p.byte + range.len();
+        atoms.iter().any(|atom| atom.range == own)
+    }
+
+    /// Whether `at` lies inside of a unit.
+    pub fn is_inside_atom(&self, at: usize) -> bool {
+        self.atom_around(at).is_some()
+    }
+
+    /// The unit that begins or ends at `at` or contains it.
+    pub fn atom_at(&self, at: usize) -> Option<Range<usize>> {
+        let p = self.position(at);
+        let start = at - p.byte;
+        let atom = self
+            .atoms_in(&self.pieces[p.piece].text)
+            .into_iter()
+            .find(|atom| atom.range.start <= p.byte && p.byte <= atom.range.end)?;
+        Some(start + atom.range.start..start + atom.range.end)
+    }
+
+    /// Caret on the surface as the editor saw it last, in device pixels.
+    pub fn caret_on_screen(&self) -> synordel_gfx::Rect {
+        self.caret_at.get()
+    }
+
+    pub(crate) fn set_caret_on_screen(&self, at: synordel_gfx::Rect) {
+        self.caret_at.set(at);
+    }
+
+    /// Replaces each unit whose source `rename` changes, without a step of
+    /// undo: the steps before and after stay as valid as they were. Returns
+    /// whether anything changed.
+    pub fn rewrite_atoms(&mut self, rename: impl Fn(&str) -> Option<String>) -> bool {
+        let mut found: Vec<(Range<usize>, String)> = Vec::new();
+        let mut base = 0;
+        for piece in &self.pieces {
+            for atom in self.atoms_in(&piece.text) {
+                let old = &piece.text[atom.range.clone()];
+                if let Some(new) = rename(old).filter(|new| new != old) {
+                    found.push((base + atom.range.start..base + atom.range.end, new));
+                }
+            }
+            base += piece.len();
+        }
+        let changed = !found.is_empty();
+        // From the end, so that the places before stay.
+        for (range, new) in found.into_iter().rev() {
+            let old = self.slice(range.clone());
+            let delta = new.len() as isize - old.len() as isize;
+            let shift = |at: usize| {
+                if at >= range.end {
+                    at.saturating_add_signed(delta)
+                } else {
+                    at.min(range.start + new.len())
+                }
+            };
+            self.selection = Selection {
+                anchor: shift(self.selection.anchor),
+                caret: shift(self.selection.caret),
+            };
+            relocate(
+                &mut self.undo,
+                &mut self.undo_bytes,
+                range.clone(),
+                &old,
+                &new,
+                false,
+            );
+            relocate(
+                &mut self.redo,
+                &mut self.undo_bytes,
+                range.clone(),
+                &old,
+                &new,
+                true,
+            );
+            self.splice(range, &new);
+        }
+        changed
     }
 
     /// Document of one line: line breaks become spaces.
@@ -263,7 +404,8 @@ impl Document {
         let mut characters = 0;
         let mut inside = false;
         for piece in &self.pieces {
-            for c in piece.text.chars() {
+            let shown = Shown::new(&piece.text, self.atoms_in(&piece.text), |_| String::new());
+            for c in shown.text(&piece.text).chars() {
                 characters += 1;
                 let word = c.is_alphanumeric();
                 words += (word && !inside) as usize;
@@ -281,9 +423,28 @@ impl Document {
             let position = self.position(at);
             self.offset(position)
         };
-        let selection = Selection {
+        let mut selection = Selection {
             anchor: on_border(selection.anchor),
             caret: on_border(selection.caret),
+        };
+        // A unit is taken as a whole.
+        let forward = selection.anchor <= selection.caret;
+        let empty = selection.is_empty();
+        let outward = |at: usize, up: bool| match self.atom_around(at) {
+            Some(atom) if empty => {
+                if at - atom.start <= atom.end - at {
+                    atom.start
+                } else {
+                    atom.end
+                }
+            }
+            Some(atom) if up => atom.end,
+            Some(atom) => atom.start,
+            None => at,
+        };
+        selection = Selection {
+            anchor: outward(selection.anchor, !forward),
+            caret: outward(selection.caret, forward),
         };
         if selection != self.selection {
             self.selection = selection;
@@ -298,8 +459,18 @@ impl Document {
         });
     }
 
-    /// Offset after one step from `at`.
+    /// Offset after one step from `at`; a unit is one step.
     pub(crate) fn step(&self, at: usize, step: super::Step) -> usize {
+        use super::Step;
+        let to = self.step_in_text(at, step);
+        match self.atom_around(to) {
+            Some(atom) if matches!(step, Step::Left | Step::WordLeft) => atom.start,
+            Some(atom) => atom.end,
+            None => to,
+        }
+    }
+
+    fn step_in_text(&self, at: usize, step: super::Step) -> usize {
         use super::Step;
         let mut p = self.position(at);
         let piece = &self.pieces[p.piece];
@@ -335,6 +506,11 @@ impl Document {
 
     /// Word or paragraph around an offset.
     pub(crate) fn around(&self, unit: words::Unit, at: usize) -> Range<usize> {
+        if unit == words::Unit::Word
+            && let Some(atom) = self.atom_around(at)
+        {
+            return atom;
+        }
         let p = self.position(at);
         let start = at - p.byte;
         let own = unit.around(&self.pieces[p.piece].text, p.byte);
@@ -383,7 +559,7 @@ impl Document {
     pub fn replace_all(&mut self, text: &str) {
         let text = self.prepare(text);
         self.length = text.len();
-        self.pieces = pieces(&text);
+        self.pieces = pieces(&text, self.atoms.as_ref());
         (self.undo, self.redo, self.undo_bytes) = (Vec::new(), Vec::new(), 0);
         self.revision += 1;
         self.top = 0;
@@ -444,7 +620,7 @@ impl Document {
         whole.push_str(&self.pieces[from.piece].text[..from.byte]);
         whole.push_str(text);
         whole.push_str(&end.text[to.byte..]);
-        let mut new = pieces(&whole);
+        let mut new = pieces(&whole, self.atoms.as_ref());
         if let Some(last) = new.last_mut() {
             last.ends = end.ends;
         }
@@ -561,8 +737,13 @@ impl Document {
                     .collect::<String>();
                 &joined
             };
-            find_in(text, &query, |range| {
-                found.push(base + range.start..base + range.end)
+            let shown = Shown::new(text, self.atoms_in(text), |_| String::new());
+            find_in(shown.text(text), &query, |range| {
+                let range = shown.whole(range);
+                let range = base + range.start..base + range.end;
+                if found.last() != Some(&range) {
+                    found.push(range);
+                }
             });
             base += text.len() + 1;
             i = end + 1;
@@ -635,6 +816,51 @@ pub(crate) fn find_in(text: &str, query: &[char], mut report: impl FnMut(Range<u
 
 pub(crate) fn folded(query: &str) -> Vec<char> {
     fold(query).map(|(_, c)| c).collect()
+}
+
+/// Moves the steps of one stack over a replacement of `old` at `range` by
+/// `new` that is not a step itself. The newest step is the last one. `redo`:
+/// these steps lie ahead of the text, not behind it.
+fn relocate(
+    steps: &mut [Undo],
+    bytes: &mut usize,
+    range: Range<usize>,
+    old: &str,
+    new: &str,
+    redo: bool,
+) {
+    let delta = new.len() as isize - old.len() as isize;
+    // Where the old text is in the state the next step connects to.
+    let mut at = range.start;
+    for step in steps.iter_mut().rev() {
+        // Undone, the newest change of a step comes first.
+        let order: Vec<usize> = match redo {
+            true => (0..step.changes.len()).collect(),
+            false => (0..step.changes.len()).rev().collect(),
+        };
+        for index in order {
+            let change = &mut step.changes[index];
+            // What the current state has there, and what the other one has.
+            let (near, far) = match redo {
+                true => (&mut change.removed, &change.inserted),
+                false => (&mut change.inserted, &change.removed),
+            };
+            if at >= change.at + near.len() {
+                at = at + far.len() - near.len();
+            } else if at + old.len() <= change.at {
+                change.at = change.at.saturating_add_signed(delta);
+            } else {
+                // The step has put it there or taken it away: the other state
+                // does not have it.
+                let inside = at.saturating_sub(change.at);
+                if near.get(inside..inside + old.len()) == Some(old) {
+                    near.replace_range(inside..inside + old.len(), new);
+                    *bytes = bytes.saturating_add_signed(delta);
+                }
+                return;
+            }
+        }
+    }
 }
 
 impl Change {
@@ -881,6 +1107,127 @@ mod tests {
         assert_eq!(document.text(), "a b");
         document.insert("\r\nc", None);
         assert_eq!(document.text(), "a b c");
+    }
+
+    /// `<name>` is a unit that is shown as `name`.
+    fn angles(text: &str) -> Vec<Atom> {
+        let mut atoms = Vec::new();
+        for (start, _) in text.match_indices('<') {
+            if let Some(length) = text[start..].find('>') {
+                atoms.push(Atom {
+                    range: start..start + length + 1,
+                    label: text[start + 1..start + length].into(),
+                });
+            }
+        }
+        atoms
+    }
+
+    fn linked(text: &str) -> Document {
+        let mut document = Document::new(text);
+        document.set_atoms(Rc::new(angles));
+        document
+    }
+
+    #[test]
+    fn a_unit_is_one_step() {
+        let mut document = linked("a <Plan> b\n<x>");
+        assert_eq!(document.step(2, Step::Right), 8);
+        assert_eq!(document.step(8, Step::Left), 2);
+        assert_eq!(document.step(0, Step::WordRight), 2);
+        assert_eq!(document.step(2, Step::WordRight), 8);
+        document.select(Selection::at(4));
+        assert_eq!(document.selection(), Selection::at(2));
+        document.select(Selection {
+            anchor: 4,
+            caret: 9,
+        });
+        assert_eq!(document.selected_text(), "<Plan> ");
+        document.select(Selection {
+            anchor: 9,
+            caret: 4,
+        });
+        assert_eq!(
+            document.selection(),
+            Selection {
+                anchor: 9,
+                caret: 2
+            }
+        );
+        assert_eq!(document.around(words::Unit::Word, 5), 2..8);
+        document.select(Selection::at(8));
+        document.delete(Step::Left, NOW);
+        assert_eq!(document.text(), "a  b\n<x>");
+        document.undo();
+        document.select(Selection::at(2));
+        document.delete(Step::Right, NOW);
+        assert_eq!(document.text(), "a  b\n<x>");
+        // Search looks at what is shown.
+        let document = linked("der <Plan> plant");
+        assert_eq!(document.find_all("plan"), [4..10, 11..15]);
+        assert!(document.find_all("<").is_empty());
+        assert_eq!(document.count(), (3, 14));
+    }
+
+    #[test]
+    fn a_long_paragraph_is_not_split_inside_of_a_unit() {
+        let text = "x".repeat(SPLIT - 3) + " <ein langer Name> " + &"y ".repeat(LONGEST);
+        let document = linked(&text);
+        assert!(document.pieces.len() > 1);
+        assert_eq!(document.text(), text);
+        let split: usize = document.pieces[0].text.len();
+        assert!(
+            angles(&text)
+                .iter()
+                .all(|a| !(a.range.start < split && split < a.range.end))
+        );
+    }
+
+    /// A unit that is renamed leaves every step of undo and redo as it was.
+    #[test]
+    fn renaming_keeps_undo_and_redo() {
+        for seed in 1..200 {
+            let mut rng = Rng(seed);
+            let mut document = linked("eins <a> zwei <a> drei");
+            let mut states = vec![document.text()];
+            for _ in 0..8 {
+                let at = rng.below(document.len() + 1);
+                document.select(Selection::at(at));
+                let from = document.selection().caret;
+                document.select(Selection::at(from + rng.below(6)));
+                let to = document.selection().caret;
+                let text = ["", "n", "<b>", " <a> ", "\n"][rng.below(5)];
+                let edited = document.replace(from.min(to)..from.max(to), text);
+                // One state for each step of undo.
+                if edited.removed + edited.inserted > 0 {
+                    states.push(document.text());
+                }
+            }
+            let back = rng.below(states.len());
+            for _ in 0..back {
+                document.undo();
+            }
+            let now = states.len() - 1 - back;
+            assert_eq!(document.text(), states[now], "{seed}");
+            let new = |text: &str| text.replace("<a>", "<Alpha>");
+            document.rewrite_atoms(|atom| (atom == "<a>").then(|| "<Alpha>".into()));
+            assert_eq!(document.text(), new(&states[now]), "{seed}");
+            // Back and forth through all of history.
+            let check = |d: &Document, state: &str| {
+                let plain = |t: &str| t.replace("<Alpha>", "<a>");
+                assert_eq!(plain(&d.text()), state, "{seed}");
+            };
+            let mut at = now;
+            while document.undo() {
+                at -= 1;
+                check(&document, &states[at]);
+            }
+            while document.redo() {
+                at += 1;
+                check(&document, &states[at]);
+            }
+            assert_eq!(at, states.len() - 1, "{seed}");
+        }
     }
 
     #[test]

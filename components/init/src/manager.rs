@@ -383,6 +383,16 @@ impl Manager {
         Ok(instance.number)
     }
 
+    /// What an instance was launched with.
+    pub(crate) fn document(&self, id: &str, instance: u64) -> Option<ObjectId> {
+        let instances = self.component(id)?.instances();
+        let found = instances.iter().find(|i| i.number == instance)?;
+        match found.purpose {
+            Purpose::Launch { object, .. } => object,
+            _ => None,
+        }
+    }
+
     /// A component that can be ended and started from outside.
     fn controlled(&self, id: &str) -> Result<&Rc<Component>, ComponentError> {
         let component = self.component(id).ok_or(ComponentError::Unknown)?;

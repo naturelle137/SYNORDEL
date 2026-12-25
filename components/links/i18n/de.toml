@@ -1,0 +1,5 @@
+[picker]
+title = "Verknüpfen"
+confirm = "Verknüpfung bestätigen"
+nothing = "Kein Objekt mit diesem Namen"
+keys = "↑↓ wählen · Enter verknüpfen · Esc lassen"
