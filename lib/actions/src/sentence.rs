@@ -25,6 +25,16 @@ pub trait Names {
     fn remark(&self, _: ObjectId) -> Option<String> {
         None
     }
+
+    /// Values of a list a sentence names before it counts them.
+    fn most(&self) -> usize {
+        FEW
+    }
+
+    /// Says more about a longer list than the first names would.
+    fn group(&self, _: &[Value]) -> Option<String> {
+        None
+    }
 }
 
 impl<F: Fn(ObjectId) -> Option<String>> Names for F {
@@ -123,6 +133,11 @@ fn value_text(
             text
         }
         Value::List(items) => {
+            if items.len() > most
+                && let Some(group) = names.group(items)
+            {
+                return group;
+            }
             let all: Vec<String> = items
                 .iter()
                 .map(|item| match item {
@@ -168,8 +183,8 @@ pub fn fill(
         return descriptor.label.clone();
     }
     let most = match descriptor.effect {
-        Effect::Irreversible => MANY,
-        _ => FEW,
+        Effect::Irreversible => MANY.max(names.most()),
+        _ => names.most(),
     };
     let value = |name: &str| {
         let parameter = descriptor.parameters.iter().find(|p| p.name == name)?;

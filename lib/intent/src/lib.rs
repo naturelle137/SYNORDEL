@@ -23,6 +23,7 @@ mod moments;
 mod phrase;
 mod reference;
 mod rules;
+mod sets;
 mod words;
 
 use alloc::collections::BTreeMap;
@@ -41,7 +42,7 @@ pub use advice::{advise, suggest};
 pub use catalogue::Catalogue;
 pub use index::{COLLECTION, Entry, Index, Match, TAGS};
 pub use reference::Missing;
-pub use rules::{MAX_STEPS, Reading, describe_steps, items, read, strongest};
+pub use rules::{MAX_STEPS, NAMED, PAGE, Reading, describe_steps, items, objects, read, strongest};
 
 /// What the user wants, as they said it.
 #[derive(Clone, Copy, Debug)]

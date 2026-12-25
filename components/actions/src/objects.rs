@@ -521,7 +521,7 @@ impl Objects {
         // A collection inside of itself could never be reached again.
         let inner: BTreeSet<ObjectId> = all.iter().copied().collect();
         if self.lies_in(call, collection, &inner).await? {
-            let reason = texts.problem_kind(call.names(&all));
+            let reason = texts.problem_inside_itself(call.name(collection));
             return Err(Failure::arguments(reason));
         }
         let mut changes = Vec::new();
@@ -813,6 +813,23 @@ impl Objects {
     async fn find(&self, call: &Call) -> Result<Done, Failure> {
         let store = self.store(call).await?;
         let arguments = &call.arguments;
+        let chosen = arguments.objects("object");
+        if !chosen.is_empty() {
+            let visible = |id: &ObjectId| {
+                call.info(*id)
+                    .is_ok_and(|info| !info.kind.starts_with("system/") || info.kind == COLLECTION)
+            };
+            let found: Vec<Value> = chosen
+                .into_iter()
+                .filter(visible)
+                .map(Value::Object)
+                .collect();
+            return Ok(Done {
+                summary: call.texts().find_done(found.len() as i64),
+                value: Value::List(found),
+                undo: None,
+            });
+        }
         let recovery = matches!(arguments.get("recovery"), Some(Value::Bool(true)));
         let kind = arguments.text("kind");
         let mut scopes = call.scopes.iter().copied();

@@ -1,3 +1,6 @@
+done = "Done: {what}"
+taken_back = "{count:number} steps taken back."
+
 [failed]
 unreachable = "The action service does not answer."
 result = "An earlier step gave no object."
