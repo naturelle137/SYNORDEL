@@ -28,6 +28,16 @@ impl Accel {
     }
 }
 
+/// The graphics device of the machine.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Video {
+    /// `virtio-vga`: virtio-gpu that also carries the framebuffer of the
+    /// firmware. [`Video::Plain`] if this QEMU has none.
+    Virtio,
+    /// VGA only: the size does not change.
+    Plain,
+}
+
 /// What the machine shows its picture on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
 pub enum Display {
@@ -106,6 +116,7 @@ pub struct Machine {
     pub cpus: u32,
     pub memory_mib: u32,
     pub size: (u32, u32),
+    pub video: Video,
     pub display: Display,
     /// Serial output also on the terminal.
     pub terminal: bool,
@@ -128,6 +139,11 @@ impl Machine {
         self.directory.join("qmp.sock")
     }
 
+    /// Where a viewer can change the size of a machine without window.
+    pub fn vnc_socket(&self) -> PathBuf {
+        self.directory.join("vnc.sock")
+    }
+
     pub fn start(&self) -> Result<Running> {
         let mut command = self.command()?;
         let child = command
@@ -142,7 +158,7 @@ impl Machine {
         let own_variables = self.directory.join("firmware-variables.fd");
         fs::copy(&variables, &own_variables)
             .with_context(|| format!("cannot copy {}", variables.display()))?;
-        for file in [self.serial_log(), self.qmp_socket()] {
+        for file in [self.serial_log(), self.qmp_socket(), self.vnc_socket()] {
             if file.exists() {
                 fs::remove_file(file)?;
             }
@@ -219,9 +235,17 @@ impl Machine {
             "usb-tablet,bus=usb.0",
         ]);
         let (width, height) = self.size;
+        let video = match self.video {
+            Video::Virtio if has_device(VIRTIO_VGA)? => VIRTIO_VGA.to_owned(),
+            Video::Virtio => {
+                eprintln!("note: this QEMU has no {VIRTIO_VGA}, the size will not follow");
+                "VGA,vgamem_mb=64".to_owned()
+            }
+            Video::Plain => "VGA,vgamem_mb=64".to_owned(),
+        };
         command.args([
             "-device",
-            &format!("VGA,vgamem_mb=64,edid=on,xres={width},yres={height}"),
+            &format!("{video},edid=on,xres={width},yres={height}"),
         ]);
         let audio = match &self.sound {
             Sound::Absent => None,
@@ -267,6 +291,10 @@ impl Machine {
                 Display::None => "none",
             },
         ]);
+        if self.display == Display::None {
+            let socket = option_path(&self.vnc_socket())?;
+            command.args(["-vnc", &format!("unix:{socket}")]);
+        }
 
         let log = option_path(&self.serial_log())?;
         if self.terminal {
@@ -294,6 +322,17 @@ fn drive(id: &str, file: &Path, interface: &str) -> Result<String> {
     Ok(format!("id={id},format=raw,file={file},if={interface}"))
 }
 
+const VIRTIO_VGA: &str = "virtio-vga";
+
+/// Whether this QEMU knows a device.
+fn has_device(name: &str) -> Result<bool> {
+    let help = Command::new("qemu-system-x86_64")
+        .args(["-device", "help"])
+        .output()
+        .context("cannot ask qemu-system-x86_64 for its devices")?;
+    Ok(String::from_utf8_lossy(&help.stdout).contains(&format!("\"{name}\"")))
+}
+
 /// The device behind the shared folder.
 const SHARE: &str = "virtio-9p-pci";
 
@@ -304,11 +343,7 @@ fn attach(command: &mut Command, share: &Path) -> Result<()> {
         eprintln!("note: {} is no folder, not shared", share.display());
         return Ok(());
     }
-    let help = Command::new("qemu-system-x86_64")
-        .args(["-device", "help"])
-        .output()
-        .context("cannot ask qemu-system-x86_64 for its devices")?;
-    if !String::from_utf8_lossy(&help.stdout).contains(&format!("\"{SHARE}\"")) {
+    if !has_device(SHARE)? {
         eprintln!("note: this QEMU has no {SHARE}, the folder is not shared");
         return Ok(());
     }

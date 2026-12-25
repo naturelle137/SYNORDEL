@@ -475,6 +475,7 @@ impl Runner<'_> {
                         session.share = Some(shot::new_share(&pictures.join("share"))?);
                     }
                     session.without_sound = shot::without_sound(&script.text);
+                    session.video = shot::video(&script.text);
                     run_session(&session, log, |session| {
                         let patience = runner.options.machine.patience();
                         shot::play(session, &script.text, Layout::De, patience, &pictures)

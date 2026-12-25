@@ -11,6 +11,7 @@ use clap::Args;
 use serde_json::{Value, json};
 use synordel_boot::config::{BootConfig, Tries};
 
+use crate::qemu::Video;
 use crate::gpt;
 use crate::keyboard::{self, Chord, Layout};
 use crate::qemu::is_success;
@@ -24,6 +25,9 @@ const GAP: Duration = Duration::from_millis(16);
 /// Events that are typed at once. The keyboard of QEMU gives one to each report
 /// and keeps 16 until the guest asks; the rest is for a guest that is late.
 const QUEUE: usize = 12;
+
+/// Milliseconds in which the desktop has a new size, see issue 17.
+const RESIZE_LIMIT: u128 = 100;
 
 const STEPS: &str = "\
 Steps, separated by new lines or `;`, `#` starts a comment:
@@ -44,6 +48,8 @@ Steps, separated by new lines or `;`, `#` starts a comment:
   drag X1 Y1 X2 Y2 [300ms]              with the left button
   scroll X Y LINES                      positive = down
   nudge DX DY                           movement of a mouse, see `plug`
+  resize WxH                            the window of the machine gets this size; the desktop
+                                        has to have it within 100 ms
   plug usb-mouse NAME                   connects a USB device
   unplug NAME                           removes it again
   screenshot NAME                       writes OUT/NAME.png
@@ -67,6 +73,7 @@ The first lines of a script can change the system it runs on:
   #! with system/test-surfaces.toml     adds the components of a file
   #! without shell                      removes components
   #! no-sound-device                    a machine that cannot make sound
+  #! plain-vga                          a machine whose size cannot change
   #! share                              starts with an empty shared folder, see --share
 
 Example:
@@ -130,6 +137,7 @@ enum Step {
     Drag(Point, Point, Duration),
     Scroll(Point, i32),
     Nudge(i32, i32),
+    Resize(u16, u16),
     Plug(String, String),
     Unplug(String),
     Screenshot(String),
@@ -248,6 +256,15 @@ impl Changes {
     }
 }
 
+/// The graphics device the script asks for.
+pub fn video(script: &str) -> Video {
+    let mut lines = script.lines().filter_map(|line| line.strip_prefix("#!"));
+    match lines.any(|line| line.trim() == "plain-vga") {
+        true => Video::Plain,
+        false => Video::Virtio,
+    }
+}
+
 /// Whether the script asks for a machine without a sound device.
 pub fn without_sound(script: &str) -> bool {
     let mut lines = script.lines().filter_map(|line| line.strip_prefix("#!"));
@@ -286,6 +303,7 @@ pub fn shot(options: &Options) -> Result<()> {
     session.command_line = options.cmdline.clone();
     session.data = options.data.clone();
     session.without_sound = without_sound(&source);
+    session.video = video(&source);
     session.network = network(&source)?;
     if session.share.is_none() && wants_share(&source) {
         session.share = Some(new_share(&out.join("share"))?);
@@ -475,6 +493,7 @@ impl Player<'_> {
                 self.session.input(vec![axis("x", *dx), axis("y", *dy)])?;
                 self.session.pause(GAP);
             }
+            &Step::Resize(width, height) => self.resize(width, height)?,
             Step::Plug(device, name) => self.session.plug(device, name)?,
             Step::Unplug(name) => self.session.unplug(name)?,
             Step::Screenshot(name) => {
@@ -514,6 +533,37 @@ impl Player<'_> {
                 .with_context(|| format!("cannot remove {name}"))?,
         }
         Ok(())
+    }
+
+    /// Changes the size and measures, in the guest, how long the desktop
+    /// takes to have it.
+    fn resize(&mut self, width: u16, height: u16) -> Result<()> {
+        let line = format!("the desktop has {width}x{height} after ");
+        let before = self.session.log()?.matches(&line).count();
+        self.session.resize(width, height)?;
+        let limit = RESIZE_LIMIT * u128::from(self.patience);
+        let deadline = Duration::from_secs(30) * self.patience;
+        let start = self.session.now();
+        loop {
+            let log = self.session.log()?;
+            if let Some((_, rest)) = log.match_indices(&line).nth(before).map(|(at, _)| {
+                log[at..].split_at(line.len())
+            }) && let Some((milliseconds, _)) = rest.split_once(" ms")
+            {
+                let milliseconds: u128 = milliseconds.parse().context("unreadable time")?;
+                ensure!(
+                    milliseconds <= limit,
+                    "the new size took {milliseconds} ms, allowed are {limit}"
+                );
+                return Ok(());
+            }
+            ensure!(self.session.exited()?.is_none(), "the machine has ended");
+            ensure!(
+                self.session.now() - start < deadline,
+                "the desktop never has {width}x{height}"
+            );
+            self.session.pause(Duration::from_millis(10));
+        }
     }
 
     fn played(&self) -> Result<Stretch> {
@@ -837,6 +887,11 @@ fn step(words: &[String]) -> Result<Step> {
             x.parse().context("expected DX DY")?,
             y.parse().context("expected DX DY")?,
         ),
+        ["resize", size] => {
+            let (width, height) = synordel_boot::video::parse_size(size)
+                .context("expected WIDTHxHEIGHT")?;
+            Step::Resize(width.try_into()?, height.try_into()?)
+        }
         ["plug", device, name] => Step::Plug(device.to_owned(), name.to_owned()),
         ["unplug", name] => Step::Unplug(name.to_owned()),
         ["screenshot", name] => {

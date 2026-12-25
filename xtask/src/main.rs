@@ -18,6 +18,7 @@ mod shot;
 mod symbols;
 mod system;
 mod test;
+mod vnc;
 
 use anyhow::Result;
 use clap::{Parser, Subcommand};

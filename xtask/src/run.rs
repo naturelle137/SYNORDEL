@@ -11,7 +11,7 @@ use serde_json::json;
 
 use crate::clock::Clock;
 use crate::image::{self, DataOptions};
-use crate::qemu::{Accel, Display, Machine, Network, Sound, is_success, parse_size};
+use crate::qemu::{Accel, Display, Machine, Network, Sound, Video, is_success, parse_size};
 use crate::qmp::Qmp;
 use crate::session::{FIRMWARE_ATTEMPTS, FIRMWARE_LIMIT, LOADER, Log, patience};
 use crate::{compile, paths};
@@ -103,6 +103,7 @@ pub fn run(options: &Options) -> Result<()> {
         cpus: options.cpus,
         memory_mib: options.memory,
         size: options.size,
+        video: Video::Virtio,
         display: options.display,
         terminal: true,
         exit_on_reset: false,
