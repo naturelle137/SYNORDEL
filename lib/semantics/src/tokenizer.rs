@@ -116,12 +116,13 @@ pub(crate) fn tokenize(model: &Model<'_>, text: &str) -> Vec<u32> {
     let mut best: Vec<(f32, usize, Option<u32>)> =
         vec![(f32::NEG_INFINITY, 0, None); bytes.len() + 1];
     best[0].0 = 0.0;
-    let offer = |best: &mut Vec<(f32, usize, Option<u32>)>, from: usize, to: usize, score, token| {
-        let total = best[from].0 + score;
-        if total > best[to].0 {
-            best[to] = (total, from, token);
-        }
-    };
+    let offer =
+        |best: &mut Vec<(f32, usize, Option<u32>)>, from: usize, to: usize, score, token| {
+            let total = best[from].0 + score;
+            if total > best[to].0 {
+                best[to] = (total, from, token);
+            }
+        };
     for (start, c) in text.char_indices() {
         let mut range = 0..model.count();
         let mut single = false;
@@ -139,7 +140,13 @@ pub(crate) fn tokenize(model: &Model<'_>, text: &str) -> Vec<u32> {
             // continuations.
             if model.token_bytes(range.start).len() == length {
                 let token = range.start;
-                offer(&mut best, start, start + length, model.score(token), Some(token as u32));
+                offer(
+                    &mut best,
+                    start,
+                    start + length,
+                    model.score(token),
+                    Some(token as u32),
+                );
                 single |= length == c.len_utf8();
             }
         }

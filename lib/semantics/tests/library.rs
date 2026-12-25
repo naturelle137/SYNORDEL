@@ -93,7 +93,10 @@ fn finds_the_object_by_its_closest_sentence() {
     let hits = index.search(&query, 0.8, 5);
     assert_eq!(hits.len(), 1);
     assert_eq!(hits[0].key, 1);
-    assert_eq!(&balcony[hits[0].piece.clone()], "Plant the garden in April.");
+    assert_eq!(
+        &balcony[hits[0].piece.clone()],
+        "Plant the garden in April."
+    );
 
     // Without a threshold everything is ranked; the limit holds.
     let all = index.search(&query, -1.0, 5);
@@ -146,7 +149,7 @@ fn vectors_without_a_direction_are_none() {
     assert!((similarity(&v, &v) - 1.0).abs() < 1e-3);
 }
 
-fn texts<'a>(text: &'a str) -> Vec<&'a str> {
+fn texts(text: &str) -> Vec<&str> {
     pieces(text).into_iter().map(|r| &text[r]).collect()
 }
 
@@ -156,14 +159,16 @@ fn cuts_at_lines_and_sentences() {
         texts("Plan\n\n  [ ] Erde kaufen. Dann säen!  Fertig?\n---\n"),
         ["Plan", "[ ] Erde kaufen.", "Dann säen!", "Fertig?"]
     );
-    assert_eq!(
-        texts("Am 3. Mai z. B. früh."),
-        ["Am 3. Mai z. B. früh."]
-    );
+    assert_eq!(texts("Am 3. Mai z. B. früh."), ["Am 3. Mai z. B. früh."]);
     assert_eq!(texts(" \n - \n"), [""; 0]);
     let long = "Wort ".repeat(200);
     let cut = texts(&long);
-    assert!(cut.len() > 1 && cut.iter().all(|p| p.len() <= MAX_PIECE && p.ends_with("Wort")));
+    assert!(
+        cut.len() > 1
+            && cut
+                .iter()
+                .all(|p| p.len() <= MAX_PIECE && p.ends_with("Wort"))
+    );
     // No space at all, and characters of several bytes.
     let solid = "ä".repeat(1000);
     assert_eq!(texts(&solid).concat(), solid);
@@ -210,7 +215,7 @@ fn a_damaged_character_map_is_harmless() {
         let mut map = (units * 4).to_le_bytes().to_vec();
         for _ in 0..units {
             // Small offsets and matching labels, so that the walk goes on.
-            let unit = (random() % 64) << 10 | (random() & 1) << 8 | random() % 128;
+            let unit = ((random() % 64) << 10) | ((random() & 1) << 8) | (random() % 128);
             map.extend_from_slice(&unit.to_le_bytes());
         }
         map.extend((0..32).map(|_| random() as u8));
@@ -221,7 +226,9 @@ fn a_damaged_character_map_is_harmless() {
             vector: &vector,
         };
         let bytes = build(1, -1.0, &map, vec![token]).unwrap();
-        Model::load(&bytes).unwrap().tokenize("abc def äöü 😀 \u{1}");
+        Model::load(&bytes)
+            .unwrap()
+            .tokenize("abc def äöü 😀 \u{1}");
     }
 }
 

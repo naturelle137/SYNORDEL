@@ -84,7 +84,13 @@ fn original(directory: &Path, name: &str, checksum: &str) -> Result<Vec<u8>> {
         let part = directory.join(format!("{name}.part"));
         let url = format!("https://huggingface.co/{REPOSITORY}/resolve/{REVISION}/{name}");
         let status = Command::new("curl")
-            .args(["--fail", "--location", "--silent", "--show-error", "--output"])
+            .args([
+                "--fail",
+                "--location",
+                "--silent",
+                "--show-error",
+                "--output",
+            ])
             .arg(&part)
             .arg(&url)
             .status()
@@ -126,8 +132,10 @@ fn convert(tokenizer: &[u8], weights: &[u8], all_tokens: bool) -> Result<Vec<u8>
 
     let (dimensions, matrix) = matrix(weights, vocabulary.len())?;
     let values: Vec<f32> = matrix
-        .chunks_exact(4)
-        .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|b| f32::from_le_bytes(*b))
         .collect();
 
     let mut min_score = 0f32;
@@ -217,6 +225,18 @@ mod tests {
         assert_eq!(base64("U3lub3JkZWw=").unwrap(), b"Synordel");
         assert_eq!(base64("AAE/+w==").unwrap(), [0, 1, 63, 251]);
         assert_eq!(base64("a b"), None);
+    }
+
+    #[test]
+    fn refuses_a_file_that_is_not_the_pinned_one() {
+        let directory = env::temp_dir().join(format!("synordel-model-{}", std::process::id()));
+        fs::create_dir_all(&directory).unwrap();
+        fs::write(directory.join("part"), b"something else").unwrap();
+        let error = original(&directory, "part", FILES[0].1).unwrap_err();
+        assert!(error.to_string().contains("not the pinned file"), "{error}");
+        let checksum = blake3::hash(b"something else").to_hex();
+        assert!(original(&directory, "part", &checksum).is_ok());
+        fs::remove_dir_all(&directory).unwrap();
     }
 
     #[test]

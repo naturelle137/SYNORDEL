@@ -10,7 +10,6 @@ libm = "0.2"
 unicode-segmentation = "1"
 
 [dev-dependencies]
-serde_json = "1"
 synordel-store.workspace = true
 
 [lints.clippy]

@@ -53,11 +53,7 @@ fn rows(set: &str, part: &str) -> Vec<Vec<String>> {
     std::fs::read_to_string(&path)
         .unwrap_or_else(|e| panic!("{path}: {e}"))
         .lines()
-        .map(|line| {
-            line.split('\t')
-                .map(|f| f.replace("\\n", "\n"))
-                .collect()
-        })
+        .map(|line| line.split('\t').map(|f| f.replace("\\n", "\n")).collect())
         .collect()
 }
 
@@ -274,13 +270,12 @@ fn dump(directory: &str, name: &str, set: &Set) {
     let mut out = String::new();
     for note in &set.notes {
         let text = note.text();
-        let parts: Vec<String> = pieces(&text)
-            .into_iter()
-            .map(|r| serde_json::to_string(&text[r]).unwrap())
-            .collect();
-        out.push_str(&format!("[{}]\n", parts.join(",")));
+        // A piece holds no line break; the unit separator divides them.
+        let parts: Vec<&str> = pieces(&text).into_iter().map(|r| &text[r]).collect();
+        out.push_str(&parts.join("\u{1f}"));
+        out.push('\n');
     }
-    std::fs::write(format!("{directory}/{name}-pieces.jsonl"), out).unwrap();
+    std::fs::write(format!("{directory}/{name}-pieces.txt"), out).unwrap();
 }
 
 #[test]

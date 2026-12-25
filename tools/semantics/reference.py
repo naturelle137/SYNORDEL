@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Writes lib/semantics/tests/reference.tsv from the reference implementation
-(model2vec) and the pinned original: text, token strings, embedding.
+(model2vec) and the pinned original. Columns: the code points of the text in
+hex, the token strings, the embedding; values separated by spaces.
 
 Usage: reference.py ORIGINAL_DIRECTORY
 """
@@ -45,7 +46,7 @@ def main():
         vector = model.encode([text])[0] if tokens else []
         lines.append(
             "\t".join(
-                [json.dumps(text), json.dumps(tokens, ensure_ascii=False),
+                [" ".join(f"{ord(c):x}" for c in text), " ".join(tokens),
                  " ".join(f"{v:.5f}" for v in vector)]
             )
         )

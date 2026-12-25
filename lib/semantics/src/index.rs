@@ -30,7 +30,7 @@ impl Vector {
             .collect();
         let length = libm::sqrtf(dot(&values, &values) as f32);
         // A not-a-number among the values leaves nothing.
-        (length > 0.0).then(|| Vector {
+        (length > 0.0).then_some(Vector {
             values,
             scale: 1.0 / length,
         })

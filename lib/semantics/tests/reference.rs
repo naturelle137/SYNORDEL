@@ -30,8 +30,14 @@ fn equals_the_reference_implementation() {
     let (mut texts, mut compared_cut, mut least) = (0, 0, 1f32);
     for line in include_str!("reference.tsv").lines() {
         let mut fields = line.split('\t');
-        let text: String = serde_json::from_str(fields.next().unwrap()).unwrap();
-        let tokens: Vec<String> = serde_json::from_str(fields.next().unwrap()).unwrap();
+        let text: String = fields
+            .next()
+            .unwrap()
+            .split_whitespace()
+            .map(|c| char::from_u32(u32::from_str_radix(c, 16).unwrap()).unwrap())
+            .collect();
+        // No token holds a space: the tokenizer writes `▁`.
+        let tokens: Vec<&str> = fields.next().unwrap().split_whitespace().collect();
         let values: Vec<f32> = fields
             .next()
             .unwrap()
