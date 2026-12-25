@@ -258,6 +258,7 @@ const ALL: &[&str] = &[
     "each",
     "any",
 ];
+const EVERYTHING: &[&str] = &["alles", "everything"];
 const NEWEST: &[&str] = &[
     "letzte",
     "letzten",
@@ -448,6 +449,8 @@ pub struct Filter {
     pub all: bool,
     /// `die Notiz von gestern`: one of them is meant.
     pub one: bool,
+    /// `alle` or `all` without a noun: an exception may bring it.
+    pub bare: bool,
 }
 
 impl Filter {
@@ -470,6 +473,7 @@ impl Filter {
             without: Vec::new(),
             all: true,
             one: false,
+            bare: false,
             ..self.clone()
         }
     }
@@ -479,6 +483,7 @@ impl Filter {
             kind: None,
             all: false,
             one: false,
+            bare: false,
             ..self.clone()
         } == Filter::default()
     }
@@ -1158,6 +1163,8 @@ fn describe_joined(
     }
     if any(tokens.get(at), ALL) {
         filter.all = true;
+        // `alles` and `everything` say it all themselves.
+        filter.bare = !any(tokens.get(at), EVERYTHING);
         at += 1;
         while any(tokens.get(at), ARTICLES)
             || any(tokens.get(at), &["of", "von"]) && any(tokens.get(at + 1), ARTICLES)
@@ -1231,6 +1238,7 @@ fn describe_joined(
     let mut plural = false;
     if let Some((pattern, many)) = tokens.get(at).and_then(kind_word) {
         filter.kind = Some(pattern).filter(|pattern| *pattern != "*");
+        filter.bare = false;
         plural = many;
         at += 1;
         // `Notizen` alone is a set, `Notiz Einkauf` is not.

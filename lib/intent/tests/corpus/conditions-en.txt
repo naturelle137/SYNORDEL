@@ -16,3 +16,11 @@ Delete all notes without spelling mistakes => -
 Move all notes into Archiv except Einkauf => -
 Delete the largest objects => -
 Delete all notes not tagged wichtig => object.discard(object=[Einkauf, Ideen, Urlaubsplan, Shopping List, Flight Plan, Tragflächen, Strömungslehre, Apfelkuchen Rezept, Packliste])
+# --- after bare "all" the noun of the exception names the set (PR 47 review)
+Delete all but the newest three notes => object.discard(object=[Apfelkuchen Rezept, Flight Plan, Meeting Protokoll, Packliste, Shopping List, Strömungslehre, Tragflächen])
+Delete all except the newest three notes => object.discard(object=[Apfelkuchen Rezept, Flight Plan, Meeting Protokoll, Packliste, Shopping List, Strömungslehre, Tragflächen])
+Delete all but the oldest note => object.discard(object=[Einkauf, Flight Plan, Ideen, Meeting Protokoll, Packliste, Shopping List, Strömungslehre, Tragflächen, Urlaubsplan])
+Delete all but the note Einkauf => object.discard(object=[Apfelkuchen Rezept, Flight Plan, Ideen, Meeting Protokoll, Packliste, Shopping List, Strömungslehre, Tragflächen, Urlaubsplan])
+# --- the place a set goes to is not part of it
+Move everything except the pictures to Archiv => collection.move(collection=Archiv, object=[Apfelkuchen Rezept, Arbeit, Einkauf, Flight Plan, Ideen, Meeting Protokoll, Packliste, Reisen, Rezepte, Shopping List, Steuererklärung 2025, Strömungslehre, Tragflächen, Urlaub, Urlaubsplan])
+Add everything except the pictures to Archiv => collection.add(collection=Archiv, object=[Apfelkuchen Rezept, Arbeit, Einkauf, Flight Plan, Ideen, Meeting Protokoll, Packliste, Reisen, Rezepte, Shopping List, Steuererklärung 2025, Strömungslehre, Tragflächen, Urlaub, Urlaubsplan])

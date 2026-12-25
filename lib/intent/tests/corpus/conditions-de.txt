@@ -54,3 +54,13 @@ Lösche alle Videos außer den neuesten => -
 Lösche alle Notizen, nicht aber die von gestern => object.discard(object=[Einkauf, Ideen, Shopping List, Flight Plan, Tragflächen, Strömungslehre, Apfelkuchen Rezept, Packliste, Meeting Protokoll])
 Entferne alle Notizen, die älter als zwei Wochen sind, aus Arbeit => collection.remove(object=[Flight Plan, Tragflächen, Strömungslehre], collection=Arbeit)
 Lösche alles außer Arbeit => object.discard(object=[Rezepte, Archiv, Reisen, Urlaub, Einkauf, Ideen, Urlaubsplan, Strand, Meer, Berg, Shopping List, Apfelkuchen Rezept, Steuererklärung 2025, Packliste])
+# --- after bare "alle" the noun of the exception names the set (PR 47 review)
+Lösche alle bis auf die drei neuesten Notizen => object.discard(object=[Apfelkuchen Rezept, Flight Plan, Meeting Protokoll, Packliste, Shopping List, Strömungslehre, Tragflächen])
+Lösche alle außer den letzten drei Notizen => object.discard(object=[Apfelkuchen Rezept, Flight Plan, Meeting Protokoll, Packliste, Shopping List, Strömungslehre, Tragflächen])
+Lösche alle bis auf die neueste Notiz => object.discard(object=[Apfelkuchen Rezept, Einkauf, Flight Plan, Meeting Protokoll, Packliste, Shopping List, Strömungslehre, Tragflächen, Urlaubsplan])
+Lösche alle bis auf die älteste Notiz => object.discard(object=[Einkauf, Flight Plan, Ideen, Meeting Protokoll, Packliste, Shopping List, Strömungslehre, Tragflächen, Urlaubsplan])
+Lösche alle außer der Notiz Einkauf => object.discard(object=[Apfelkuchen Rezept, Flight Plan, Ideen, Meeting Protokoll, Packliste, Shopping List, Strömungslehre, Tragflächen, Urlaubsplan])
+Lösche alle bis auf die neueste Notiz und die Bilder => -
+# --- the place a set goes to is not part of it
+Verschiebe alles außer den Bildern nach Archiv => collection.move(collection=Archiv, object=[Apfelkuchen Rezept, Arbeit, Einkauf, Flight Plan, Ideen, Meeting Protokoll, Packliste, Reisen, Rezepte, Shopping List, Steuererklärung 2025, Strömungslehre, Tragflächen, Urlaub, Urlaubsplan])
+Füge alles außer den Bildern zu Archiv hinzu => collection.add(collection=Archiv, object=[Apfelkuchen Rezept, Arbeit, Einkauf, Flight Plan, Ideen, Meeting Protokoll, Packliste, Reisen, Rezepte, Shopping List, Steuererklärung 2025, Strömungslehre, Tragflächen, Urlaub, Urlaubsplan])

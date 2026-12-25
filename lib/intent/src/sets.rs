@@ -428,6 +428,9 @@ fn exclusion(
         at += 1;
     }
     let mut named = false;
+    // The kind each exception calls its objects, and whether it says more
+    // than that.
+    let mut nouns = Vec::new();
     while at < tokens.len() {
         // The longest item that ends where the list goes on.
         let found = (at + 1..=tokens.len())
@@ -445,11 +448,31 @@ fn exclusion(
             }
         }
         named = matches!(without, Without::Objects(_));
+        nouns.push(match &without {
+            Without::Filter(inner) => (inner.kind, !inner.is_empty()),
+            Without::Objects(_) => (head_noun(&tokens[at..end]), true),
+        });
         filter.without.push(without);
         at = end;
         while is(tokens, at, AND) || is(tokens, at, &["auch", "also"]) {
             at += 1;
         }
+    }
+    // `alle bis auf die neueste Notiz` is about notes: without this it would
+    // take everything else, too. Exceptions of different kinds say not which.
+    if filter.bare
+        && filter.kind.is_none()
+        && let Some(&(kind, _)) = nouns
+            .iter()
+            .find(|(kind, narrows)| kind.is_some() && *narrows)
+    {
+        if nouns
+            .iter()
+            .any(|(other, _)| other.is_some() && *other != kind)
+        {
+            return Some(Err(None));
+        }
+        filter.kind = kind;
     }
     match filter.without.is_empty() {
         true => Some(Err(None)),
@@ -496,6 +519,13 @@ fn item(text: &str, tokens: &[Token], base: &Filter, scope: &Scope<'_>) -> Optio
         return Some(Without::Filter(Box::new(inner)));
     }
     named(text, rest, scope).map(Without::Objects)
+}
+
+/// The kind of `die Notiz Einkauf`.
+fn head_noun(tokens: &[Token]) -> Option<&'static str> {
+    let at = tokens.iter().position(|token| !token.is_any(ARTICLES))?;
+    let (pattern, _) = kind_word(&tokens[at])?;
+    Some(pattern).filter(|pattern| *pattern != "*" && tokens.len() > at + 1)
 }
 
 /// Objects with this name; a collection with what is in it.

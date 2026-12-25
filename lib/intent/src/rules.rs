@@ -532,6 +532,31 @@ fn noun(kind: Option<&str>, texts: &Texts) -> String {
     noun.into()
 }
 
+/// `die neuesten 3 Notizen`, `das größte Bild`.
+fn counted(count: usize, order: Order, kind: Option<&str>, locale: Locale) -> String {
+    let texts = Texts::new(locale);
+    let which: String = match order {
+        Order::Newest => texts.which_newest(),
+        Order::Oldest => texts.which_oldest(),
+        Order::Largest => texts.which_largest(),
+        Order::Smallest => texts.which_smallest(),
+    }
+    .into();
+    if count != 1 {
+        let count = locale.number(count as i64);
+        return texts.counted_many(which, count, noun(kind, &texts));
+    }
+    match kind {
+        Some("text/note") => texts.one_note(which),
+        Some(COLLECTION) => texts.one_collection(which),
+        Some("image/*") => texts.one_image(which),
+        Some("text/*") => texts.one_text(which),
+        Some("audio/*") => texts.one_audio(which),
+        Some("video/*") => texts.one_video(which),
+        _ => texts.one_object(which),
+    }
+}
+
 impl Known<'_> {
     /// The conditions of a set, one by one.
     fn told(&self, filter: &Filter) -> Vec<String> {
@@ -589,6 +614,18 @@ impl Known<'_> {
             });
         }
         for without in &filter.without {
+            // `ohne die neuesten 3 Notizen`: a number needs its noun.
+            if let Without::Filter(inner) = without
+                && let Some((count, order)) = inner.count
+            {
+                let kind = inner.kind.or(filter.kind);
+                let mut rest = Filter::clone(inner);
+                rest.count = None;
+                let mut told = self.told(&rest);
+                told.insert(0, counted(count, order, kind, locale));
+                out.push(texts.cond_but(told.join(" ")));
+                continue;
+            }
             let what = match without {
                 Without::Objects(all) => {
                     let in_one = |id: &ObjectId| all.iter().any(|of| index.contains(*of, *id));
@@ -1081,6 +1118,36 @@ impl Rules<'_> {
             let condition = Missing::Condition(part.clone());
             self.note(progress + 4, Misunderstanding::Object(condition));
             return None;
+        }
+        // `alles außer den Bildern nach Archiv`: the place a set goes to is
+        // not part of it.
+        let places: Vec<ObjectId> = action
+            .parameters
+            .iter()
+            .filter(|p| !p.many && p.kinds.iter().any(|kind| kind == COLLECTION))
+            .filter_map(|p| arguments.iter().find(|a| a.name == p.name))
+            .filter_map(|argument| match argument.value {
+                Value::Object(id) => Some(id),
+                _ => None,
+            })
+            .collect();
+        for argument in &mut arguments {
+            if !matches!(argument.value, Value::List(_)) {
+                continue;
+            }
+            let mut objects = Vec::new();
+            objects_in(&argument.value, &mut objects);
+            let described = draft
+                .sets
+                .iter()
+                .any(|(set, _)| objects.iter().all(|id| set.contains(id)));
+            if described && objects.iter().any(|id| places.contains(id)) {
+                objects.retain(|id| !places.contains(id));
+                if objects.is_empty() {
+                    return None;
+                }
+                argument.value = value_of(&Target::Objects(objects));
+            }
         }
         // A thing is not put into itself.
         let mut seen = Vec::new();

@@ -449,3 +449,34 @@ fn more_than_four_are_counted() {
     let found = plans(&fixture, "Öffne Einkauf");
     assert!(found.iter().all(|plan| plan.others == 0));
 }
+
+/// A number in an exception comes with its noun, and only that noun is changed.
+#[test]
+fn a_counted_exception_is_said_with_its_noun() {
+    for (language, goal, told) in [
+        (
+            "de-DE",
+            "Lösche alle bis auf die neueste Notiz",
+            "9 Notizen (ohne die neueste Notiz)",
+        ),
+        (
+            "de-DE",
+            "Lösche alles bis auf die drei neuesten Notizen",
+            "17 Objekte (ohne die neuesten 3 Notizen)",
+        ),
+        (
+            "en-US",
+            "Delete all but the newest note",
+            "9 notes (except the newest note)",
+        ),
+        (
+            "en-US",
+            "Delete everything but the newest three notes",
+            "17 objects (except the newest 3 notes)",
+        ),
+    ] {
+        let fixture = Fixture::with(language, CONDITIONS);
+        let plan = plans(&fixture, goal).remove(0);
+        assert!(plan.understanding.contains(told), "{}", plan.understanding);
+    }
+}

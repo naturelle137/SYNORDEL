@@ -76,6 +76,7 @@ A description of objects may be limited; limits combine, also with `und`:
 | `älter als eine Woche`, `seit zwei Wochen nicht geändert` | last changed before that |
 | `neuer als zwei Tage` | created since |
 | `außer X und Y`, `bis auf …`, `aber nicht …`, `all except …` | the described objects without these, each item a name, `die letzten drei` or a description |
+| `alle bis auf die neueste Notiz`, `all but the note X` | the noun of the exception names the set, here notes; exceptions of different kinds are refused. `alles`, `everything` and a whole kind (`außer den Bildern`) keep the set |
 | `ohne Schlagwort`, `ohne das Schlagwort X` | by tags |
 | `in Urlaub, die nicht in Archiv sind` | in one collection, not in another |
 | `die drei größten`, `die zwei kleinsten` | by content size; collections have none |
@@ -83,7 +84,8 @@ A description of objects may be limited; limits combine, also with `und`:
 A slot with such a word is read completely or not at all: no fuzzy name, no
 search for the words. The part not understood is named and nothing changes. The
 objects are chosen when the plan is made; what changes later is not caught.
-A set that nothing meets says so.
+A set that nothing meets says so. The collection a set goes to is not part of
+it (`alles außer den Bildern nach Archiv`).
 
 ## Large sets
 
@@ -116,7 +118,7 @@ and execution needs a mandate from the action service like everything else.
 ## Measured
 
 `tests/corpus/`: 326 German and 179 English goals, 190 mixed ones in
-`fresh.txt`, 54 about collections in `collections-*.txt`, 62 about conditions in
+`fresh.txt`, 54 about collections in `collections-*.txt`, 76 about conditions in
 `conditions-*.txt`; all have to be read as
 expected. Accuracy on goals the rules had
 never seen: 93 % (123 goals), 82 % (67 goals in freer words); of the 20 misses
