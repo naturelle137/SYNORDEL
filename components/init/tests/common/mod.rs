@@ -42,6 +42,7 @@ struct State {
     running: Cell<usize>,
     failures: RefCell<Vec<String>>,
     off: Cell<bool>,
+    boot_arguments: RefCell<Vec<(&'static str, i64)>>,
     changed: Notify,
 }
 
@@ -66,6 +67,11 @@ impl Machine {
             .borrow_mut()
             .insert(format!("component/{id}"), (program, starts.clone()));
         starts
+    }
+
+    /// What the command line gives every component.
+    pub fn boot_argument(&self, name: &'static str, value: i64) {
+        self.0.boot_arguments.borrow_mut().push((name, value));
     }
 
     pub fn functions(&self, functions: Vec<PciInfo>) {
@@ -172,6 +178,10 @@ impl Platform for Machine {
             }),
             _ => Err(StartError::Permanent("not in this machine".into())),
         }
+    }
+
+    fn boot_arguments(&self) -> Vec<(&'static str, i64)> {
+        self.0.boot_arguments.borrow().clone()
     }
 
     fn system(&self) -> Result<System, Error> {

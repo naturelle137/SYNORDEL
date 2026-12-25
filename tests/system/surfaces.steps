@@ -22,7 +22,11 @@ key x
 type "^"
 key enter
 wait-line "demo: line \"éà´x^\""
-hold h 800ms
+# A script's machine repeats no key by accident, only one held for long.
+hold j 800ms
+key enter
+wait-line "demo: line \"j\""
+hold h 11s
 wait-line "demo: repeated"
 key enter
 wait-line "demo: line \"hhhhh"

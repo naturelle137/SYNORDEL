@@ -34,7 +34,8 @@ Steps, separated by new lines or `;`, `#` starts a comment:
   again [30s]                           the same, then switched on with the same disks
   settle [10s]                          until the picture stays the same for 0.6 s
   key ctrl+space                        press keys together (names of a US keyboard)
-  hold ctrl+tab 500ms                   the same, held for this time
+  hold ctrl+tab 500ms                   the same, held for this time; a held key
+                                        repeats only after 10 s, unlike a user's
   type \"Grüße\"                          type text with the keyboard layout
   layout de | us                        layout for the following `type` steps
   move X Y                              pointer, in pixels

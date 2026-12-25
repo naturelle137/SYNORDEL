@@ -3,7 +3,6 @@
 mod common;
 
 use std::collections::BTreeMap;
-use std::time::Instant;
 
 use common::{DAY, Fixture, NOW, id, info, locale};
 use synordel_contracts::actions::{ActionDescriptor, Parameter};
@@ -680,10 +679,18 @@ fn fast_enough_for_every_key_press() {
     let whole = "Benenne Rechnung Turbine 42 in Rechnung Antrieb um";
     let mut worst = (0, String::new());
     let mut all = Vec::new();
+    // Processor time, so that a busy host does not count. It advances in steps
+    // of some milliseconds, hence the mean of several rounds.
+    let rounds = if cfg!(debug_assertions) { 1 } else { 16 };
+    let cost = |fixture: &Fixture, text: &str| {
+        let start = processor_time();
+        for _ in 0..rounds {
+            suggestions(fixture, text, "de-DE");
+        }
+        (processor_time() - start).as_micros() / rounds
+    };
     for end in whole.char_indices().map(|(at, _)| at).chain([whole.len()]) {
-        let start = Instant::now();
-        suggestions(&fixture, &whole[..end], "de-DE");
-        let time = start.elapsed().as_micros();
+        let time = cost(&fixture, &whole[..end]);
         all.push(time);
         if time > worst.0 {
             worst = (time, whole[..end].to_string());
@@ -696,9 +703,7 @@ fn fast_enough_for_every_key_press() {
         "protokoll",
         "lege rechnung schule 3 und brief küche 7 in arbeit",
     ] {
-        let start = Instant::now();
-        suggestions(&fixture, text, "de-DE");
-        let time = start.elapsed().as_micros();
+        let time = cost(&fixture, text);
         println!("{time} us: {text}");
         all.push(time);
         if time > worst.0 {

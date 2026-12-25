@@ -285,6 +285,14 @@ fn read_file(volume: &Volume, name: &str) -> Result<Vec<u8>> {
     Ok(data)
 }
 
+/// The command line of the image.
+pub fn command_line(image: &Path) -> Result<String> {
+    with_partition(image, |volume| {
+        let file = read_file(volume, CONFIG)?;
+        Ok(parse_config(&file)?.command_line.to_owned())
+    })
+}
+
 /// Replaces the command line of an existing image.
 pub fn set_command_line(image: &Path, command_line: &str) -> Result<()> {
     with_partition(image, |volume| {

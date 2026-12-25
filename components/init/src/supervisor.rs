@@ -235,6 +235,12 @@ impl Manager {
             name: "locale".into(),
             value: Value::Text(self.language().into()),
         });
+        for (name, number) in self.platform.boot_arguments() {
+            startup.arguments.push(Property {
+                name: name.into(),
+                value: Value::Int(number),
+            });
+        }
         for grant in &spec.grants {
             let capability = match grant.kind {
                 // Opened through `Host.connect` when the component wants it.

@@ -814,6 +814,12 @@ impl Desktop {
         Ok(())
     }
 
+    /// Least delay before a key repeats, whatever the user has set. For
+    /// machines that scripts type into.
+    pub fn set_key_repeat_floor(&mut self, delay: u32) {
+        self.keys.repeat_floor = Duration::from_millis(delay.into());
+    }
+
     /// Unknown layouts are replaced by the one for the language, then the
     /// present one stays.
     pub fn set_locale(&mut self, locale: &str, keymap: &str) {

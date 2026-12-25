@@ -146,6 +146,16 @@ impl Platform for Kernel {
         }
     }
 
+    fn boot_arguments(&self) -> Vec<(&'static str, i64)> {
+        // Only scripts set it: keys that repeat only when held this long.
+        let floor = self.boot.option("key-repeat-floor");
+        let floor = floor.and_then(|value| value.parse::<u32>().ok());
+        floor
+            .map(|ms| ("keys.repeat_floor", i64::from(ms)))
+            .into_iter()
+            .collect()
+    }
+
     fn system(&self) -> Result<System, Error> {
         let stats = system::stats(&self.boot.authority)?;
         let processors = system::processors(&self.boot.authority)?;

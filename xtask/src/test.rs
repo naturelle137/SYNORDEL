@@ -9,6 +9,8 @@
 //! - `system`: the tests of `components/testsuite` in the running system, then
 //!   one boot for every script in `tests/system/*.steps` (steps of `cargo
 //!   xtask shot`)
+//!
+//! `test system notes` runs one boot of a suite, `test storage` a whole one.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -70,8 +72,10 @@ pub struct Options {
     compile: compile::Options,
     #[command(flatten)]
     machine: MachineOptions,
-    /// Default: all.
-    suites: Vec<Suite>,
+    /// Suites (loader, core, abi, storage, system), each optionally followed
+    /// by names of its boots, such as `system notes`; default: all.
+    #[arg(value_name = "SUITE [NAME]")]
+    selection: Vec<String>,
     /// Time limit for one boot in seconds, without the firmware.
     #[arg(long, default_value_t = 60)]
     timeout: u64,
@@ -128,7 +132,28 @@ enum Outcome {
     Skipped,
 }
 
+/// Which suites to run, and of each which boots; no names = all of them.
+fn select(words: &[String]) -> Result<Vec<(Suite, Vec<String>)>> {
+    let mut chosen: Vec<(Suite, Vec<String>)> = Vec::new();
+    for word in words {
+        match (Suite::from_str(word, false), chosen.last_mut()) {
+            (Ok(suite), _) => chosen.push((suite, Vec::new())),
+            (Err(_), Some((_, names))) => names.push(word.clone()),
+            (Err(_), None) => {
+                bail!("`{word}` is no suite, expected loader, core, abi, storage or system")
+            }
+        }
+    }
+    if chosen.is_empty() {
+        let all = Suite::value_variants().iter();
+        chosen = all.map(|&suite| (suite, Vec::new())).collect();
+    }
+    Ok(chosen)
+}
+
 pub fn test(options: &Options) -> Result<()> {
+    // Mistakes are reported before anything is compiled.
+    let selection = select(&options.selection)?;
     let image = options.machine.image(&options.compile)?;
     let directory = paths::output().join("test");
     fs::create_dir_all(&directory)?;
@@ -137,18 +162,25 @@ pub fn test(options: &Options) -> Result<()> {
         image,
         directory,
         boots: Vec::new(),
+        wanted: Vec::new(),
+        offered: Vec::new(),
     };
-    let suites = match options.suites.as_slice() {
-        [] => Suite::value_variants(),
-        chosen => chosen,
-    };
-    for suite in suites {
+    for (suite, names) in selection {
+        runner.wanted = names;
+        runner.offered.clear();
         match suite {
             Suite::Loader => runner.loader(),
             Suite::Core => runner.core(),
             Suite::Abi => runner.abi(),
             Suite::Storage => runner.storage(),
             Suite::System => runner.system()?,
+        }
+        if let Some(name) = missing(&runner.wanted, &runner.offered) {
+            let suite = format!("{suite:?}").to_lowercase();
+            bail!(
+                "the suite {suite} has no `{name}`, only {}",
+                runner.offered.join(", ")
+            );
         }
     }
 
@@ -185,6 +217,20 @@ struct Runner<'a> {
     image: PathBuf,
     directory: PathBuf,
     boots: Vec<Boot>,
+    /// Names chosen from the running suite; empty = all.
+    wanted: Vec<String>,
+    /// Names the running suite has.
+    offered: Vec<String>,
+}
+
+/// Whether the name is to run.
+fn is_wanted(wanted: &[String], name: &str) -> bool {
+    wanted.is_empty() || wanted.iter().any(|own| own == name)
+}
+
+/// The first chosen name that the suite does not have.
+fn missing<'a>(wanted: &'a [String], offered: &[String]) -> Option<&'a String> {
+    wanted.iter().find(|name| !offered.contains(name))
 }
 
 impl Runner<'_> {
@@ -200,6 +246,10 @@ impl Runner<'_> {
         name: &str,
         run: impl FnOnce(&Self, &mut String) -> Result<()>,
     ) {
+        self.offered.push(name.to_owned());
+        if !is_wanted(&self.wanted, name) {
+            return;
+        }
         let boot = self.run(suite, name, run);
         self.boots.push(boot);
     }
@@ -213,7 +263,7 @@ impl Runner<'_> {
         let start = Instant::now();
         let mut log = String::new();
         let mut result = run(self, &mut log);
-        let tests: Vec<Report> = log.lines().filter_map(parse_report).collect();
+        let tests: Vec<Report> = reports(&log).collect();
         let failed = tests
             .iter()
             .filter(|test| test.outcome == Outcome::Failed)
@@ -274,7 +324,7 @@ impl Runner<'_> {
             Ok(())
         })?;
         ensure!(
-            log.lines().any(|line| parse_report(line).is_some()),
+            reports(log).next().is_some(),
             "the guest has reported no tests"
         );
         Ok(())
@@ -371,6 +421,10 @@ impl Runner<'_> {
                 .and_then(|name| name.to_str())
                 .context("script name is not UTF-8")?
                 .to_owned();
+            self.offered.push(name.clone());
+            if !is_wanted(&self.wanted, &name) {
+                continue;
+            }
             let text = fs::read_to_string(&path)?;
             // One after the other: they compile, and share what they compile.
             let image = shot::Changes::read(&text).apply(
@@ -661,6 +715,29 @@ fn print(boot: &Boot, title: &str, log: &str) {
     }
 }
 
+/// Every result in the log. A line that was never finished has the next one
+/// glued to it, so each timestamp of the kernel starts a line of its own.
+fn reports(log: &str) -> impl Iterator<Item = Report> {
+    log.lines().flat_map(split_glued).filter_map(parse_report)
+}
+
+fn split_glued(line: &str) -> impl Iterator<Item = &str> {
+    let starts = line.match_indices('[').map(|(at, _)| at);
+    let mut cuts: Vec<usize> = starts.filter(|&at| is_timestamp(&line[at..])).collect();
+    cuts.insert(0, 0);
+    cuts.push(line.len());
+    (1..cuts.len()).map(move |i| &line[cuts[i - 1]..cuts[i]])
+}
+
+/// `[    1.000002] `, as `core/src/log.rs` writes it.
+fn is_timestamp(text: &str) -> bool {
+    let digits = |text: &str| !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit());
+    text.strip_prefix('[')
+        .and_then(|text| text.split_once("] "))
+        .and_then(|(time, _)| time.trim_start().split_once('.'))
+        .is_some_and(|(seconds, micros)| digits(seconds) && micros.len() == 6 && digits(micros))
+}
+
 /// `… test <name> ... ok | FAILED: <reason> | skipped: <reason>`
 fn parse_report(line: &str) -> Option<Report> {
     let (head, result) = line.split_once(" ... ")?;
@@ -695,7 +772,49 @@ mod tests {
     }
 
     #[test]
-    fn reports() {
+    fn one_boot_can_be_chosen() {
+        let words =
+            |text: &str| -> Vec<String> { text.split_whitespace().map(str::to_owned).collect() };
+        assert_eq!(
+            select(&words("system notes speed core")).unwrap(),
+            [
+                (Suite::System, words("notes speed")),
+                (Suite::Core, Vec::new())
+            ]
+        );
+        assert_eq!(select(&[]).unwrap().len(), Suite::value_variants().len());
+        assert!(select(&words("notes")).is_err());
+        assert!(is_wanted(&[], "notes"));
+        assert!(is_wanted(&words("notes"), "notes"));
+        assert!(!is_wanted(&words("notes"), "apps"));
+        let offered = words("apps notes");
+        assert_eq!(missing(&words("notes"), &offered), None);
+        assert_eq!(missing(&words("notes nots"), &offered).unwrap(), "nots");
+    }
+
+    #[test]
+    fn a_result_glued_to_an_unfinished_line_counts() {
+        let names = |log: &str| -> Vec<String> { reports(log).map(|r| r.name).collect() };
+        for log in [
+            "[    1.000000] a: reading ... [    1.000001] b: test one ... ok",
+            "[    1.000000] a: test cut ... [12345.000001] b: test one ... ok",
+            "[    1.000000] a: test cut ... o[    1.000001] b: test one ... ok",
+            "loader: half[    1.000001] b: test one ... ok",
+        ] {
+            assert_eq!(names(log), ["one"], "{log}");
+        }
+        // The unfinished line comes second.
+        let log = "[    1.000000] b: test one ... ok[    1.000001] a: half a li";
+        assert_eq!(names(log), ["one"]);
+        let log = "[    1.0000] b: test one ... FAILED: got [3] ... ok";
+        let report: Vec<Report> = reports(log).collect();
+        assert_eq!(report.len(), 1);
+        assert_eq!(report[0].outcome, Outcome::Failed);
+        assert_eq!(report[0].detail, "got [3] ... ok");
+    }
+
+    #[test]
+    fn single_reports() {
         let report = |line| parse_report(line).map(|r| (r.name, r.outcome, r.detail));
         assert_eq!(
             report("[0.12] core: test mm::frames ... ok"),

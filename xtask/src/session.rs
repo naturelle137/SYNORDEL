@@ -19,6 +19,24 @@ use crate::{compile, paths, qemu};
 
 const POLL: Duration = Duration::from_millis(10);
 
+/// Nobody types into these machines, scripts do. A guest that is late sees the
+/// release of a key late and would repeat it ("erstelleee"), so keys repeat
+/// only when they are held for longer than this, see the step `hold`.
+const REPEAT_FLOOR: &str = "key-repeat-floor=10000";
+
+/// The command line of a machine that a script controls.
+fn scripted(command_line: &str) -> String {
+    let mut words: Vec<&str> = command_line.split_whitespace().collect();
+    // An image that was taken from a session has the word already.
+    if !words
+        .iter()
+        .any(|word| word.starts_with("key-repeat-floor="))
+    {
+        words.push(REPEAT_FLOOR);
+    }
+    words.join(" ")
+}
+
 /// First line of the loader.
 pub const LOADER: &str = "loader: Synordel loader";
 
@@ -133,9 +151,11 @@ impl Session {
         let system = directory.join("system.img");
         fs::copy(&options.image, &system)
             .with_context(|| format!("cannot copy {}", options.image.display()))?;
-        if let Some(command_line) = &options.command_line {
-            image::set_command_line(&system, command_line)?;
-        }
+        let command_line = match &options.command_line {
+            Some(command_line) => command_line.clone(),
+            None => image::command_line(&system)?,
+        };
+        image::set_command_line(&system, &scripted(&command_line))?;
         let data = match &options.data {
             Some(path) => path.clone(),
             None => directory.join("data.img"),
@@ -593,6 +613,15 @@ mod tests {
         let mut text = String::new();
         assert_eq!(clean(b"a\xffb", &mut text), 3);
         assert_eq!(text, "ab");
+    }
+
+    #[test]
+    fn scripts_do_not_repeat_keys_by_accident() {
+        assert_eq!(scripted(""), REPEAT_FLOOR);
+        let once = scripted("test=system");
+        assert_eq!(once, format!("test=system {REPEAT_FLOOR}"));
+        assert_eq!(scripted(&once), once);
+        assert_eq!(scripted("key-repeat-floor=0"), "key-repeat-floor=0");
     }
 
     #[test]

@@ -10,7 +10,7 @@ the details; outside of the distrobox put `scripts/dev` in front.
 | `image` | system disk `<target>/synordel/system.img`; `--previous OLD.img --generation 2` adds a fallback generation |
 | `data FILE` | empty data disk, never overwrites |
 | `run` | window with the current sources, data disk kept in `build/vm/` |
-| `test [loader\|core\|abi\|storage\|system]` | boots in QEMU, summary in `<target>/synordel/test/summary.json` |
+| `test [SUITE [NAME…]]…` | boots in QEMU (loader, core, abi, storage, system; `test system notes` runs one script), summary in `<target>/synordel/test/summary.json` |
 | `shot` | boots without a window, plays a script, saves PNG pictures and the serial log |
 | `bench` | start times and measurements of the guest |
 
@@ -36,6 +36,10 @@ host, too, only later. The firmware can end in an endless loop there (reason:
 `FIRMWARE_LIMIT` in `src/session.rs`). Every command notices this after a minute
 and starts the machine again; time limits of tests begin with the first line of
 the loader.
+
+A late guest also sees the release of a key late and would repeat it. Scripted
+machines therefore get `key-repeat-floor=10000`: `hold` repeats only when
+longer than 10 s, `type` and `key` never.
 
 KVM is used if `/dev/kvm` is accessible, else software emulation (`--accel`).
 `OVMF_CODE` and `OVMF_VARS` override the search for the firmware.
