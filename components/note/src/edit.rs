@@ -27,6 +27,20 @@ pub fn replace_whole(document: &mut Document, text: &str) {
     document.select(TextSelection::at(caret));
 }
 
+/// Byte at the end of a line counted from 1; the end of the text if there are
+/// not so many.
+pub fn end_of_line(text: &str, line: i64) -> usize {
+    let skipped = usize::try_from(line.saturating_sub(1)).unwrap_or(0);
+    let mut start = 0;
+    for _ in 0..skipped {
+        match text[start..].find('\n') {
+            Some(at) => start += at + 1,
+            None => return text.len(),
+        }
+    }
+    start + text[start..].find('\n').unwrap_or(text.len() - start)
+}
+
 /// Whole lines that the selection touches.
 fn lines(document: &Document, text: &str) -> Range<usize> {
     let range = document.selection().range();
@@ -212,6 +226,14 @@ mod tests {
         let mut empty = document("", 0);
         toggle(&mut empty, Kind::Item);
         assert_eq!((empty.text().as_str(), empty.selection().caret), ("- ", 2));
+    }
+
+    #[test]
+    fn ends_of_lines() {
+        let text = "ab\n\nä\n";
+        for (line, end) in [(-3, 2), (1, 2), (2, 3), (3, 6), (4, 7), (99, 7)] {
+            assert_eq!(end_of_line(text, line), end, "{line}");
+        }
     }
 
     #[test]

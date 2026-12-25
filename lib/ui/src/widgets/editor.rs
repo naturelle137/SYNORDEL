@@ -702,6 +702,8 @@ impl<M: Clone + 'static> Widget<M> for EditorView<M> {
         let document = self.buffer.read();
         state.selection = document.selection();
         state.revision = document.revision();
+        // A new editor that begins somewhere shows the place.
+        state.show_caret = state.selection.caret > 0;
     }
 
     fn update(&self, old: &Self, state: &mut EditorState, _: &mut UpdateCx<'_>) -> bool {
