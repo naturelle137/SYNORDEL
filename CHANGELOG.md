@@ -5,6 +5,14 @@ publishes it as release notes. Only what a user notices.
 
 ## Unreleased
 
+- Goals understand conditions, in German and English: “all notes older than a
+  week”, “everything except the pictures”, “the three largest objects”, “notes
+  without a tag”, “pictures in Holiday that are not in Archive”.
+- A goal can change more than eight objects. The plan says how many and which
+  condition, lists them on request, and one undo takes everything back.
+- If part of a condition is not understood, nothing happens and Synordel says
+  which part.
+- Undo no longer stops halfway after a goal that created several objects.
 - A program that misbehaves can no longer bring the system to a standstill: one
   that computes without end leaves the services a share of the processor,
   background work stays in the background, and nothing lets it take much more

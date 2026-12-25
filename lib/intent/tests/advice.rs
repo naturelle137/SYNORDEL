@@ -703,6 +703,9 @@ fn fast_enough_for_every_key_press() {
         "Öffne Xylofon",
         "protokoll",
         "lege rechnung schule 3 und brief küche 7 in arbeit",
+        "Lösche alle Notizen älter als eine Woche",
+        "Lösche die drei größten Objekte",
+        "Lösche alle Notizen ohne Schlagwort außer Rechnung Turbine 42",
     ] {
         let time = cost(&fixture, text);
         println!("{time} us: {text}");

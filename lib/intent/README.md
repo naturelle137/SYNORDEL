@@ -8,6 +8,7 @@ nothing here changes anything.
 |---|---|
 | `phrase`, `catalogue` | phrases of all actions, matched against the words of a goal |
 | `reference` | words to objects: names, `die letzte Notiz`, `alles über Rom`, `diese` |
+| `sets` | conditions: older, newer, without, except |
 | `moments`, `calc` | time expressions; calculator and units |
 | `rules` | readings of a goal, the best one wins; steps joined by `und`, `dann` |
 | `advice` | suggestions while typing, reasons when nothing is understood |
@@ -60,13 +61,37 @@ is refused.
 A description of a set is taken literally if the action changes something: the
 name of the collection fits but for its form (no typing errors), names have the
 whole word, and what was found by content makes the plan a guess. What stands
-behind a name counts, too: `Einkauf zu Weihnachten` is not any `Einkauf`. A
-sentence counts what it does not name; only irreversible actions name up to 20
-objects. `Intent.items` lists all objects of a step (at most 200).
+behind a name counts, too: `Einkauf zu Weihnachten` is not any `Einkauf`.
 
 Content counts for a change only with whole words but for their endings
 (`Query.whole_words`): `über Rom` is not `Stromrechnung`. Names also count if a
 word begins them (`Romreise`).
+
+## Conditions
+
+A description of objects may be limited; limits combine, also with `und`:
+
+| Says | Meaning |
+|---|---|
+| `älter als eine Woche`, `seit zwei Wochen nicht geändert` | last changed before that |
+| `neuer als zwei Tage` | created since |
+| `außer X und Y`, `bis auf …`, `aber nicht …`, `all except …` | the described objects without these, each item a name, `die letzten drei` or a description |
+| `ohne Schlagwort`, `ohne das Schlagwort X` | by tags |
+| `in Urlaub, die nicht in Archiv sind` | in one collection, not in another |
+| `die drei größten`, `die zwei kleinsten` | by content size; collections have none |
+
+A slot with such a word is read completely or not at all: no fuzzy name, no
+search for the words. The part not understood is named and nothing changes. The
+objects are chosen when the plan is made; what changes later is not caught.
+A set that nothing meets says so.
+
+## Large sets
+
+Up to 8 objects are named; beyond that a sentence gives their number and
+condition, and `Intent.objects` lists them page by page. An action for one
+object is repeated for each, at most 100 times; a goal holds at most 200 steps.
+All steps of a plan are undone together. Irreversible actions name up to 20
+objects.
 
 Collections:
 
@@ -90,15 +115,15 @@ and execution needs a mandate from the action service like everything else.
 
 ## Measured
 
-`tests/corpus/`: 320 German and 178 English goals, 189 mixed ones in
-`fresh.txt`, 32 about collections in `collections-*.txt`; all have to be read as
+`tests/corpus/`: 326 German and 179 English goals, 190 mixed ones in
+`fresh.txt`, 54 about collections in `collections-*.txt`, 62 about conditions in
+`conditions-*.txt`; all have to be read as
 expected. Accuracy on goals the rules had
 never seen: 93 % (123 goals), 82 % (67 goals in freer words); of the 20 misses
 11 were refused, 6 would have made a wrong reversible change. Measure a new
 claim with new goals.
 
-`suggest` with 10,000 objects: median 2.4 ms, at most 3.6 ms (release build).
+`suggest` with 10,000 objects: median 0.3 ms, at most 0.7 ms (release build), conditions included.
 
-Not understood, on purpose or not yet: conditions (`falls`), comparisons
-(`älter als ein Jahr`), exceptions (`alle außer`), recurring goals, numbers of
-objects above 8 for actions that take one object at a time.
+Not understood, on purpose or not yet: conditions on the action (`falls`),
+`ohne` with anything but tags, `außer X in Y`, recurring goals.

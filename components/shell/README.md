@@ -49,7 +49,8 @@ component is started, and after a restart of the compositor.
 A single plan runs at once if its confidence is 90 or more and it either
 changes nothing or is one reversible step with at most three objects.
 Everything else is shown first; a plan with an irreversible step needs
-Ctrl+Enter or its button. The steps
+Ctrl+Enter or its button. A plan of more than eight steps is one line, its
+sentence; the objects are listed on request (`Intent.objects`). The steps
 `object.open` and `component.open` are done by the shell, which shows a view
 that is open already. The last 50 goals are in an object of kind
 `system/goals`.
