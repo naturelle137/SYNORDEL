@@ -44,8 +44,9 @@ pub struct Options {
     /// Default: KVM if available.
     #[arg(long)]
     accel: Option<Accel>,
-    #[arg(long, default_value = "gtk")]
-    display: Display,
+    /// Default: `sdl` if QEMU has it, else `gtk`.
+    #[arg(long)]
+    display: Option<Display>,
     /// Without network adapter. Otherwise the machine reaches the network of
     /// the host.
     #[arg(long)]
@@ -104,7 +105,7 @@ pub fn run(options: &Options) -> Result<()> {
         memory_mib: options.memory,
         size: options.size,
         video: Video::Virtio,
-        display: options.display,
+        display: options.display.unwrap_or_else(Display::of_host),
         terminal: true,
         exit_on_reset: false,
         devices: Vec::new(),

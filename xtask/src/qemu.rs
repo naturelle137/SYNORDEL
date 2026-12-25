@@ -46,6 +46,31 @@ pub enum Display {
     None,
 }
 
+impl Display {
+    /// SDL if this QEMU has it: its window can be made smaller again. The GTK
+    /// window never gets smaller than the picture of the guest.
+    pub fn of_host() -> Self {
+        window(&help("-display"))
+    }
+}
+
+fn window(help: &str) -> Display {
+    if help.lines().any(|line| line.trim() == "sdl") {
+        Display::Sdl
+    } else {
+        Display::Gtk
+    }
+}
+
+/// What QEMU lists for `<option> help`; empty if it cannot be asked.
+fn help(option: &str) -> String {
+    Command::new("qemu-system-x86_64")
+        .args([option, "help"])
+        .output()
+        .map(|output| String::from_utf8_lossy(&output.stdout).into_owned())
+        .unwrap_or_default()
+}
+
 /// Where the sound of the machine goes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Sound {
@@ -60,11 +85,7 @@ pub enum Sound {
 impl Sound {
     /// The host's own sound server if this QEMU can reach one, else nowhere.
     pub fn of_host() -> Self {
-        let help = Command::new("qemu-system-x86_64")
-            .args(["-audiodev", "help"])
-            .output()
-            .map(|output| String::from_utf8_lossy(&output.stdout).into_owned())
-            .unwrap_or_default();
+        let help = help("-audiodev");
         let runtime = env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from);
         let socket = |name: &str| runtime.as_ref().is_some_and(|dir| dir.join(name).exists());
         let pulse = env::var_os("PULSE_SERVER").is_some() || socket("pulse/native");
@@ -478,5 +499,12 @@ mod tests {
             backend("Available audio drivers:\nnone\nwav\n", true, true),
             "none"
         );
+    }
+
+    #[test]
+    fn the_window_is_one_that_can_shrink_if_there_is_one() {
+        let both = "Available display backend types:\nnone\ngtk\nsdl\n";
+        assert_eq!(window(both), Display::Sdl);
+        assert_eq!(window("none\ngtk\n"), Display::Gtk);
     }
 }
