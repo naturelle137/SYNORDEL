@@ -48,6 +48,12 @@ Done when: "Notizen über Urlaub" finds a note that never says "Urlaub"; goals
 of a fresh, never tuned test set are understood at least at 95 %, wrong
 changes below 1 %; with intelligence off nothing else is missing.
 
+Bets, independent of models:
+
+- #27 Synordel remembers: reminders by goal, all open tasks in one place.
+- #28 A context at a glance: tiles show text, picture and what is left to do.
+- #29 Notes that connect: links to objects and pictures inside of the text.
+
 ## v0.4.0 Semantic system
 
 - Semantic graph: derived relations with origin, model version, confidence;

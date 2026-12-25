@@ -215,6 +215,8 @@ pub struct State {
     pub requests: Vec<Request>,
     /// Pictures for the tiles of images.
     pub previews: BTreeMap<ObjectId, Preview>,
+    /// How far the plane is moved, logical pixels.
+    pub pan: (i32, i32),
     /// Objects selected on the plane.
     pub selected: Vec<ObjectId>,
     /// Logical size of the plane.

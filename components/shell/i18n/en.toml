@@ -66,6 +66,7 @@ volatile = "Objects are in memory only"
 power = "Shut down and restart"
 
 [menu]
+size = "Size"
 open = "Open"
 rename = "Rename …"
 more = "More actions"
@@ -269,3 +270,15 @@ state = "State"
 address = "Address"
 time = "Clock"
 open = "Network settings"
+
+[size]
+small = "Small"
+medium = "Medium"
+large = "Large"
+
+[tasks]
+done = "{done} of {total} done"
+
+[preview]
+failed = "No preview"
+empty = "Empty"

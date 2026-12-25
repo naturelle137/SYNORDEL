@@ -10,6 +10,10 @@ publishes it as release notes. Only what a user notices.
   You can end a connection there or take a program's network access away, also
   after a restart. Ask "wer war im Netz" to open it; the console knows `netz`
   and `verbindungen`.
+- Make a tile on the desktop larger (drag its edge, Ctrl+Shift+arrows, or
+  "Size" in its menu) and see what is in it: the text of a note, the picture,
+  the first objects of a collection, or "3 of 9 done" with the open tasks.
+  What you type in a note is on its tile right away.
 - Pictures, texts and files from your PC become objects: put them into the
   folder `Synordel-Austausch`, which `synordel-vm` creates, and import them in
   the object space or by saying "importiere alle Bilder". What is there already

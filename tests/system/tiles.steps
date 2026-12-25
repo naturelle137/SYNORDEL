@@ -1,0 +1,88 @@
+# Larger tiles: dragged, by keyboard and from the menu, their content, taken
+# back like a movement, and the same after a restart and a power cut.
+wait-line "synordel: desktop ready" 60s
+settle
+key esc
+settle
+screenshot 01-first
+
+# ---- the welcome note: away from the others, then dragged at its corner
+drag 180 96 620 96
+wait 300ms
+drag 766 122 926 322
+wait-line "a tile is 400 x 256"
+settle
+screenshot 02-note
+
+# ---- the picture and the collection, too
+drag 180 176 1020 96
+wait 300ms
+drag 1166 122 1246 322
+wait-line "a tile is 320 x 256"
+drag 180 336 180 496
+wait 300ms
+drag 326 522 426 682
+wait-line "a tile is 344 x 216"
+settle
+screenshot 03-content
+
+# ---- by keyboard, taken back like a movement
+click 180 256
+key ctrl+shift+down
+key ctrl+shift+down
+key ctrl+shift+down
+key ctrl+shift+down
+wait-line "a tile is 240 x 88"
+key ctrl+y
+settle
+screenshot 04-undone-one-step
+
+# ---- from the menu: large
+click 180 256 right
+wait 300ms
+key down
+key down
+key down
+key down
+key right
+key down
+key down
+key down
+key enter
+wait-line "a tile is 480 x 360"
+settle
+screenshot 05-from-menu
+
+# ---- what is typed into the open note is on its tile before it is a version
+click 200 260 left
+click 200 260 left
+wait 1500ms
+key ctrl+alt+right
+wait 800ms
+type "- [ ] Blumen gießen"
+key enter
+wait 1s
+screenshot 06-typed
+key alt+f4
+wait 1s
+settle
+screenshot 07-closed
+
+# ---- the same after switching off and on, and after a power cut
+click 28 772
+wait 700ms
+key down
+key down
+key enter
+wait 1s
+click 786 382
+again
+wait-line "synordel: desktop ready" 60s
+wait-seen "a tile is 480 x 360"
+settle
+screenshot 08-after-restart
+cut-power
+wait-line "synordel: desktop ready" 60s
+wait-seen "a tile is 480 x 360"
+settle
+screenshot 09-after-power-cut
