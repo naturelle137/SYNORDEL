@@ -561,12 +561,23 @@ impl Suite {
         const LEFT: u32 = 0x00c0_3020;
         const RIGHT: u32 = 0x0020_40c0;
         const INNER: u32 = 0x00f0_f0f0;
-        let display = self
-            .startup
-            .connect::<Display>("display")
-            .await
-            .map_err(text)?;
-        let mode = display.mode().await.map_err(text)?;
+        // The one that owns the screen: the virtio driver if it has a device.
+        let preferred = match self.startup.connect::<Display>("display-virtio").await {
+            Ok(display) => display.mode().await.ok().map(|mode| (display, mode)),
+            Err(_) => None,
+        };
+        let (display, mode) = match preferred {
+            Some(found) => found,
+            None => {
+                let display = self
+                    .startup
+                    .connect::<Display>("display")
+                    .await
+                    .map_err(text)?;
+                let mode = display.mode().await.map_err(text)?;
+                (display, mode)
+            }
+        };
         let (width, height) = (mode.width as usize, mode.height as usize);
         // Longer rows than necessary.
         let stride = width * 4 + 64;
