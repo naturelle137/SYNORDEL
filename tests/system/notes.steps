@@ -73,7 +73,8 @@ screenshot 08-ended
 key enter
 wait 700ms
 screenshot 09-back
-wait-line " saved" 20s
+# Saved on return, or, on a busy host, by the pause before the end.
+wait-seen "version 5 saved" 20s
 
 # ---- the store ends: the next text waits for it and is kept
 key ctrl+space

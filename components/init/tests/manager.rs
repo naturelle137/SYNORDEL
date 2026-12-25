@@ -83,6 +83,20 @@ fn services_start_when_they_are_needed() {
 }
 
 #[test]
+fn components_start_with_the_arguments_of_the_command_line() {
+    block_on(async {
+        let machine = Machine::new();
+        machine.boot_argument("keys.repeat_floor", 10_000);
+        machine.program("desktop", |startup| async move {
+            let floor = startup.argument("keys.repeat_floor");
+            i32::from(floor != Some(&Value::Int(10_000)))
+        });
+        let manager = machine.start(vec![component("desktop")]);
+        assert_eq!(manager.run_to_end("desktop").await, Some(End::Exited(0)));
+    });
+}
+
+#[test]
 fn only_declared_grants_are_connected() {
     block_on(async {
         let machine = Machine::new();

@@ -38,6 +38,7 @@ capabilities. Contracts: `startup.sidl` (its line to each component),
 |---|---|
 | `lang=en` | texts of `Components` in English for clients that have not chosen |
 | `test=system` | run the component `testsuite`, end with its result (test images) |
+| `key-repeat-floor=MS` | a held key repeats only after this long, whatever the settings say; every component gets `keys.repeat_floor`. For machines that scripts type into |
 
 ## Tests
 
