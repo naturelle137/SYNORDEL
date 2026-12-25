@@ -103,7 +103,10 @@ async fn choose_first(app: &mut Live<Note>, system: &System, typed: &str) {
 fn a_choice_links_and_grants_exactly_one_object() {
     block_on(async {
         let (system, service) = system().await;
-        let plan = system.store.add("text/plain", "Pflanzplan", "Lavendel").await;
+        let plan = system
+            .store
+            .add("text/plain", "Pflanzplan", "Lavendel")
+            .await;
         let other = system.store.add("text/plain", "Geheim", "x").await;
         let note = system.store.add("text/note", "Garten", "Siehe").await;
         let inner = system.clone();

@@ -211,7 +211,10 @@ impl Document {
 
     /// The units of a paragraph.
     pub(crate) fn atoms_in(&self, paragraph: &str) -> Vec<Atom> {
-        self.atoms.as_ref().map(|atoms| atoms(paragraph)).unwrap_or_default()
+        self.atoms
+            .as_ref()
+            .map(|atoms| atoms(paragraph))
+            .unwrap_or_default()
     }
 
     /// The unit that `at` lies inside of, as a range of the text.
@@ -289,8 +292,22 @@ impl Document {
                 anchor: shift(self.selection.anchor),
                 caret: shift(self.selection.caret),
             };
-            relocate(&mut self.undo, &mut self.undo_bytes, range.clone(), &old, &new, false);
-            relocate(&mut self.redo, &mut self.undo_bytes, range.clone(), &old, &new, true);
+            relocate(
+                &mut self.undo,
+                &mut self.undo_bytes,
+                range.clone(),
+                &old,
+                &new,
+                false,
+            );
+            relocate(
+                &mut self.redo,
+                &mut self.undo_bytes,
+                range.clone(),
+                &old,
+                &new,
+                true,
+            );
             self.splice(range, &new);
         }
         changed
@@ -1121,10 +1138,22 @@ mod tests {
         assert_eq!(document.step(2, Step::WordRight), 8);
         document.select(Selection::at(4));
         assert_eq!(document.selection(), Selection::at(2));
-        document.select(Selection { anchor: 4, caret: 9 });
+        document.select(Selection {
+            anchor: 4,
+            caret: 9,
+        });
         assert_eq!(document.selected_text(), "<Plan> ");
-        document.select(Selection { anchor: 9, caret: 4 });
-        assert_eq!(document.selection(), Selection { anchor: 9, caret: 2 });
+        document.select(Selection {
+            anchor: 9,
+            caret: 4,
+        });
+        assert_eq!(
+            document.selection(),
+            Selection {
+                anchor: 9,
+                caret: 2
+            }
+        );
         assert_eq!(document.around(words::Unit::Word, 5), 2..8);
         document.select(Selection::at(8));
         document.delete(Step::Left, NOW);
@@ -1147,7 +1176,11 @@ mod tests {
         assert!(document.pieces.len() > 1);
         assert_eq!(document.text(), text);
         let split: usize = document.pieces[0].text.len();
-        assert!(angles(&text).iter().all(|a| !(a.range.start < split && split < a.range.end)));
+        assert!(
+            angles(&text)
+                .iter()
+                .all(|a| !(a.range.start < split && split < a.range.end))
+        );
     }
 
     /// A unit that is renamed leaves every step of undo and redo as it was.

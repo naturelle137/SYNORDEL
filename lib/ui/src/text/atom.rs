@@ -30,7 +30,11 @@ pub(crate) struct Shown {
 }
 
 impl Shown {
-    pub fn new(source: &str, atoms: Vec<Atom>, mut suffix: impl FnMut(&Range<usize>) -> String) -> Self {
+    pub fn new(
+        source: &str,
+        atoms: Vec<Atom>,
+        mut suffix: impl FnMut(&Range<usize>) -> String,
+    ) -> Self {
         if atoms.is_empty() {
             return Self::default();
         }
@@ -110,7 +114,8 @@ impl Shown {
                 end = Some(source.end);
             }
         }
-        start.unwrap_or_else(|| self.source(range.start))..end.unwrap_or_else(|| self.source(range.end))
+        start.unwrap_or_else(|| self.source(range.start))
+            ..end.unwrap_or_else(|| self.source(range.end))
     }
 }
 
@@ -126,11 +131,9 @@ mod tests {
             range,
             label: label.into(),
         };
-        let shown = Shown::new(
-            source,
-            vec![atom(2..6, "Name"), atom(9..12, "Z")],
-            |_| String::new(),
-        );
+        let shown = Shown::new(source, vec![atom(2..6, "Name"), atom(9..12, "Z")], |_| {
+            String::new()
+        });
         assert_eq!(shown.text(source), "a Name b Z");
         assert_eq!(
             [0, 2, 4, 6, 9, 12].map(|at| shown.show(at)),

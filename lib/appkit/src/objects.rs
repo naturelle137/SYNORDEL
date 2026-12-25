@@ -67,6 +67,8 @@ pub fn relation_name(kind: &str, outward: bool, locale: Locale) -> String {
         ("about", true) => t.relation_about(),
         ("about", false) => t.relation_subject(),
         ("related", _) => t.relation_related(),
+        ("mentions", true) => t.relation_mentions(),
+        ("mentions", false) => t.relation_mentioned(),
         (kind, true) => return kind.into(),
         (kind, false) => return t.relation_back(kind),
     }

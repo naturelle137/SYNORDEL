@@ -700,7 +700,7 @@ fn a_chooser_takes_the_keys_that_choose() {
             .desktop
             .create_chooser(trusted.clone(), component, instance, anchor, size)
     };
-        assert_eq!(create(&mut stage, "shell", 2), None);
+    assert_eq!(create(&mut stage, "shell", 2), None);
     assert_eq!(create(&mut stage, "component-2", 3), None);
     let chooser = create(&mut stage, "component-2", 2).unwrap();
     stage.admit(chooser);

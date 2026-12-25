@@ -232,7 +232,12 @@ impl Objects {
         let summary = texts.duplicate_done(call.quote(&name));
         let store = self.store(call).await?;
         let mut places = Vec::new();
-        for parent in parents(&self.relations(call, id).await?, id) {
+        let relations = self.relations(call, id).await?;
+        // The links of the text stay links in the copy.
+        let mentions = relations
+            .iter()
+            .filter(|r| r.source == id && r.kind == "mentions");
+        for parent in parents(&relations, id) {
             if self.may_change(call, parent).await? {
                 places.push(parent);
             }
@@ -260,6 +265,11 @@ impl Objects {
                 transaction
                     .relate(&relation(copy, id, "derived-from", call.origin))
                     .await?;
+                for mention in mentions {
+                    let mut mention = mention.clone();
+                    mention.source = copy;
+                    transaction.relate(&mention).await?;
+                }
                 place(call, transaction, copy, None).await?;
                 Ok(Value::Object(copy))
             })

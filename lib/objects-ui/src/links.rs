@@ -146,7 +146,9 @@ pub fn sentence(text: &str, id: &ObjectId, longest: usize) -> Option<String> {
     let line_end = text[link.range.end..].find('\n');
     let line_end = line_end.map_or(text.len(), |at| link.range.end + at);
     let line = &text[line_start..line_end];
-    let body = crate::markup::line(line).text.min(link.range.start - line_start);
+    let body = crate::markup::line(line)
+        .text
+        .min(link.range.start - line_start);
     // The line as people see it, and where the link is in it.
     let before = plain(&line[body..link.range.start - line_start]);
     let after = plain(&line[link.range.end - line_start..]);
@@ -239,9 +241,6 @@ mod tests {
         let cut = sentence(&long, &id(2), 60).unwrap();
         assert!(cut.starts_with("… ") && cut.contains("Planung") && cut.ends_with('…'));
         assert!(cut.chars().count() <= 64, "{cut}");
-        assert_eq!(
-            sentence(&link, &id(2), 100).as_deref(),
-            Some("Planung")
-        );
+        assert_eq!(sentence(&link, &id(2), 100).as_deref(), Some("Planung"));
     }
 }

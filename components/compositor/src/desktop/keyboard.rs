@@ -157,7 +157,9 @@ impl Desktop {
         let Some(id) = self.focus else { return };
         let modifiers = self.keys.keyboard.modifiers();
         let now = self.now;
-        if let Some(chooser) = self.chooser_of(id).filter(|chooser| self.is_shown(*chooser))
+        if let Some(chooser) = self
+            .chooser_of(id)
+            .filter(|chooser| self.is_shown(*chooser))
             && chooses(&stroke, modifiers)
         {
             if !repeat {

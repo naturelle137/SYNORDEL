@@ -8,10 +8,10 @@ use core::time::Duration;
 use synordel_appkit::contracts::common::{ObjectId, Origin, Rect};
 use synordel_appkit::contracts::components::Components;
 use synordel_appkit::contracts::compositor::Chooser;
+use synordel_appkit::contracts::links::Links;
 use synordel_appkit::contracts::links::links::{
     self, Context, EventSender, LinksError, MentionedByResult, Reference, Target,
 };
-use synordel_appkit::contracts::links::Links;
 use synordel_appkit::contracts::storage::object_store::{self, Access};
 use synordel_appkit::contracts::storage::{ObjectInfo, ObjectStore, Query, Relation};
 use synordel_appkit::contracts::{Contract, Subscribers};
@@ -116,7 +116,12 @@ impl Shared {
     /// Records a grant; one that is there, also one the user made by hand,
     /// stays as it is.
     async fn grant(&self, source: ObjectId, target: ObjectId) -> Result<(), LinksError> {
-        if self.granted(source).await?.iter().any(|r| r.target == target) {
+        if self
+            .granted(source)
+            .await?
+            .iter()
+            .any(|r| r.target == target)
+        {
             return Ok(());
         }
         let relation = Relation {
@@ -163,9 +168,8 @@ impl Shared {
             ..Query::default()
         };
         let found = self.store().await?.query(&asked).await.map_err(failed)?;
-        let fits = |info: &ObjectInfo| {
-            info.id != source && is_offered(info) && wanted.covers(&info.name)
-        };
+        let fits =
+            |info: &ObjectInfo| info.id != source && is_offered(info) && wanted.covers(&info.name);
         let mut found: Vec<ObjectInfo> = found.into_iter().filter(|i| fits(i)).collect();
         if let Some(prefer) = prefer {
             match found.iter().position(|info| info.id == prefer) {
@@ -202,7 +206,11 @@ impl Shared {
             delegate: false,
         };
         let store = self.store().await.ok()?;
-        let object = store.open(info.id, access, "links").await.ok()?.into_client();
+        let object = store
+            .open(info.id, access, "links")
+            .await
+            .ok()?
+            .into_client();
         let text = content::text(&object, None, MAX_TEXT).await.ok()?;
         let draft = Draft::of(info).filter(|draft| draft.base == info.head);
         let drafted = draft.and_then(|draft| difference::apply(&text, &draft.change));
@@ -438,11 +446,7 @@ impl links::Server for Client {
         Ok(())
     }
 
-    async fn mentioned_by(
-        &self,
-        _: &Context,
-        skip: u32,
-    ) -> Result<MentionedByResult, LinksError> {
+    async fn mentioned_by(&self, _: &Context, skip: u32) -> Result<MentionedByResult, LinksError> {
         let source = self.document().await?;
         let referrers = self.shared.referrers(source).await?;
         let skip = skip as usize;

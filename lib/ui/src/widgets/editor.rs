@@ -373,13 +373,7 @@ struct View<'a, M> {
 
 impl<M> EditorView<M> {
     /// Shaped paragraph of `width` pixels.
-    fn layout_piece(
-        &self,
-        core: &mut Core,
-        document: &Document,
-        text: &str,
-        width: i32,
-    ) -> Shaped {
+    fn layout_piece(&self, core: &mut Core, document: &Document, text: &str, width: i32) -> Shaped {
         let mut looks = Vec::new();
         let atoms = document.atoms_in(text);
         for atom in &atoms {
@@ -1113,8 +1107,8 @@ impl<M: Clone + 'static> Widget<M> for EditorView<M> {
                         if !self.claims_pointer(state, p.x, p.y) {
                             let mut document = self.buffer.0.borrow_mut();
                             let mut view = self.view(cx.core, &mut document, state);
-                            let over_box = view.box_at(p.x, p.y).is_some()
-                                || view.unit_at(p.x, p.y).is_some();
+                            let over_box =
+                                view.box_at(p.x, p.y).is_some() || view.unit_at(p.x, p.y).is_some();
                             drop(document);
                             cx.set_cursor(if over_box { Cursor::Hand } else { Cursor::Text });
                         }

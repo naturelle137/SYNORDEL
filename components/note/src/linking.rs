@@ -11,8 +11,8 @@ use core::time::Duration;
 
 use synordel_appkit::Link;
 use synordel_appkit::contracts::common::ObjectId;
-use synordel_appkit::contracts::links::links::{self as contract, LinksError, Reference, Target};
 use synordel_appkit::contracts::links::Links;
+use synordel_appkit::contracts::links::links::{self as contract, LinksError, Reference, Target};
 use synordel_appkit::ui::*;
 use synordel_idl::CallError;
 use synordel_objects_ui::links as format;
@@ -229,7 +229,10 @@ impl Note {
         links.more = known.more;
         if differs {
             let count = known.granted.len();
-            info!("links: {count} of {} granted", format::ids(&self.buffer.text()).len());
+            info!(
+                "links: {count} of {} granted",
+                format::ids(&self.buffer.text()).len()
+            );
             links.granted = Rc::new(known.granted);
             links.revision += 1;
         }
@@ -386,7 +389,9 @@ impl Note {
         let found = {
             let document = self.buffer.read();
             document.atom_at(at).map(|range| {
-                let link = format::find(&document.slice(range.clone())).into_iter().next();
+                let link = format::find(&document.slice(range.clone()))
+                    .into_iter()
+                    .next();
                 (range, link)
             })
         };

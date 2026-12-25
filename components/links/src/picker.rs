@@ -106,7 +106,6 @@ impl App for Picker {
             col![text(t.picker_nothing()).secondary().wrap()]
                 .padding(12)
                 .height(ROWS as i32 * ROW)
-                .into()
         } else {
             let shown = entries.clone();
             let locale = cx.locale;
