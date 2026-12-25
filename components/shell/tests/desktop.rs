@@ -937,6 +937,11 @@ fn large_tiles_show_what_is_in_their_objects() {
             };
             let world = World::on(store, setup).await;
             world.shot(name).await;
+            // Nothing is drawn while nothing happens; the clock may turn.
+            let drawn = world.screen.presented.get();
+            sleep(Duration::from_secs(1)).await;
+            let more = world.screen.presented.get() - drawn;
+            assert!(more <= 1, "{name}: {more} pictures while idle");
         }
     });
 }

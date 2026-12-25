@@ -40,7 +40,7 @@ pub struct Screen {
     mode: Mode,
     pixels: RefCell<Vec<u32>>,
     buffer: RefCell<Option<Mapping>>,
-    presented: Cell<u32>,
+    pub presented: Cell<u32>,
     changed: Notify,
 }
 
