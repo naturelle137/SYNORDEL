@@ -342,6 +342,8 @@ mod tests {
     fn engine() -> Engine {
         let mut engine = Engine::new();
         engine.attach(PERIOD, PERIODS);
+        // Samples come out as they went in.
+        engine.levels.master = 100;
         engine
     }
 

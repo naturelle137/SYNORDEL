@@ -111,7 +111,8 @@ key mute
 wait 3s
 cut-power
 wait-line "synordel: desktop ready" 60s
-settle
+# Restored windows appear one by one.
+settle 30s
 screenshot 07-after-power-cut
 listen
 key ctrl+space
