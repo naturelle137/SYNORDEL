@@ -22,10 +22,10 @@ form-dark-de-100 c60e345db9e5e782
 form-light-en-100 d9bd29f93db3bc85
 form-dark-en-200 8f3a86014dca0ac2
 form-light-de-150 ba897d515c10fe59
-type-dark-de-100 d351a55378c1ca83
-type-light-en-100 fd6a012233b46f95
-type-dark-en-200 88bc7079231f5b69
-type-light-de-150 7368279a2b27c197
+type-dark-de-100 0cfb1c178bbb6285
+type-light-en-100 8abb34aa68fec92c
+type-dark-en-200 d0270b873fe71443
+type-light-de-150 2a39287fb24757b6
 space-dark-de-100 f3c7a772ca03788e
 space-light-en-100 70f2986c7eb94d0b
 space-dark-en-200 402a7967bac3eb7e

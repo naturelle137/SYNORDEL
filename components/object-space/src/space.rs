@@ -27,8 +27,8 @@ use synordel_objects_ui::search::Wanted;
 use synordel_objects_ui::versions::Versions;
 use synordel_rt::time::sleep;
 
-use crate::exchange::{self, Listing, Outside};
 use crate::act::{self, Call, Done, Undo, objects, property, text};
+use crate::exchange::{self, Listing, Outside};
 use crate::library::{COLLECTION, CONTAINS, CONTEXT, Changed, Library, follow, is_container};
 use crate::place::{COLUMNS, Column, LOOKS, Look, Place, order};
 use crate::texts::Texts;

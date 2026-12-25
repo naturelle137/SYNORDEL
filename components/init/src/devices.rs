@@ -114,9 +114,12 @@ impl Manager {
 
     fn add_device(self: &Rc<Self>, function: &PciInfo) {
         // One driver for each function: the first one in the manifest.
-        let driver = self
-            .drivers()
-            .find(|c| c.spec.pci.as_ref().is_some_and(|spec| matches(spec, function)));
+        let driver = self.drivers().find(|c| {
+            c.spec
+                .pci
+                .as_ref()
+                .is_some_and(|spec| matches(spec, function))
+        });
         let Some(driver) = driver else {
             return;
         };

@@ -905,9 +905,10 @@ fn objects(t: &Texts) -> Vec<ActionDescriptor> {
                 "en: (is|are) [all] my data (ok|okay|intact|fine|safe)",
             ])
             .build(),
-        // Its sentence is written from what the folder holds.
+        // What is shown before it runs is written from what the folder holds.
         Describe::new("exchange.import", t.import_label(), Effect::Reversible)
             .description(t.import_description())
+            .sentence(t.import_sentence())
             .icon("import")
             .returns(ValueType::List)
             .parameter(optional(chosen(

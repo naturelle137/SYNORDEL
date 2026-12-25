@@ -178,7 +178,10 @@ impl Server {
 
 impl Wire for Server {
     async fn call(&mut self, request: &[u8]) -> Option<Vec<u8>> {
-        assert_eq!(request.len(), u32::from_le_bytes(request[..4].try_into().unwrap()) as usize);
+        assert_eq!(
+            request.len(),
+            u32::from_le_bytes(request[..4].try_into().unwrap()) as usize
+        );
         let (kind, tag) = (request[4], [request[5], request[6]]);
         let mut out = match self.answer(kind, &request[7..]) {
             Ok(body) => reply(kind + 1, tag, &body),
@@ -250,7 +253,12 @@ fn files_of_the_folder_and_below() {
     let found: Vec<(&str, u64)> = files.iter().map(|f| (f.path.as_str(), f.size)).collect();
     assert_eq!(
         found,
-        [("Grüße/ä.md", 5), ("big", 100_000), ("empty", 0), ("z.txt", 4)]
+        [
+            ("Grüße/ä.md", 5),
+            ("big", 100_000),
+            ("empty", 0),
+            ("z.txt", 4)
+        ]
     );
     assert_eq!(files[0].modified, 1_700_000_000_000_000_005);
     assert_eq!(read(&mut host, "Grüße/ä.md", 5).unwrap(), b"hallo");
@@ -282,9 +290,24 @@ fn nothing_but_plain_files_is_opened() {
     assert_eq!(problem("fine"), Some(Problem::None));
     assert_eq!(read(&mut host, "link", 100), Err(ExchangeError::NotAFile));
     assert_eq!(read(&mut host, "pipe", 100), Err(ExchangeError::NotAFile));
-    assert_eq!(read(&mut host, "secret", 100), Err(ExchangeError::Unreadable));
-    for path in ["..", "a/../b", "/etc/passwd", "", "a//b", "new\nline", "a/b/c/d/e"] {
-        assert_eq!(read(&mut host, path, 100), Err(ExchangeError::BadPath), "{path}");
+    assert_eq!(
+        read(&mut host, "secret", 100),
+        Err(ExchangeError::Unreadable)
+    );
+    for path in [
+        "..",
+        "a/../b",
+        "/etc/passwd",
+        "",
+        "a//b",
+        "new\nline",
+        "a/b/c/d/e",
+    ] {
+        assert_eq!(
+            read(&mut host, path, 100),
+            Err(ExchangeError::BadPath),
+            "{path}"
+        );
     }
     assert!(!host.trapped.get());
 }
@@ -294,7 +317,16 @@ fn plain_names() {
     for name in ["a", "Grüße (1).txt", "👨\u{200d}👩.png", "..."] {
         assert!(is_plain_name(name), "{name}");
     }
-    for name in ["", ".", "..", "a/b", "a\0", "\u{7}", "a\u{200f}b", "\u{feff}x"] {
+    for name in [
+        "",
+        ".",
+        "..",
+        "a/b",
+        "a\0",
+        "\u{7}",
+        "a\u{200f}b",
+        "\u{feff}x",
+    ] {
         assert!(!is_plain_name(name), "{name:?}");
     }
 }

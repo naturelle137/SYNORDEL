@@ -1,6 +1,5 @@
 //! The folder of the host: files that are not objects yet.
 
-use alloc::format;
 use alloc::string::String;
 
 use synordel_appkit::contracts::exchange::exchange::{Problem, SharedFile};
@@ -59,7 +58,7 @@ fn heading(space: &ObjectSpace, cx: &Cx) -> Element<Message> {
     let shared = matches!(space.outside.listing, Listing::Files { .. });
     let title = match chosen {
         _ if !shared => String::new(),
-        0 => String::from(t.exchange_files(count)),
+        0 => t.exchange_files(count),
         _ => t.selected(chosen as i64),
     };
     row![
@@ -113,7 +112,7 @@ fn note(file: &SharedFile, cx: &Cx) -> Option<&'static str> {
 fn list(space: &ObjectSpace, cx: &Cx) -> Element<Message> {
     let t = Texts::new(cx.locale);
     let Listing::Files { files, .. } = &space.outside.listing else {
-        return spacer().into();
+        return spacer();
     };
     let wide = center_width(space, cx) >= 600;
     let mut heads = alloc::vec![
@@ -126,15 +125,18 @@ fn list(space: &ObjectSpace, cx: &Cx) -> Element<Message> {
     }
     let rows = files.clone();
     let names = files.clone();
-    let cx_of_rows = cx.clone();
+    let cx_of_rows = *cx;
     let list = table(heads, files.len(), move |row, column| {
         let cx = &cx_of_rows;
         let file = &rows[row.index];
-        let small = |content: String| -> Element<Message> {
-            text(content).secondary().tabular().into()
-        };
+        let small =
+            |content: String| -> Element<Message> { text(content).secondary().tabular().into() };
         // Without the column for the time the note moves to its place.
-        match if column >= 2 && !wide { column + 1 } else { column } {
+        match if column >= 2 && !wide {
+            column + 1
+        } else {
+            column
+        } {
             0 => row![icon("object").two_tone(), text(file.path.as_str())]
                 .gap(8)
                 .fill(),
@@ -144,13 +146,10 @@ fn list(space: &ObjectSpace, cx: &Cx) -> Element<Message> {
                 time => cx.locale.relative(time, cx.now),
             }),
             _ => match note(file, cx) {
-                Some(note) => row![
-                    icon("warning").tone(Tone::Warning),
-                    text(format!("{note}")).secondary()
-                ]
-                .gap(6)
-                .into(),
-                None => spacer().into(),
+                Some(note) => row![icon("warning").tone(Tone::Warning), text(note).secondary()]
+                    .gap(6)
+                    .into(),
+                None => spacer(),
             },
         }
     })

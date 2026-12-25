@@ -588,7 +588,7 @@ fn put(share: &Path, name: &str, content: &Content) -> Result<()> {
         Content::Link(target) => symlink(target, &path)?,
         Content::Locked => {
             fs::write(&path, "locked")?;
-            fs::set_permissions(&path, fs::Permissions::from_mode(0))?;
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o0))?;
         }
     }
     Ok(())
@@ -694,9 +694,7 @@ fn step(words: &[String]) -> Result<Step> {
             Content::Many(count.parse().context("expected a number")?),
         ),
         ["put-copy", name, from] => Step::Put(name.to_owned(), Content::Copy(from.to_owned())),
-        ["put-link", name, target] => {
-            Step::Put(name.to_owned(), Content::Link(target.to_owned()))
-        }
+        ["put-link", name, target] => Step::Put(name.to_owned(), Content::Link(target.to_owned())),
         ["put-locked", name] => Step::Put(name.to_owned(), Content::Locked),
         ["remove", name] => Step::Remove(name.to_owned()),
         ["layout", "de"] => Step::Layout(Layout::De),

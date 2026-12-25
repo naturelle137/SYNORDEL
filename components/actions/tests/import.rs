@@ -43,7 +43,10 @@ fn files_become_objects_that_one_undo_takes_back() {
             preview,
             "4 Dateien aus Synordel-Austausch importieren (300\u{a0}kB)."
         );
-        assert!(system.store.all("image/png").await.is_empty(), "a preview changes nothing");
+        assert!(
+            system.store.all("image/png").await.is_empty(),
+            "a preview changes nothing"
+        );
 
         let done = run(&user, IMPORT, &[]).await;
         assert_eq!(
@@ -56,7 +59,12 @@ fn files_become_objects_that_one_undo_takes_back() {
         for &id in &ids {
             let info = system.store.info(id).await.unwrap();
             assert!(!info.recovery);
-            assert_eq!((info.created, info.modified), (FILE_TIME, FILE_TIME), "{}", info.name);
+            assert_eq!(
+                (info.created, info.modified),
+                (FILE_TIME, FILE_TIME),
+                "{}",
+                info.name
+            );
             let source = &info.properties[0];
             assert_eq!(source.name, "Herkunft");
             let Value::Text(source) = &source.value else {
@@ -121,7 +129,11 @@ fn the_same_content_is_not_imported_twice() {
         // Changed content is new content.
         system.folder.put("einkauf.txt", b"Brot\n");
         let third = run(&user, IMPORT, &[("files", text("einkauf.txt"))]).await;
-        assert!(third.summary.starts_with("„einkauf.txt“ aus"), "{}", third.summary);
+        assert!(
+            third.summary.starts_with("„einkauf.txt“ aus"),
+            "{}",
+            third.summary
+        );
     });
 }
 
@@ -144,13 +156,23 @@ fn files_that_cannot_be_taken_do_not_stop_the_others() {
             file.problem = Problem::Name;
         });
         system.folder.put("zeiger", b"");
-        system.folder.change("zeiger", |file| file.problem = Problem::Link);
+        system
+            .folder
+            .change("zeiger", |file| file.problem = Problem::Link);
         system.folder.put("riesig.bin", &vec![0; (64 << 20) + 1]);
 
         let files = Value::List(
-            ["gut.txt", "zu.txt", "weg.txt", "b\u{fffd}se.txt", "zeiger", "riesig.bin", "nie"]
-                .map(text)
-                .to_vec(),
+            [
+                "gut.txt",
+                "zu.txt",
+                "weg.txt",
+                "b\u{fffd}se.txt",
+                "zeiger",
+                "riesig.bin",
+                "nie",
+            ]
+            .map(text)
+            .to_vec(),
         );
         let done = run(&user, IMPORT, &[("files", files)]).await;
         assert_eq!(objects(&done.value).len(), 1);

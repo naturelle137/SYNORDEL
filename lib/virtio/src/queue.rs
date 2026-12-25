@@ -121,15 +121,11 @@ impl Queue {
         self.busy[usize::from(head)] = true;
         let ring = Self::available_at(self.size);
         let slot = usize::from(self.available % self.size);
-        self.memory
-            .register::<u16>(ring + 4 + 2 * slot)
-            .write(head);
+        self.memory.register::<u16>(ring + 4 + 2 * slot).write(head);
         // The device must see the descriptors before it sees the entry.
         fence(Ordering::SeqCst);
         self.available = self.available.wrapping_add(1);
-        self.memory
-            .register::<u16>(ring + 2)
-            .write(self.available);
+        self.memory.register::<u16>(ring + 2).write(self.available);
         fence(Ordering::SeqCst);
         Some(head)
     }

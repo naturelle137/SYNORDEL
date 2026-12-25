@@ -116,7 +116,11 @@ impl Outside {
     /// can become an object.
     pub fn importable(&self) -> Vec<&SharedFile> {
         match self.selection.is_empty() {
-            true => self.files().iter().filter(|file| can_be_imported(file)).collect(),
+            true => self
+                .files()
+                .iter()
+                .filter(|file| can_be_imported(file))
+                .collect(),
             false => self.chosen().filter(|file| can_be_imported(file)).collect(),
         }
     }

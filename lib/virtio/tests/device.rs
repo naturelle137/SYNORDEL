@@ -34,6 +34,9 @@ struct Fake {
     notified: RefCell<Vec<(usize, u16)>>,
 }
 
+/// Head of a chain and its parts: address, length, whether it is written.
+type Taken = (u16, Vec<(u64, u32, bool)>);
+
 impl Fake {
     fn new(offered: u64) -> Fake {
         Fake {
@@ -238,7 +241,7 @@ impl Served {
         unsafe { (address as *mut T).write_volatile(value) }
     }
 
-    fn take(&mut self, queue: &Queue) -> Vec<(u16, Vec<(u64, u32, bool)>)> {
+    fn take(&mut self, queue: &Queue) -> Vec<Taken> {
         let ring = queue.available_address();
         let mut out = Vec::new();
         while self.seen != Self::read::<u16>(ring + 2) {
@@ -288,10 +291,7 @@ fn chains_go_round_many_times() {
         assert_eq!(queue.submit(&[part(0, false)]), None, "full");
         let taken = device.take(&queue);
         assert_eq!(taken.len(), 2);
-        assert_eq!(
-            taken[1].1,
-            [(round + 2, 16, false), (round + 3, 16, true)]
-        );
+        assert_eq!(taken[1].1, [(round + 2, 16, false), (round + 3, 16, true)]);
         assert_eq!(queue.collect(), None);
         // In any order.
         device.give(&queue, second.into(), 7);

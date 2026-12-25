@@ -186,8 +186,7 @@ fn toolbar(space: &ObjectSpace, cx: &Cx) -> Element<Message> {
             .selected(has_panel(space))
             .enabled(!is_outside(space))
             .on_press(Message::Panel(!space.panel))
-            .tooltip(hint(t.panel(), PANEL, cx.locale))
-            .into(),
+            .tooltip(hint(t.panel(), PANEL, cx.locale)),
     ])
     .gap(8)
     .padding_xy(8, 6)

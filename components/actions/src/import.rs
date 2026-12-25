@@ -74,7 +74,9 @@ pub fn read_as(path: &str, mut content: Vec<u8>) -> (&'static str, Vec<u8>) {
         && core::str::from_utf8(&content).is_ok();
     if text {
         let mut out = Vec::with_capacity(content.len());
-        let plain = content.strip_prefix("\u{feff}".as_bytes()).unwrap_or(&content);
+        let plain = content
+            .strip_prefix("\u{feff}".as_bytes())
+            .unwrap_or(&content);
         let mut bytes = plain.iter().peekable();
         while let Some(&byte) = bytes.next() {
             if byte != b'\r' || bytes.peek() != Some(&&b'\n') {
@@ -283,9 +285,8 @@ impl Import {
             .files
             .iter()
             .filter(|file| file.problem == Problem::None && file.size <= LARGEST);
-        let (count, size) = fitting.fold((0, 0), |(count, size), file| {
-            (count + 1, size + file.size)
-        });
+        let (count, size) =
+            fitting.fold((0, 0), |(count, size), file| (count + 1, size + file.size));
         let texts = call.texts();
         Ok(match count {
             0 => texts.exchange_nothing(FOLDER),
@@ -544,9 +545,7 @@ impl Import {
                 [one] => match why {
                     Left::Gone => texts.exchange_gone(name(one)),
                     Left::Unreadable => texts.exchange_unreadable(name(one)),
-                    Left::TooLarge => {
-                        texts.exchange_large(name(one), call.locale.memory(LARGEST))
-                    }
+                    Left::TooLarge => texts.exchange_large(name(one), call.locale.memory(LARGEST)),
                     Left::Name => texts.exchange_name(name(one)),
                     Left::Link => texts.exchange_link(name(one)),
                     Left::Special => texts.exchange_special(name(one)),
@@ -583,7 +582,10 @@ mod tests {
     fn content_decides_the_kind() {
         let png = [PNG, b"rest"].concat();
         assert_eq!(read_as("a.txt", png.clone()), ("image/png", png));
-        assert_eq!(read_as("a.png", b"no".to_vec()).0, "application/octet-stream");
+        assert_eq!(
+            read_as("a.png", b"no".to_vec()).0,
+            "application/octet-stream"
+        );
         let windows = "\u{feff}eins\r\nzwei\rdrei\r\n".as_bytes().to_vec();
         assert_eq!(
             read_as("A.TXT", windows.clone()),

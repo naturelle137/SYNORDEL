@@ -5,9 +5,9 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::cell::RefCell;
 
-use synordel_contracts::{Connection, ServeError};
 use synordel_contracts::exchange::Exchange;
 use synordel_contracts::exchange::exchange::{self, ExchangeError, ListResult, SharedFile};
+use synordel_contracts::{Connection, ServeError};
 use synordel_rt::sync::Mutex;
 use synordel_rt::{Incoming, Memory};
 

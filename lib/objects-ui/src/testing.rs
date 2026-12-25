@@ -61,8 +61,7 @@ impl System {
             .connection("storage", store.provider())
             .spawn("settings", synordel_settings::run);
         settings.ready().await;
-        let mut actions = Builder::new()
-            .connection("storage", store.provider());
+        let mut actions = Builder::new().connection("storage", store.provider());
         if let Some(provider) = exchange.clone() {
             actions = actions.connection("exchange", move |channel| provider(channel));
         }

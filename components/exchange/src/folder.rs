@@ -28,14 +28,21 @@ const WORK: u32 = 1;
 /// Characters that change how other text is read or cannot be seen.
 fn is_hidden(c: char) -> bool {
     c.is_control()
-        || matches!(c, '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}')
+        || matches!(
+            c,
+            '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}'
+        )
         || matches!(c, '\u{2060}'..='\u{2064}' | '\u{2066}'..='\u{2069}' | '\u{feff}' | '\u{fffd}')
 }
 
 /// Whether a name is what it looks like: text without control or direction
 /// characters that leads nowhere else.
 pub fn is_plain_name(name: &str) -> bool {
-    !name.is_empty() && name != "." && name != ".." && !name.contains('/') && !name.contains(is_hidden)
+    !name.is_empty()
+        && name != "."
+        && name != ".."
+        && !name.contains('/')
+        && !name.contains(is_hidden)
 }
 
 /// The name as it can be shown.
@@ -157,7 +164,9 @@ impl<W: Wire> Folder<W> {
                 }
                 let mut path = folder.clone();
                 path.push(name.clone());
-                let good = core::str::from_utf8(&name).ok().filter(|n| is_plain_name(n));
+                let good = core::str::from_utf8(&name)
+                    .ok()
+                    .filter(|n| is_plain_name(n));
                 let shown = alloc::format!("{prefix}{}", shown(&name));
                 let parts: Vec<&[u8]> = path.iter().map(Vec::as_slice).collect();
                 let attributes = self

@@ -6,9 +6,9 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use synordel_appkit::contracts::ServerEnd;
+use synordel_appkit::contracts::common::{ObjectId, Origin, Property, Value};
 use synordel_appkit::contracts::exchange::Exchange;
 use synordel_appkit::contracts::exchange::exchange::{self, ExchangeError, Problem, SharedFile};
-use synordel_appkit::contracts::common::{ObjectId, Origin, Property, Value};
 use synordel_appkit::contracts::image::ImageDecoder;
 use synordel_appkit::contracts::storage::object_store::Access;
 use synordel_appkit::contracts::storage::{ObjectInfo, Relation, data_object};
@@ -695,7 +695,9 @@ fn many_objects() {
 
 /// The folder of the host: its files by path.
 #[derive(Clone, Default)]
-struct Folder(Rc<RefCell<BTreeMap<String, (Vec<u8>, Problem)>>>);
+struct Folder(Rc<RefCell<Files>>);
+
+type Files = BTreeMap<String, (Vec<u8>, Problem)>;
 
 impl Folder {
     fn put(&self, path: &str, content: &[u8], problem: Problem) {
@@ -741,7 +743,8 @@ impl exchange::Server for Folder {
     ) -> Result<u64, ExchangeError> {
         let files = self.0.borrow();
         let (content, _) = files.get(&path).ok_or(ExchangeError::Gone)?;
-        data.write(0, content).map_err(|_| ExchangeError::TooLarge)?;
+        data.write(0, content)
+            .map_err(|_| ExchangeError::TooLarge)?;
         Ok(content.len() as u64)
     }
 }
@@ -775,7 +778,8 @@ fn the_folder_of_the_host_is_a_place_of_its_own() {
 
             app.press("Einkauf.md").await;
             app.press("Importieren (1").await;
-            app.expect("Einkauf.md“ aus Synordel-Austausch importiert").await;
+            app.expect("Einkauf.md“ aus Synordel-Austausch importiert")
+                .await;
 
             // The same again offers what there is.
             app.press("Importieren (1").await;
