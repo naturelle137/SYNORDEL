@@ -51,6 +51,8 @@ pub struct Options {
     pub memory_mib: u32,
     /// Further devices, see `Machine::devices`.
     pub devices: Vec<String>,
+    /// See `Machine::share`.
+    pub share: Option<PathBuf>,
 }
 
 impl Options {
@@ -69,6 +71,7 @@ impl Options {
             cpus: 4,
             memory_mib: 2048,
             devices: Vec::new(),
+            share: None,
         }
     }
 }
@@ -165,6 +168,7 @@ impl Session {
             terminal: false,
             exit_on_reset: true,
             devices: options.devices.clone(),
+            share: options.share.clone(),
         };
         let running = machine.start()?;
         let mut session = Session {
@@ -323,6 +327,11 @@ impl Session {
             )?),
         };
         qmp.execute(command, arguments)
+    }
+
+    /// The shared folder of this machine.
+    pub fn share(&self) -> Option<&Path> {
+        self.machine.share.as_deref()
     }
 
     /// Plugs in a USB device, for example `usb-mouse`.
@@ -521,6 +530,9 @@ pub struct MachineOptions {
     /// MiB
     #[arg(long, default_value_t = 2048)]
     pub memory: u32,
+    /// Folder whose files the guest may import, see `Machine::share`.
+    #[arg(long, value_name = "DIR")]
+    pub share: Option<PathBuf>,
 }
 
 impl MachineOptions {
@@ -541,6 +553,7 @@ impl MachineOptions {
             size: self.size,
             cpus: self.cpus,
             memory_mib: self.memory,
+            share: self.share.clone(),
             ..Options::new(name, image)
         }
     }

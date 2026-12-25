@@ -46,6 +46,10 @@ pub struct Options {
     accel: Option<Accel>,
     #[arg(long, default_value = "gtk")]
     display: Display,
+    /// Folder of this computer whose files the guest may import; it cannot
+    /// change them.
+    #[arg(long, value_name = "DIR")]
+    share: Option<PathBuf>,
 }
 
 pub fn run(options: &Options) -> Result<()> {
@@ -98,6 +102,7 @@ pub fn run(options: &Options) -> Result<()> {
         terminal: true,
         exit_on_reset: false,
         devices: Vec::new(),
+        share: options.share.clone(),
     };
     let mut running = machine.start()?;
     let process = running.id();

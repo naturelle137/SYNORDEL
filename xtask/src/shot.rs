@@ -2,7 +2,8 @@
 //! pictures.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::os::unix::fs::{PermissionsExt, symlink};
+use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail, ensure};
@@ -45,11 +46,19 @@ Steps, separated by new lines or `;`, `#` starts a comment:
   unplug NAME                           removes it again
   screenshot NAME                       writes OUT/NAME.png
   cut-power                             ends the machine without warning, switches it on again
+  put NAME \"text\"                       writes a file into the shared folder
+  put-size NAME BYTES                   a file of this size
+  put-many NAME COUNT                   files `NAME 1.txt` to `NAME COUNT.txt`
+  put-copy NAME FILE                    a copy of a file of the repository
+  put-link NAME TARGET                  a symbolic link
+  put-locked NAME                       a file nobody may read
+  remove NAME                           removes a file of the shared folder
 
 The first lines of a script can change the system it runs on:
   #! only init pci display              keeps these components of the system
   #! with system/test-surfaces.toml     adds the components of a file
   #! without shell                      removes components
+  #! share                              starts with an empty shared folder, see --share
 
 Example:
   cargo xtask shot -c 'wait-line \"desktop ready\"; key ctrl+space; type \"Notiz\"; settle; screenshot intent'";
@@ -116,6 +125,24 @@ enum Step {
     Unplug(String),
     Screenshot(String),
     CutPower,
+    /// Changes of the shared folder.
+    Put(String, Content),
+    Remove(String),
+}
+
+/// What a file that a script puts into the shared folder holds.
+#[derive(Clone, Debug, PartialEq)]
+enum Content {
+    Text(String),
+    /// Bytes of this length that differ from file to file.
+    Size(u64),
+    /// Files `name 1` … of one line each.
+    Many(u32),
+    /// A file of the repository.
+    Copy(String),
+    Link(String),
+    /// A file its owner may not read.
+    Locked,
 }
 
 type Point = (u32, u32);
@@ -213,6 +240,9 @@ pub fn shot(options: &Options) -> Result<()> {
     let mut session = options.machine.session("shot", &image);
     session.command_line = options.cmdline.clone();
     session.data = options.data.clone();
+    if session.share.is_none() && wants_share(&source) {
+        session.share = Some(new_share(&out.join("share"))?);
+    }
     session.unreadable = options
         .bad_block
         .iter()
@@ -404,8 +434,17 @@ impl Player<'_> {
                 self.session.cut_power();
                 self.session.again()?;
             }
+            Step::Put(name, content) => put(self.share()?, name, content)?,
+            Step::Remove(name) => fs::remove_file(self.share()?.join(name))
+                .with_context(|| format!("cannot remove {name}"))?,
         }
         Ok(())
+    }
+
+    fn share(&self) -> Result<&Path> {
+        self.session
+            .share()
+            .context("no shared folder: `#! share` or --share")
     }
 
     fn wait_exit(&mut self, timeout: Duration) -> Result<()> {
@@ -506,6 +545,55 @@ fn tablet(value: u32, size: u32) -> u32 {
     (2 * value + 1) * 32768 / (2 * size)
 }
 
+/// Whether a script wants a shared folder: `#! share` at its beginning.
+pub fn wants_share(script: &str) -> bool {
+    let mut lines = script.lines().filter_map(|line| line.strip_prefix("#!"));
+    lines.any(|line| line.trim() == "share")
+}
+
+/// An empty folder for the machine of a script.
+pub fn new_share(path: &Path) -> Result<PathBuf> {
+    if path.exists() {
+        fs::remove_dir_all(path)?;
+    }
+    fs::create_dir_all(path)?;
+    Ok(path.to_owned())
+}
+
+/// Writes into the shared folder, never outside of it.
+fn put(share: &Path, name: &str, content: &Content) -> Result<()> {
+    let inside = Path::new(name)
+        .components()
+        .all(|part| matches!(part, Component::Normal(_)));
+    ensure!(inside, "`{name}` is not a path inside of the folder");
+    let path = share.join(name);
+    fs::create_dir_all(path.parent().context("no folder")?)?;
+    match content {
+        Content::Text(text) => fs::write(&path, text)?,
+        Content::Size(size) => {
+            let mut bytes = Vec::with_capacity(*size as usize);
+            bytes.extend((0..*size).map(|at| (at % 251) as u8));
+            fs::write(&path, bytes)?;
+        }
+        Content::Many(count) => {
+            for number in 1..=*count {
+                let file = share.join(format!("{name} {number}.txt"));
+                fs::write(file, format!("{name} {number}\n"))?;
+            }
+        }
+        Content::Copy(from) => {
+            fs::copy(paths::root().join(from), &path)
+                .with_context(|| format!("cannot copy {from}"))?;
+        }
+        Content::Link(target) => symlink(target, &path)?,
+        Content::Locked => {
+            fs::write(&path, "locked")?;
+            fs::set_permissions(&path, fs::Permissions::from_mode(0))?;
+        }
+    }
+    Ok(())
+}
+
 /// Splits a script into (source text, step).
 fn parse(source: &str) -> Result<Vec<(String, Step)>> {
     let mut steps = Vec::new();
@@ -596,6 +684,21 @@ fn step(words: &[String]) -> Result<Step> {
         ["key", chord] => Step::Key(keyboard::chord(chord)?),
         ["hold", chord, time] => Step::Hold(keyboard::chord(chord)?, duration(time)?),
         ["type", text] => Step::Type(text.to_owned()),
+        ["put", name, text] => Step::Put(name.to_owned(), Content::Text(text.to_owned())),
+        ["put-size", name, size] => Step::Put(
+            name.to_owned(),
+            Content::Size(size.parse().context("expected bytes")?),
+        ),
+        ["put-many", name, count] => Step::Put(
+            name.to_owned(),
+            Content::Many(count.parse().context("expected a number")?),
+        ),
+        ["put-copy", name, from] => Step::Put(name.to_owned(), Content::Copy(from.to_owned())),
+        ["put-link", name, target] => {
+            Step::Put(name.to_owned(), Content::Link(target.to_owned()))
+        }
+        ["put-locked", name] => Step::Put(name.to_owned(), Content::Locked),
+        ["remove", name] => Step::Remove(name.to_owned()),
         ["layout", "de"] => Step::Layout(Layout::De),
         ["layout", "us"] => Step::Layout(Layout::Us),
         ["move", x, y] => Step::Move(point(x, y)?),
