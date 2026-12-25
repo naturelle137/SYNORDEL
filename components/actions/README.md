@@ -37,6 +37,17 @@ The preview the user is asked with tells objects of one name apart (place,
 time, order of creation); the reason given to the caller does not.
 `Consent.items` lists the objects of an open request.
 
+## Import
+
+`exchange.import` (`src/import.rs`) reads the files of `contracts/exchange.sidl`
+and makes objects: PNG a picture, UTF-8 text and Markdown a note, everything
+else the unchanged bytes. Name, time of the file and origin go with them.
+Content that an object of the user has already (size and BLAKE3) is not made
+again; the answer holds that object. A file that cannot be taken is named in
+the summary and the rest goes on. One call is one transaction. Content that
+does not fit into one is written to objects that wait in Recovery, which the
+transaction brings out. Largest file: `LARGEST_IMPORT`.
+
 ## Undo and log
 
 Each reversible action is one transaction of the store; its token is part of
