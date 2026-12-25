@@ -103,7 +103,7 @@ wait-line "synordel: ready console"
 wait 1s
 type "component.restart hda"
 key enter
-wait 700ms
+wait-line "consent dialog open for component.restart"
 key tab
 key enter
 wait-line "synordel: ready hda"
@@ -118,7 +118,7 @@ key alt+f4
 settle
 type "component.restart audio"
 key enter
-wait 700ms
+wait-line "consent dialog open for component.restart"
 key tab
 key enter
 wait-line "synordel: ready audio"

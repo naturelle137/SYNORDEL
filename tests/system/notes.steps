@@ -110,10 +110,12 @@ wait 1500ms
 # ---- the machine is switched off right after the last letter
 type " Ende."
 click 28 772
+wait-line "synordel: power menu open"
 settle
 key down
 key down
 key enter
+wait-line "synordel: end dialog open"
 settle
 click 786 382
 wait-line "version 7 saved"
@@ -138,7 +140,10 @@ wait-line "synordel_intent::service: 1 steps done"
 wait 1500ms
 screenshot 12-joined
 key alt+f4
-wait-line "version 9 saved"
+# Whichever was saved first, the pause or the change from outside: the note
+# ends as version 9, with a last save on closing only if the change came first.
 wait-line "exited with code 0"
-wait 700ms
+settle
 screenshot 13-closed
+key enter
+wait-line "opened version 9"
