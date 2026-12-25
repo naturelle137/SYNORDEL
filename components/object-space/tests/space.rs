@@ -745,10 +745,7 @@ fn open_tasks_of_the_current_context() {
         let (system, example) = system().await;
         let context = system.store.add("system/context", "Garten", "").await;
         system.store.contain(context, example.shopping).await;
-        system
-            .store
-            .add("text/note", "Büro", "- [ ] Ablage")
-            .await;
+        system.store.add("text/note", "Büro", "- [ ] Ablage").await;
         let active = Property {
             name: "active".into(),
             value: Value::Time(1),

@@ -4,6 +4,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use synordel_appkit::contracts::actions::Actions;
 use synordel_appkit::contracts::common::{ObjectId, Origin, Property, Value};
 use synordel_appkit::contracts::storage::object_store::Access;
 use synordel_appkit::contracts::storage::{StoreError, data_object};
@@ -12,6 +13,7 @@ use synordel_i18n::Language;
 use synordel_note::Note;
 use synordel_note::keep::DRAFT;
 use synordel_objects_ui::testing::{Live, System};
+use synordel_rt::Channel;
 use synordel_rt::exec::block_on;
 
 fn setup() -> Setup {
@@ -851,7 +853,9 @@ fn a_note_opens_at_the_line_it_is_asked_for() {
             setup(),
             |kit| Note::new(kit),
             async move |mut app| {
-                app.expect("zwei").await;
+                app.until("the text", |s| s.app().text().contains("zwei"))
+                    .await;
+                app.settle().await;
                 app.enter("!").await;
                 assert_eq!(app.app().text(), "eins\n- [ ] zwei!\ndrei".into());
             },
@@ -860,7 +864,7 @@ fn a_note_opens_at_the_line_it_is_asked_for() {
     });
 }
 
-/// `task.tick` while the note is open: the tick and the typing are both kept,
+/// A tick while the note is open: the tick and the typing are both kept,
 /// also in the very line that is ticked, and nobody is asked.
 #[test]
 fn a_tick_elsewhere_joins_what_is_being_typed() {
@@ -874,20 +878,35 @@ fn a_tick_elsewhere_joins_what_is_being_typed() {
             let tick = async |from: &str, to: &str| {
                 let text = inner.store.text(note).await.replace(from, to);
                 let head = other.info().await.unwrap().head;
-                other.commit(head, text.as_bytes(), "Abgehakt").await.unwrap();
+                other
+                    .commit(head, text.as_bytes(), "Abgehakt")
+                    .await
+                    .unwrap();
             };
             app.keys("Ctrl+End").await;
             app.enter(" gut").await;
             tick("- [ ] Rosmarin", "- [x] Rosmarin").await;
             let both = "- [x] Rosmarin\n- [ ] Erde\nEnde gut";
             app.until("both", |s| s.app().text() == both.into()).await;
-            // In the line that is being written.
+            // In the line that is being written: the action takes what is
+            // typed along.
             app.keys("Ctrl+S").await;
             app.keys("Ctrl+Home").await;
             app.keys("Down").await;
             app.keys("End").await;
             app.enter(", 40 l").await;
-            tick("- [ ] Erde", "- [x] Erde").await;
+            while !has_draft(&inner, note).await {
+                app.settle().await;
+            }
+            let (client, server) = Channel::create().expect("emulated kernel");
+            let name = <Actions as synordel_idl::Contract>::NAME;
+            inner.actions.deliver(name, "shell", server);
+            let actions: synordel_appkit::contracts::actions::actions::Client = client.into();
+            let arguments = [Property {
+                name: "text".into(),
+                value: Value::Text("Erde".into()),
+            }];
+            actions.invoke("task.tick", &arguments).await.unwrap();
             let both = "- [x] Rosmarin\n- [x] Erde, 40 l\nEnde gut";
             app.until("both", |s| s.app().text() == both.into()).await;
             assert!(!app.outline().contains("Welche Fassung"));
@@ -897,4 +916,3 @@ fn a_tick_elsewhere_joins_what_is_being_typed() {
         .await;
     });
 }
-

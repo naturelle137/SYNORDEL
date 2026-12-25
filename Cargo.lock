@@ -917,6 +917,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "synordel-semantics"
+version = "0.1.0"
+dependencies = [
+ "libm",
+ "synordel-store",
+ "unicode-segmentation",
+]
+
+[[package]]
 name = "synordel-settings"
 version = "0.1.0"
 dependencies = [
@@ -1227,6 +1236,7 @@ dependencies = [
  "synordel-contracts",
  "synordel-idl",
  "synordel-netpeer",
+ "synordel-semantics",
  "synordel-store",
  "toml",
 ]

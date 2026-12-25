@@ -267,6 +267,16 @@ impl Shell {
                 }
                 _ => false,
             },
+            // A monitor that is open turns to the page; it only has to come
+            // forward.
+            ("network.show", _) => match self.window_of("monitor", false) {
+                Some(window) => {
+                    self.act("network.show", Vec::new());
+                    self.focus_window(window);
+                    true
+                }
+                None => false,
+            },
             _ => false,
         }
     }

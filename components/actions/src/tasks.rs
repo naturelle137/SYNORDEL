@@ -13,7 +13,7 @@ use synordel_contracts::draft::{DRAFT, Draft};
 use synordel_contracts::storage::object_store::{self, Access};
 use synordel_contracts::storage::{ObjectInfo, Query, StoreError, data_object};
 use synordel_i18n::Locale;
-use synordel_rt::Memory;
+use synordel_rt::{Memory, info};
 
 use crate::Texts;
 use crate::call::{Call, Done, store_failure};
@@ -351,6 +351,9 @@ impl Tasks {
                 .await;
             match written {
                 Ok(()) => {
+                    // The words are the user's; the log has the line only.
+                    let what = if done { "ticked" } else { "opened again" };
+                    info!("{what} line {found}");
                     return Ok(Ticked {
                         line: found,
                         task,

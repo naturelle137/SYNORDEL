@@ -18,6 +18,8 @@ pub enum Builtin {
     Versions,
     Relations,
     Components,
+    Network,
+    Connections,
     Log,
     Status,
     Store,
@@ -45,12 +47,14 @@ use Builtin::*;
 
 /// Name, German name and command. Both names always work: whoever changes the
 /// language keeps the habits.
-pub const BUILTINS: [(&str, &str, Builtin); 26] = [
+pub const BUILTINS: [(&str, &str, Builtin); 28] = [
     ("objects", "objekte", Objects),
     ("read", "lesen", Read),
     ("versions", "versionen", Versions),
     ("relations", "beziehungen", Relations),
     ("components", "komponenten", Components),
+    ("network", "netz", Network),
+    ("connections", "verbindungen", Connections),
     ("log", "protokoll", Log),
     ("status", "zustand", Status),
     ("store", "speicher", Store),
@@ -196,6 +200,18 @@ impl Builtin {
                 t.command_components(),
                 "component",
                 Vec::from([search()]),
+                ValueType::List,
+            ),
+            Network => (
+                t.command_network(),
+                "network",
+                Vec::from([search()]),
+                ValueType::List,
+            ),
+            Connections => (
+                t.command_connections(),
+                "network",
+                Vec::new(),
                 ValueType::List,
             ),
             Log => (
@@ -400,6 +416,26 @@ impl Builtin {
                 column("memory", t.column_memory(), V::Int, Format::Memory, 96),
                 column("time", t.column_cpu(), V::Int, Format::Duration, 120),
                 column("restarts", t.column_restarts(), V::Int, plain, 96),
+            ]),
+            Network => Vec::from([
+                column("name", t.column_name(), V::Text, plain, 0),
+                hidden(column("id", t.column_id(), V::Text, plain, 110)),
+                column("access", t.column_access(), V::Text, plain, 80),
+                column("hosts", t.column_hosts(), V::Text, plain, 150),
+                column("reached", t.column_reached(), V::Text, plain, 150),
+                column("sent", t.column_sent(), V::Int, Format::Size, 96),
+                column("received", t.column_received(), V::Int, Format::Size, 104),
+                column("last", t.column_last(), V::Time, plain, 130),
+                column("refused", t.column_refused(), V::Int, plain, 110),
+            ]),
+            Connections => Vec::from([
+                column("connection", t.column_connection(), V::Int, plain, 112),
+                column("id", t.column_source(), V::Text, plain, 120),
+                column("host", t.column_host(), V::Text, plain, 0),
+                column("port", t.column_port(), V::Int, plain, 60),
+                column("sent", t.column_sent(), V::Int, Format::Size, 96),
+                column("received", t.column_received(), V::Int, Format::Size, 104),
+                column("since", t.column_opened(), V::Time, plain, 110),
             ]),
             Log => Vec::from([
                 column("time", t.column_since(), V::Int, Format::Duration, 100),
