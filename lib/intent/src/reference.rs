@@ -68,7 +68,7 @@ pub struct Found {
     /// The description the objects were found by.
     pub filter: Option<Box<Filter>>,
     /// The descriptions in a list of several.
-    pub parts: Vec<Box<Filter>>,
+    pub parts: Vec<Filter>,
 }
 
 impl Found {
@@ -819,9 +819,12 @@ fn joined(
     if found.is_empty() {
         return Some(Err(Missing::Nothing.into()));
     }
-    let described: Vec<Box<Filter>> = found
+    let described: Vec<Filter> = found
         .iter()
-        .flat_map(|(_, own)| own.iter().filter_map(|found| found.filter.clone()))
+        .flat_map(|(_, own)| {
+            own.iter()
+                .filter_map(|found| found.filter.as_deref().cloned())
+        })
         .collect();
     let together = together(text, found, scope)?;
     Some(together.map(|mut meanings| {

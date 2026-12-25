@@ -6,13 +6,14 @@
 //! exceptions. A name does (`außer Einkauf und Ideen`); anything else is refused
 //! as it could be either.
 
+#[allow(dead_code, reason = "the corpus uses more of it")]
 mod common;
 
 use std::collections::BTreeSet;
 
 use common::{Fixture, Row};
 use synordel_contracts::common::{ObjectId, Value};
-use synordel_interpreter::{COLLECTION, Misunderstanding, Missing, Proposal, step_of};
+use synordel_interpreter::{COLLECTION, Missing, Misunderstanding, Proposal, step_of};
 
 const MORE: &[Row] = &[
     ("Urlaub", COLLECTION, 90.0, 60.0, "", "", ""),
@@ -152,7 +153,12 @@ fn pairs(language: &str, halves: &[&str], verbs: &[(&str, &str, &str)], and: &st
             }
         }
     }
-    assert!(failures.is_empty(), "{}: {}", failures.len(), failures.join("\n"));
+    assert!(
+        failures.is_empty(),
+        "{}: {}",
+        failures.len(),
+        failures.join("\n")
+    );
 }
 
 #[test]

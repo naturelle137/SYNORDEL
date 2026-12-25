@@ -803,15 +803,18 @@ impl Rules<'_> {
             // `die Bilder in Urlaub und die Notizen nach Archiv`: what was
             // `in` somewhere is where it is, not where it goes, if the next
             // part goes elsewhere.
-            let place = |token: &&Token| token.is_any(&["in", "im", "into", "nach", "zu", "zur", "to"]);
+            let place =
+                |token: &&Token| token.is_any(&["in", "im", "into", "nach", "zu", "zur", "to"]);
             let inside = |token: &Token| token.is_any(&["in", "im"]);
             let earlier = self.tokens[..from].iter().rfind(place);
             let elsewhere = !before.sets.is_empty()
                 && earlier.is_some_and(inside)
-                && longer.iter().rfind(place).is_some_and(|later| !inside(later));
-            let unclear = before.excluding
-                || elsewhere
-                || (before.conditional || marked) && !begins;
+                && longer
+                    .iter()
+                    .rfind(place)
+                    .is_some_and(|later| !inside(later));
+            let unclear =
+                before.excluding || elsewhere || (before.conditional || marked) && !begins;
             if !unclear {
                 out = self.match_all(&longer, before, false, true);
             } else {
@@ -824,7 +827,10 @@ impl Rules<'_> {
             }
             // `Entferne A und B aus Y` takes both out of Y; it never deletes
             // the first of them.
-            let deleted = before.steps.last().is_some_and(|step| step.action == "object.discard");
+            let deleted = before
+                .steps
+                .last()
+                .is_some_and(|step| step.action == "object.discard");
             out.retain(|draft| {
                 let steps = &draft.steps[before.steps.len()..];
                 !deleted || !steps.iter().any(|step| step.action == "collection.remove")
@@ -983,15 +989,14 @@ impl Rules<'_> {
                     Some(next) if parameter.many && self.each(slot).is_some() => {
                         let each = self.each(slot).unwrap_or_default();
                         let place = &words[next.from..next.to];
-                        let found = self.collection(place).and_then(|place| {
+                        self.collection(place).and_then(|place| {
                             self.inside.set(Some(place));
                             let found = self.each_of(&draft, &each, |draft, part| {
                                 self.fill_slot(draft, action, bind, part, words, false)
                             });
                             self.inside.set(None);
                             found
-                        });
-                        found
+                        })
                     }
                     Some(next) if parameter.many => {
                         let mut whole = words[bind.from..next.to].to_vec();
@@ -1982,12 +1987,20 @@ impl Rules<'_> {
 /// Whether the phrase has a place for everything the action needs, but for
 /// objects, which may be implied.
 fn complete(action: &ActionDescriptor, pattern: &Pattern, alignment: &Alignment) -> bool {
-    action.parameters.iter().enumerate().all(|(index, parameter)| {
-        !parameter.required
-            || parameter.r#type == ValueType::Object && !parameter.kinds.iter().any(|k| k == COLLECTION)
-            || alignment.binds.iter().any(|bind| bind.parameter == Some(index))
-            || pattern.constants.iter().any(|(own, _)| *own == index)
-    })
+    action
+        .parameters
+        .iter()
+        .enumerate()
+        .all(|(index, parameter)| {
+            !parameter.required
+                || parameter.r#type == ValueType::Object
+                    && !parameter.kinds.iter().any(|k| k == COLLECTION)
+                || alignment
+                    .binds
+                    .iter()
+                    .any(|bind| bind.parameter == Some(index))
+                || pattern.constants.iter().any(|(own, _)| *own == index)
+        })
 }
 
 fn trimmed(mut slot: &[Token]) -> &[Token] {
