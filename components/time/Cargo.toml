@@ -12,6 +12,9 @@ name = "time"
 synordel-contracts.workspace = true
 synordel-rt.workspace = true
 
+[dev-dependencies]
+synordel-idl.workspace = true
+
 [lints.clippy]
 await_holding_refcell_ref = "deny"
 undocumented_unsafe_blocks = "deny"

@@ -285,8 +285,15 @@ impl Runner<'_> {
         boot
     }
 
-    fn session(&self, name: &str, image: &Path, command_line: Option<&str>) -> Result<Session> {
+    fn session(
+        &self,
+        name: &str,
+        image: &Path,
+        command_line: Option<&str>,
+        network: Option<i64>,
+    ) -> Result<Session> {
         let mut options = self.options.machine.session(name, image);
+        options.network = network;
         options.command_line = command_line.map(str::to_owned);
         Session::start(&options)
     }
@@ -299,7 +306,20 @@ impl Runner<'_> {
         log: &mut String,
         check: impl FnOnce(&mut Session) -> Result<T>,
     ) -> Result<T> {
-        let mut session = self.session("test", image, command_line)?;
+        self.with_network(image, command_line, None, log, check)
+    }
+
+    /// [`Runner::with_session`] for a machine that may have a network adapter,
+    /// see `Options::network`.
+    fn with_network<T>(
+        &self,
+        image: &Path,
+        command_line: Option<&str>,
+        network: Option<i64>,
+        log: &mut String,
+        check: impl FnOnce(&mut Session) -> Result<T>,
+    ) -> Result<T> {
+        let mut session = self.session("test", image, command_line, network)?;
         let result = check(&mut session);
         log.push_str(session.log()?);
         result
@@ -367,7 +387,8 @@ impl Runner<'_> {
             system::add_tests(&mut contents, "system/test.toml")?;
             // One test draws on the display itself; the desktop would paint
             // over it. The shell has scripts of its own.
-            system::retain(&mut contents, |id| id != "shell")?;
+            // The test of the network card probe wants that card alone.
+            system::retain(&mut contents, |id| id != "shell" && id != "e1000e")?;
             system.bundle = bundle::write(system.number, &contents)?;
             let image = runner.variant("system.img", &loader, &[system], None)?;
 
@@ -461,7 +482,8 @@ impl Runner<'_> {
                 };
                 boots.push(runner.run(Suite::System, &script.name, |runner, log| {
                     let pictures = runner.directory.join(&script.name);
-                    runner.with_session(&script.image?, None, log, |session| {
+                    let network = shot::network(&script.text)?;
+                    runner.with_network(&script.image?, None, network, log, |session| {
                         let patience = runner.options.machine.patience();
                         shot::play(session, &script.text, Layout::De, patience, &pictures)
                     })

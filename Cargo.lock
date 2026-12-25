@@ -975,6 +975,7 @@ name = "synordel-time"
 version = "0.1.0"
 dependencies = [
  "synordel-contracts",
+ "synordel-idl",
  "synordel-rt",
 ]
 
@@ -1186,6 +1187,7 @@ dependencies = [
  "synordel-boot",
  "synordel-contracts",
  "synordel-idl",
+ "synordel-netpeer",
  "synordel-store",
  "toml",
 ]
