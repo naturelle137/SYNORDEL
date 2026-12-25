@@ -1,10 +1,17 @@
 # Changelog
 
 One section for each release, newest first; `.github/workflows/release.yml`
-publishes it as release notes. Only what a user notices.
+publishes it as release notes. Only what a user notices. For an update package
+(`scripts/release.sh KEY`) a section also needs its German notes below
+`### Deutsch`.
 
 ## Unreleased
 
+- Synordel updates itself: put a package (a file ending in `.update`) into the
+  exchange folder, then “About this system” shows what is new, installs it and
+  restarts. A power cut at any moment leaves the old or the new version, and a
+  version that does not reach the desktop three times gives way to the old one.
+  Releases do not install packages yet; new versions come as a new package.
 - Goals understand conditions, in German and English: “all notes older than a
   week”, “everything except the pictures”, “the three largest objects”, “notes
   without a tag”, “pictures in Holiday that are not in Archive”.

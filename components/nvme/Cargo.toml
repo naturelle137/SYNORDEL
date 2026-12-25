@@ -9,6 +9,7 @@ description = "Driver for NVM Express disks"
 name = "nvme"
 
 [dependencies]
+synordel-block.workspace = true
 synordel-contracts.workspace = true
 synordel-rt.workspace = true
 

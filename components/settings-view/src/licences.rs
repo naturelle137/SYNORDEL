@@ -36,6 +36,7 @@ pub const SOFTWARE: &[Work] = works![
     "constant_time_eq" "MIT-0" "../licences/constant_time_eq.txt",
     "core_maths" "MIT" "../licences/core_maths.txt",
     "cpufeatures" "MIT" "../licences/cpufeatures.txt",
+    "ed25519-compact" "MIT" "../licences/ed25519-compact.txt",
     "hash32" "MIT" "../licences/hash32.txt",
     "heapless" "MIT" "../licences/heapless.txt",
     "libm" "MIT" "../licences/libm.txt",

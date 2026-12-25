@@ -244,6 +244,10 @@ failed = "The disk cannot be read."
 bad_sector = "A part of the disk cannot be read. Your objects are complete, but do not rely on it any longer."
 read_only = "The disk cannot be written. Your objects can be read, changes are not saved."
 
+[update]
+running = "Synordel {version} is running now."
+reverted = "The new version did not start. Synordel {version} is running again."
+
 [problem]
 gone = "The service was interrupted. Please try again."
 setting = "The setting could not be saved."

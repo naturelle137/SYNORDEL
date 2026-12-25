@@ -7,6 +7,7 @@ mod compile;
 mod gpt;
 mod image;
 mod keyboard;
+mod package;
 mod paths;
 mod peer;
 mod qemu;
@@ -38,6 +39,8 @@ enum Command {
     Lint,
     /// Build and assemble the system disk image.
     Image(image::Options),
+    /// Make an update package of a system image.
+    Package(package::Options),
     /// Create an empty data disk (never overwrites one).
     Data(image::DataOptions),
     /// Start Synordel in a window (QEMU, KVM).
@@ -60,6 +63,7 @@ fn main() -> Result<()> {
             let image = image::build(&options)?;
             println!("{}", image.display());
         }
+        Command::Package(options) => package::package(&options)?,
         Command::Data(options) => image::create_data(&options)?,
         Command::Run(options) => run::run(&options)?,
         Command::Test(options) => test::test(&options)?,

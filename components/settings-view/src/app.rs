@@ -11,7 +11,7 @@ use synordel_appkit::contracts::actions::{Actions, Outcome};
 use synordel_appkit::contracts::audio::{self, AudioControl, audio_control};
 use synordel_appkit::contracts::common::{ObjectId, Property, Value};
 use synordel_appkit::contracts::components::Components;
-use synordel_appkit::contracts::components::components::System;
+use synordel_appkit::contracts::components::components::{ComponentError, System};
 use synordel_appkit::contracts::network::network_status::{self, State as NetworkState};
 use synordel_appkit::contracts::network::time_sync::{self, State as TimeState};
 use synordel_appkit::contracts::network::{NetworkStatus, TimeSync};
@@ -19,6 +19,8 @@ use synordel_appkit::contracts::settings::Settings;
 use synordel_appkit::contracts::settings::settings::{self, Group, Setting, SettingsError};
 use synordel_appkit::contracts::storage::object_store::{self, Access, Medium, Stats};
 use synordel_appkit::contracts::storage::{ObjectStore, Query, VersionId};
+use synordel_appkit::contracts::update::Update;
+use synordel_appkit::contracts::update::update::{self, UpdateError};
 use synordel_appkit::ui::*;
 use synordel_appkit::{Connections, Explain, Kit, Link, invoke, outcome_toast, undo};
 use synordel_i18n::Language;
@@ -114,6 +116,14 @@ pub enum Message {
     CloseReading,
     Closed,
 
+    /// State of updates.
+    Update(Rc<update::State>),
+    Search,
+    Install(String),
+    InstallFailed(String),
+    Restart,
+    Restarted(bool),
+
     Sound(Option<Rc<Sound>>),
     Volume(u32),
     Muted(bool),
@@ -130,6 +140,11 @@ pub struct Configuration {
     loudness: Link<AudioControl>,
     network: Link<NetworkStatus>,
     time: Link<TimeSync>,
+    updates: Link<Update>,
+    /// `None` before the service has answered.
+    pub(crate) update: Option<Rc<update::State>>,
+    /// Why the last installation has failed.
+    pub(crate) update_problem: Option<String>,
     /// `None` before the service has answered.
     pub(crate) link: Option<Rc<NetworkState>>,
     pub(crate) clock: Option<Rc<TimeState>>,
@@ -165,6 +180,9 @@ impl Configuration {
             loudness: kit.link("loudness"),
             network: kit.link("network"),
             time: kit.link("time"),
+            updates: kit.link("update"),
+            update: None,
+            update_problem: None,
             link: None,
             clock: None,
             language: Language::default(),
@@ -313,6 +331,66 @@ impl Configuration {
         network.and(time)
     }
 
+    /// State of updates, again whenever it changes.
+    fn follow_update(&self) -> Task<Message> {
+        let language = self.language;
+        let follow = self
+            .updates
+            .follow(move |service: update::Client, sender| async move {
+                let _ = service.set_locale(language.code());
+                let mut events = service.events();
+                let mut state = service.state().await.ok();
+                while let Some(known) = state {
+                    sender.send(Message::Update(Rc::new(known)));
+                    state = events.next().await.map(|event| match event {
+                        update::Event::Changed { state } => state,
+                    });
+                }
+            });
+        follow.keyed("update")
+    }
+
+    /// Reads the exchange folder for packages. What is found arrives as events.
+    fn search(&self) -> Task<Message> {
+        let link = self.updates.clone();
+        let language = self.language;
+        Task::run(move |sender: Sender<Message>| async move {
+            let Some(service) = link.client().await else {
+                return;
+            };
+            let _ = service.set_locale(language.code());
+            if let Ok(state) = service.search().await {
+                sender.send(Message::Update(Rc::new(state)));
+            }
+        })
+        .keyed("search")
+    }
+
+    fn install(&mut self, file: String, cx: &Cx) -> Task<Message> {
+        self.update_problem = None;
+        let (link, locale) = (self.updates.clone(), cx.locale);
+        let install = async move {
+            let t = Texts::new(locale);
+            let service = link.client().await.ok_or_else(|| t.update_gone())?;
+            let result = service.install(&file).await;
+            result.map_err(|error| match error.service() {
+                Some(UpdateError::NoRoom) => t.update_no_room(),
+                Some(UpdateError::Disk) => t.update_disk(),
+                Some(UpdateError::Unconfirmed) => t.update_unconfirmed(),
+                Some(UpdateError::Refused) => t.update_refused(),
+                Some(UpdateError::Gone) => t.update_file_gone(),
+                Some(UpdateError::Busy | UpdateError::Unsupported) | None => t.update_gone(),
+            })
+        };
+        Task::perform(
+            async move { install.await.err().map(String::from) },
+            |problem| match problem {
+                Some(problem) => Message::InstallFailed(problem),
+                None => Message::Closed,
+            },
+        )
+    }
+
     fn setting(&self, key: &str) -> Option<&Setting> {
         self.settings.as_ref()?.iter().find(|s| s.key == key)
     }
@@ -406,7 +484,8 @@ impl Configuration {
                         storage: storage.await.ok(),
                     }
                 };
-                Task::perform(load, |machine| Message::Machine(Rc::new(machine)))
+                let load = Task::perform(load, |machine| Message::Machine(Rc::new(machine)));
+                load.and(self.search())
             }
             Page::Group(Group::Intelligence) => {
                 let link = self.actions.clone();
@@ -481,6 +560,7 @@ impl App for Configuration {
             .and(self.follow_past())
             .and(self.follow_sound())
             .and(self.follow_network())
+            .and(self.follow_update())
             .and(Task::focus("pages"))
     }
 
@@ -492,7 +572,7 @@ impl App for Configuration {
         if cx.locale.language != self.language {
             // The texts of the settings come from the service.
             self.language = cx.locale.language;
-            let follow = self.follow_settings();
+            let follow = self.follow_settings().and(self.follow_update());
             return self.update(message, cx).and(follow);
         }
         let t = Texts::new(cx.locale);
@@ -608,6 +688,29 @@ impl App for Configuration {
             Message::CloseReading => self.reading = None,
             Message::Closed if self.closing => return Task::close(),
             Message::Closed => {}
+
+            Message::Update(state) => self.update = Some(state),
+            Message::Search => return self.search(),
+            Message::Install(file) => return self.install(file, cx),
+            Message::InstallFailed(problem) => self.update_problem = Some(problem),
+            // The user's own press is the word for it, as for the power
+            // button; an agent asks for `system.restart` and needs consent.
+            Message::Restart => {
+                let components = self.components.clone();
+                let restart = async move {
+                    let asked =
+                        components.call::<_, ComponentError, _, _>(|components| async move {
+                            components.shutdown(true).await
+                        });
+                    asked.await.is_ok()
+                };
+                return Task::perform(restart, Message::Restarted);
+            }
+            Message::Restarted(asked) => {
+                if !asked {
+                    return Task::toast(Toast::problem(t.update_restart_failed()));
+                }
+            }
 
             Message::Sound(sound) => self.sound = sound,
             Message::Volume(volume) => {

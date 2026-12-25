@@ -96,6 +96,7 @@ pub fn run(options: &Options) -> Result<()> {
         directory,
         system,
         data: Some(data.clone()),
+        system_log: None,
         data_log: None,
         unreadable: Vec::new(),
         disks: Vec::new(),

@@ -19,6 +19,7 @@ use synordel_appkit::contracts::intent::Intent;
 use synordel_appkit::contracts::network::{NetworkStatus, TimeSync};
 use synordel_appkit::contracts::settings::Settings;
 use synordel_appkit::contracts::storage::ObjectStore;
+use synordel_appkit::contracts::update::Start;
 use synordel_appkit::{Connections, Explain, Kit, Link};
 use synordel_i18n::Locale;
 use synordel_rt::exec;
@@ -43,6 +44,7 @@ pub struct Links {
     pub loudness: Link<AudioControl>,
     pub network: Link<NetworkStatus>,
     pub time: Link<TimeSync>,
+    pub start: Link<Start>,
 }
 
 impl Links {
@@ -60,6 +62,7 @@ impl Links {
             loudness: kit.link("loudness"),
             network: kit.link("network"),
             time: kit.link("time"),
+            start: kit.link("start"),
         }
     }
 }

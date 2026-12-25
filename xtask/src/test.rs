@@ -646,7 +646,7 @@ fn check_test_picture(picture: &Picture) -> Result<()> {
 }
 
 /// Smallest kernel: one executable segment with `cli; hlt; jmp`.
-fn halting_core() -> Vec<u8> {
+pub(crate) fn halting_core() -> Vec<u8> {
     const CODE: [u8; 4] = [0xfa, 0xf4, 0xeb, 0xfc];
     const OFFSET: u64 = 4096;
     let mut file = Vec::new();

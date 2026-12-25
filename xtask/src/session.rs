@@ -57,6 +57,8 @@ pub struct Options {
     pub command_line: Option<String>,
     /// Data disk to use; `None` creates an empty one for this session.
     pub data: Option<PathBuf>,
+    /// See `Machine::system_log`.
+    pub system_log: Option<PathBuf>,
     /// See `Machine::data_log`.
     pub data_log: Option<PathBuf>,
     pub without_data: bool,
@@ -86,6 +88,7 @@ impl Options {
             image: image.to_owned(),
             command_line: None,
             data: None,
+            system_log: None,
             data_log: None,
             without_data: false,
             unreadable: Vec::new(),
@@ -202,6 +205,7 @@ impl Session {
             directory,
             system,
             data: (!options.without_data).then_some(data),
+            system_log: options.system_log.clone(),
             data_log: options.data_log.clone(),
             unreadable: options.unreadable.clone(),
             disks,

@@ -13,6 +13,7 @@ use synordel_appkit::contracts::network::network_status::Link;
 use synordel_appkit::contracts::network::time_sync::Source;
 use synordel_appkit::contracts::settings::settings::{Group, Setting};
 use synordel_appkit::contracts::storage::object_store::{Health, Place};
+use synordel_appkit::contracts::update::update::{Phase, Problem, Support};
 use synordel_appkit::ui::gfx::brand;
 use synordel_appkit::ui::*;
 
@@ -631,6 +632,7 @@ fn about(app: &Configuration, cx: &Cx) -> Element<Message> {
     ]
     .gap(16);
     let mut parts = Vec::from([head.into()]);
+    parts.push(part(t.about_update(), updates(app, cx)));
     if system.is_none() {
         parts.push(working().label(t.waiting()).into());
     } else {
@@ -653,6 +655,87 @@ fn about(app: &Configuration, cx: &Cx) -> Element<Message> {
     ));
     let content = col![].extend(parts).gap(24).max_width(CONTENT);
     scroll(col![content.align(Align::Start).fill_width()].padding_xy(24, 20)).into()
+}
+
+/// What is installed, what could be, and the way there.
+fn updates(app: &Configuration, cx: &Cx) -> Element<Message> {
+    let t = Texts::new(cx.locale);
+    let Some(state) = &app.update else {
+        return working().label(t.waiting()).into();
+    };
+    let mut lines: Vec<Element<Message>> = Vec::new();
+    let said = |line: &str| -> Element<Message> { text(line).wrap().into() };
+    let installable = state
+        .packages
+        .iter()
+        .find(|package| package.problem == Problem::None);
+    match (state.support, state.phase) {
+        (Support::NoKey, _) => lines.push(said(t.update_no_key())),
+        (Support::NoSystemDisk, _) => lines.push(said(t.update_no_disk())),
+        (Support::Ready, Phase::Installing) => {
+            lines.push(said(t.update_installing()));
+            let share = state.progress as f32 / 100.0;
+            lines.push(progress(share).label(t.update_installing()).into());
+            lines.push(
+                text(t.update_percent(state.progress as i64))
+                    .role(TextRole::Small)
+                    .secondary()
+                    .into(),
+            );
+        }
+        (Support::Ready, Phase::Installed) => {
+            let version = installable.map_or("", |package| package.version.as_str());
+            lines.push(said(&t.update_installed(version)));
+            let restart = button(t.update_restart())
+                .primary()
+                .on_press(Message::Restart);
+            lines.push(row![restart, spacer()].into());
+        }
+        (Support::Ready, phase @ (Phase::Idle | Phase::Searching)) => {
+            if let Some(package) = installable {
+                lines.push(
+                    text(t.update_available(package.version.as_str()))
+                        .role(TextRole::Label)
+                        .into(),
+                );
+                let notes = package.notes.iter().map(|note| {
+                    row![text("·"), text(note.as_str()).wrap().element().grow(1)]
+                        .gap(8)
+                        .align_items(Align::Start)
+                        .into()
+                });
+                lines.push(col![].extend(notes).gap(4).into());
+                let install = button(t.update_install())
+                    .primary()
+                    .on_press(Message::Install(package.file.clone()));
+                lines.push(row![install, spacer()].into());
+            } else if phase == Phase::Searching {
+                lines.push(working().label(t.update_searching()).into());
+            } else if state.folder {
+                lines.push(said(t.update_none()));
+            } else {
+                lines.push(said(t.update_no_folder()));
+            }
+            for package in &state.packages {
+                let why = match package.problem {
+                    Problem::None => continue,
+                    Problem::Damaged => t.update_damaged(package.file.as_str()),
+                    Problem::Signature => t.update_signature(package.file.as_str()),
+                    Problem::Older => t.update_older(package.file.as_str()),
+                    Problem::Unreadable => t.update_unreadable(package.file.as_str()),
+                };
+                lines.push(text(why).secondary().wrap().into());
+            }
+            if let Some(problem) = &app.update_problem {
+                lines.push(text(problem.as_str()).wrap().into());
+            }
+            if phase == Phase::Idle {
+                let search = button(t.update_search()).on_press(Message::Search);
+                lines.push(row![search, spacer()].into());
+            }
+        }
+    }
+    col![].extend(lines).gap(12).into()
 }
 
 /// The processor's own name.
