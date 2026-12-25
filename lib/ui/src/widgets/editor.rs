@@ -13,7 +13,8 @@ use crate::element::{Children, Focus, Limits, Role, Semantics, Size, Widget};
 use crate::hash::Hash64;
 use crate::input::{Button, Cursor, Key, KeyEvent};
 use crate::text::{
-    Document, Position, Reaction, Selection, TextBuffer, command, find_in, folded, move_to, react,
+    Document, Position, Reaction, Selection, Shown, TextBuffer, command, find_in, folded, move_to,
+    react,
 };
 use crate::theme::{TextRole, Theme, Tone};
 use crate::{Event, EventCx, LayoutCx, PaintCx, UpdateCx};
@@ -47,6 +48,21 @@ pub enum Sign {
     Bar,
 }
 
+/// How a unit of the text looks, such as a link, see [`EditorView::units`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct UnitLook {
+    /// Shown behind the label.
+    pub suffix: String,
+    pub tone: Tone,
+    pub line: Underline,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Underline {
+    Solid,
+    Dashed,
+}
+
 /// Side of the box of a task, logical.
 const BOX: i32 = 14;
 
@@ -63,6 +79,10 @@ pub struct EditorView<M> {
     style: Option<Rc<dyn Fn(&str) -> Vec<Mark>>>,
     on_change: Option<M>,
     on_sign: Option<Rc<dyn Fn(usize) -> M>>,
+    #[allow(clippy::type_complexity)]
+    looks: Option<(u64, Rc<dyn Fn(&str) -> UnitLook>)>,
+    on_unit: Option<Rc<dyn Fn(usize) -> M>>,
+    on_select: Option<M>,
 }
 
 /// Editor of a [`TextBuffer`] the application keeps. Fills the offered space.
@@ -79,6 +99,9 @@ pub fn editor<M>(buffer: &TextBuffer) -> EditorView<M> {
         style: None,
         on_change: None,
         on_sign: None,
+        looks: None,
+        on_unit: None,
+        on_select: None,
     }
 }
 
@@ -147,6 +170,29 @@ impl<M> EditorView<M> {
         }
     }
 
+    /// How the units of the document look, from their source. `key` changes
+    /// whenever `look` would answer differently.
+    pub fn units(self, key: u64, look: impl Fn(&str) -> UnitLook + 'static) -> Self {
+        Self {
+            looks: Some((key, Rc::new(look))),
+            ..self
+        }
+    }
+
+    /// A click on a unit, with the place in the text where it begins.
+    pub fn on_unit(self, message: impl Fn(usize) -> M + 'static) -> Self {
+        Self {
+            on_unit: Some(Rc::new(message)),
+            ..self
+        }
+    }
+
+    /// Sent when the caret or the selection has moved without a change.
+    pub fn on_select(mut self, message: M) -> Self {
+        self.on_select = Some(message);
+        self
+    }
+
     /// A press on the box of a task, with the place in the text where its
     /// characters begin.
     pub fn on_sign(self, message: impl Fn(usize) -> M + 'static) -> Self {
@@ -192,6 +238,86 @@ pub(super) fn spans(theme: &Theme, base: &TextStyle, marks: Vec<Mark>) -> Vec<Sp
     marks.into_iter().map(span).collect()
 }
 
+/// A shaped paragraph. Places are those of the source.
+struct Shaped {
+    layout: Rc<TextLayout>,
+    shown: Shown,
+    /// Of each unit, in order.
+    looks: Vec<UnitLook>,
+    length: usize,
+}
+
+impl Shaped {
+    fn height(&self) -> i32 {
+        self.layout.height()
+    }
+
+    fn caret(&self, at: usize) -> synordel_gfx::text::Caret {
+        self.layout.caret(self.shown.show(at))
+    }
+
+    fn line_of(&self, at: usize) -> usize {
+        self.layout.line_of(self.shown.show(at))
+    }
+
+    fn hit(&self, x: f32, y: i32) -> usize {
+        self.shown.source(self.layout.hit(x, y))
+    }
+
+    fn hit_line(&self, line: usize, x: f32) -> usize {
+        self.shown.source(self.layout.hit_line(line, x))
+    }
+
+    fn selection(&self, range: Range<usize>) -> Vec<Rect> {
+        let range = self.shown.show(range.start)..self.shown.show(range.end);
+        self.layout.selection(range)
+    }
+}
+
+/// The marks of the text around the units, and one for each unit with the
+/// role of the text it stands in.
+fn with_units(marks: Vec<Mark>, shown: &Shown, looks: &[UnitLook]) -> Vec<Mark> {
+    if shown.units().is_empty() {
+        return marks;
+    }
+    let units: Vec<&Range<usize>> = shown.units().iter().map(|unit| &unit.1).collect();
+    let mut out: Vec<Mark> = Vec::with_capacity(marks.len() + units.len());
+    for mark in &marks {
+        let mut from = mark.range.start;
+        for unit in &units {
+            if unit.end <= from || unit.start >= mark.range.end {
+                continue;
+            }
+            if unit.start > from {
+                out.push(Mark {
+                    range: from..unit.start,
+                    ..mark.clone()
+                });
+            }
+            from = unit.end;
+        }
+        if from < mark.range.end {
+            out.push(Mark {
+                range: from..mark.range.end,
+                ..mark.clone()
+            });
+        }
+    }
+    for (unit, look) in units.iter().zip(looks) {
+        let around = marks
+            .iter()
+            .find(|mark| mark.range.start <= unit.start && unit.start < mark.range.end);
+        out.push(Mark {
+            range: (*unit).clone(),
+            role: around.and_then(|mark| mark.role),
+            tone: Some(look.tone),
+            sign: None,
+        });
+    }
+    out.sort_by_key(|mark| mark.range.start);
+    out
+}
+
 #[derive(Default)]
 pub struct EditorState {
     size: Size,
@@ -216,6 +342,8 @@ pub struct EditorState {
     show_caret: bool,
     /// Caret as painted last, for the menu key.
     caret: core::cell::Cell<Rect>,
+    /// The unit the button went down on.
+    pressed: Option<usize>,
 }
 
 /// Measures and finds things. Borrows everything it needs, because layout,
@@ -229,21 +357,54 @@ struct View<'a, M> {
 
 impl<M> EditorView<M> {
     /// Shaped paragraph of `width` pixels.
-    fn layout_piece(&self, core: &mut Core, text: &str, width: i32) -> Rc<TextLayout> {
+    fn layout_piece(
+        &self,
+        core: &mut Core,
+        document: &Document,
+        text: &str,
+        width: i32,
+    ) -> Shaped {
+        let mut looks = Vec::new();
+        let atoms = document.atoms_in(text);
+        for atom in &atoms {
+            let source = &text[atom.range.clone()];
+            looks.push(match &self.looks {
+                Some((_, look)) => look(source),
+                None => UnitLook {
+                    suffix: String::new(),
+                    tone: Tone::AccentText,
+                    line: Underline::Solid,
+                },
+            });
+        }
+        let mut suffixes = looks.iter().map(|look| look.suffix.as_str());
+        let shown = Shown::new(text, atoms, |_| suffixes.next().unwrap_or_default().into());
+        let display = shown.text(text);
         let base = core.theme.text(self.role);
-        let marks = self.style.as_ref().map(|style| style(text));
-        let spans = spans(&core.theme, &base, marks.unwrap_or_default());
+        let marks = self.style.as_ref().map(|style| style(display));
+        let marks = with_units(marks.unwrap_or_default(), &shown, &looks);
+        let spans = spans(&core.theme, &base, marks);
         let options = LayoutOptions::paragraph(width as f32);
-        core.text
-            .get(&core.fonts.system, text, &base, &spans, &options)
+        let layout = core
+            .text
+            .get(&core.fonts.system, display, &base, &spans, &options);
+        Shaped {
+            layout,
+            shown,
+            looks,
+            length: text.len(),
+        }
     }
 
-    /// Signs of a paragraph with the room of their characters.
-    fn signs(&self, text: &str, layout: &TextLayout) -> Vec<(Sign, usize, Rect)> {
-        let marks = self.style.as_ref().map(|style| style(text));
+    /// Signs of a paragraph with their place in it and the room of their
+    /// characters.
+    fn signs(&self, text: &str, shaped: &Shaped) -> Vec<(Sign, usize, Rect)> {
+        let display = shaped.shown.text(text);
+        let marks = self.style.as_ref().map(|style| style(display));
         let signs = marks.into_iter().flatten().filter_map(|mark| {
-            let room = layout.selection(mark.range.clone()).first().copied()?;
-            Some((mark.sign?, mark.range.start, room))
+            let room = shaped.layout.selection(mark.range.clone());
+            let start = shaped.shown.source(mark.range.start);
+            Some((mark.sign?, start, room.first().copied()?))
         });
         signs.collect()
     }
@@ -259,19 +420,20 @@ impl<M> EditorView<M> {
         hash.word(width as u64)
             .word(self.role as u64)
             .word(core.theme.scale.percent() as u64)
-            .word(self.style.is_some() as u64);
+            .word(self.style.is_some() as u64)
+            .word(self.looks.as_ref().map_or(0, |looks| looks.0));
         // 0 marks paragraphs without a height.
         hash.finish() | 1
     }
 }
 
 impl<M: 'static> View<'_, M> {
-    fn layout(&mut self, piece: usize) -> Rc<TextLayout> {
+    fn layout(&mut self, piece: usize) -> Shaped {
         let key = self.editor.height_key(self.core, self.state.width);
         let piece = &self.document.pieces()[piece];
-        let layout = self
-            .editor
-            .layout_piece(self.core, &piece.text, self.state.width);
+        let layout =
+            self.editor
+                .layout_piece(self.core, self.document, &piece.text, self.state.width);
         piece.height.set((key, layout.height()));
         layout
     }
@@ -462,11 +624,27 @@ impl<M: 'static> View<'_, M> {
         let layout = self.layout(piece);
         let y = y - top - above;
         let byte = if y >= layout.height() && piece == self.last() {
-            layout.text().len()
+            layout.length
         } else {
             layout.hit(x, y.max(0))
         };
         self.document.offset(Position { piece, byte })
+    }
+
+    /// The unit at a point of the widget, as the place where it begins.
+    fn unit_at(&mut self, x: i32, y: i32) -> Option<usize> {
+        self.editor.on_unit.as_ref()?;
+        let at = self.hit(x, y);
+        let p = self.document.position(at);
+        let top = self.top_of(p.piece)?;
+        let shaped = self.layout(p.piece);
+        let x = x - self.state.left;
+        let found = shaped.shown.units().iter().find(|(_, shown)| {
+            let rooms = shaped.layout.selection(shown.clone());
+            rooms.iter().any(|room| room.contains(x, y - top))
+        });
+        let byte = found?.0.start;
+        Some(self.document.offset(Position { byte, ..p }))
     }
 
     /// The box of a task at a point of the widget, as a place in the text.
@@ -494,7 +672,7 @@ impl<M: 'static> View<'_, M> {
         let mut p = self.document.position(at);
         let layout = self.layout(p.piece);
         let line = layout.line_of(p.byte);
-        let (layout, line) = if down && line + 1 < layout.lines().len() {
+        let (layout, line) = if down && line + 1 < layout.layout.lines().len() {
             (layout, line + 1)
         } else if !down && line > 0 {
             (layout, line - 1)
@@ -507,7 +685,7 @@ impl<M: 'static> View<'_, M> {
         } else {
             p.piece = p.piece.checked_sub(1)?;
             let layout = self.layout(p.piece);
-            let last = layout.lines().len() - 1;
+            let last = layout.layout.lines().len() - 1;
             (layout, last)
         };
         p.byte = layout.hit_line(line, x);
@@ -589,15 +767,28 @@ impl<M: Clone + 'static> EditorView<M> {
     /// Common end of everything that moved the caret or changed the text.
     fn after(&self, state: &mut EditorState, edited: bool, cx: &mut EventCx<'_, M>) {
         state.cursor.touch(cx.now());
+        let moved;
         {
+            let bounds = cx.bounds();
             let mut document = self.buffer.0.borrow_mut();
             let mut view = self.view(cx.core, &mut document, state);
             view.normalize();
             view.show_caret();
+            let at = view.document.position(view.document.selection().caret);
+            let caret = view.caret_in(at);
+            if let Some(top) = view.top_of(at.piece) {
+                let x = bounds.x + view.state.left + caret.x as i32;
+                let y = bounds.y + top + caret.top;
+                let rect = Rect::new(x, y, 1, caret.height);
+                view.document.set_caret_on_screen(rect);
+            }
+            moved = state.selection != document.selection();
             state.selection = document.selection();
             state.revision = document.revision();
         }
         if let Some(message) = self.on_change.as_ref().filter(|_| edited) {
+            cx.emit(message.clone());
+        } else if let Some(message) = self.on_select.as_ref().filter(|_| moved) {
             cx.emit(message.clone());
         }
         cx.repaint();
@@ -794,11 +985,11 @@ impl<M: Clone + 'static> Widget<M> for EditorView<M> {
             if y >= area.h {
                 break;
             }
-            let layout = self.layout_piece(cx.core, &piece.text, state.width);
+            let layout = self.layout_piece(cx.core, &document, &piece.text, state.width);
             let end = start + piece.text.len();
             let x = state.left;
-            find_in(&piece.text, &self.search, |r| {
-                for rect in layout.selection(r) {
+            find_in(layout.shown.text(&piece.text), &self.search, |r| {
+                for rect in layout.layout.selection(r) {
                     cx.fill(rect.translate(x, y), found);
                 }
             });
@@ -821,7 +1012,24 @@ impl<M: Clone + 'static> Widget<M> for EditorView<M> {
                     cx.fill(strip, selected);
                 }
             }
-            cx.draw_text(&layout, x, y, cx.color(Tone::Text));
+            cx.draw_text(&layout.layout, x, y, cx.color(Tone::Text));
+            for ((_, shown), look) in layout.shown.units().iter().zip(&layout.looks) {
+                let color = cx.color(look.tone);
+                let thin = cx.theme().scale.hairline();
+                for room in layout.layout.selection(shown.clone()) {
+                    let line = Rect::new(x + room.x, y + room.bottom() - 2 * thin, room.w, thin);
+                    match look.line {
+                        Underline::Solid => cx.fill(line, color),
+                        Underline::Dashed => {
+                            let dash = cx.px(3).max(1);
+                            for at in (0..line.w).step_by(2 * dash as usize) {
+                                let part = dash.min(line.w - at);
+                                cx.fill(Rect::new(line.x + at, line.y, part, line.h), color);
+                            }
+                        }
+                    }
+                }
+            }
             for (sign, _, room) in self.signs(&piece.text, &layout) {
                 paint_sign::<M>(sign, room.translate(x, y), layout.height(), cx);
             }
@@ -885,7 +1093,8 @@ impl<M: Clone + 'static> Widget<M> for EditorView<M> {
                         if !self.claims_pointer(state, p.x, p.y) {
                             let mut document = self.buffer.0.borrow_mut();
                             let mut view = self.view(cx.core, &mut document, state);
-                            let over_box = view.box_at(p.x, p.y).is_some();
+                            let over_box = view.box_at(p.x, p.y).is_some()
+                                || view.unit_at(p.x, p.y).is_some();
                             drop(document);
                             cx.set_cursor(if over_box { Cursor::Hand } else { Cursor::Text });
                         }
@@ -900,6 +1109,8 @@ impl<M: Clone + 'static> Widget<M> for EditorView<M> {
                             cx.emit(message(at));
                             return cx.handled();
                         }
+                        let unit = self.view(cx.core, &mut document, state).unit_at(p.x, p.y);
+                        state.pressed = unit.filter(|_| clicks == 1 && !p.modifiers.shift);
                         let at = self.view(cx.core, &mut document, state).hit(p.x, p.y);
                         let extend = p.modifiers.shift;
                         state.cursor.press(&mut document, at, clicks, extend);
@@ -921,7 +1132,21 @@ impl<M: Clone + 'static> Widget<M> for EditorView<M> {
                         cx.open_popup(menu::element(menu), Placement::At(p.x, p.y));
                         cx.handled();
                     }
-                    PointerAction::Up(_) => state.cursor.dragging = None,
+                    PointerAction::Up(_) => {
+                        state.cursor.dragging = None;
+                        let Some(pressed) = state.pressed.take() else {
+                            return;
+                        };
+                        let mut document = self.buffer.0.borrow_mut();
+                        let unit = self.view(cx.core, &mut document, state).unit_at(p.x, p.y);
+                        // A drag over it is a selection.
+                        if unit == Some(pressed)
+                            && document.selection().is_empty()
+                            && let Some(message) = &self.on_unit
+                        {
+                            cx.emit(message(pressed));
+                        }
+                    }
                     PointerAction::Wheel(_, dy) if dy != 0 => {
                         if self.glide(state, -dy as i64, cx) {
                             cx.handled();
