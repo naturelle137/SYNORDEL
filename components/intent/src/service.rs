@@ -14,7 +14,7 @@ use synordel_contracts::intent::intent::{
 };
 use synordel_i18n::Locale;
 use synordel_interpreter::{
-    Goal, Interpreter, Missing, Misunderstanding, Proposal, Rules, advise, step_of, suggest,
+    Goal, Interpreter, Missing, Misunderstanding, NAMED, Proposal, Rules, advise, step_of, suggest,
 };
 use synordel_rt::time::{Instant, unix_time};
 use synordel_rt::{Service, info, random, warn};
@@ -47,6 +47,7 @@ pub struct Hub {
 
 struct Stored {
     id: u64,
+    understanding: String,
     steps: Vec<Step>,
     made: Instant,
 }
@@ -183,6 +184,7 @@ impl Client {
         }
         plans.push(Stored {
             id,
+            understanding: plan.understanding.clone(),
             steps: plan.steps.clone(),
             made: Instant::now(),
         });
@@ -198,7 +200,7 @@ impl Client {
     }
 
     async fn run(&self, plan: u64, consents: &[u64]) -> Result<Outcome, IntentError> {
-        let steps = {
+        let (steps, understanding) = {
             let mut plans = self.plans.borrow_mut();
             plans.retain(|plan| plan.made.elapsed() < PLAN_VALID);
             let index = plans.iter().position(|known| known.id == plan);
@@ -209,7 +211,8 @@ impl Client {
                 return Err(IntentError::Denied);
             }
             // Once only, so that a double click does nothing twice.
-            plans.remove(index).steps
+            let plan = plans.remove(index);
+            (plan.steps, plan.understanding)
         };
         let actions = self.hub.actions.client().await;
         let actions = actions.map_err(|_| IntentError::Failed)?;
@@ -231,7 +234,11 @@ impl Client {
         })?;
         let delegate = given.actions.into_client();
         let _ = delegate.set_locale(self.locale().language.code());
-        let outcome = self.carry_out(&delegate, &steps, consents).await;
+        let mut outcome = self.carry_out(&delegate, &steps, consents).await;
+        // Not one sentence for each of a hundred objects.
+        if outcome.failed.is_none() && steps.len() > NAMED {
+            outcome.summary = Texts::new(self.locale()).done(understanding);
+        }
         // It has done what it was for.
         let _ = actions.revoke(given.lease).await;
         Ok(outcome)
@@ -391,7 +398,10 @@ impl Client {
         self.results
             .borrow_mut()
             .retain(|(known, _)| *known != token);
-        Ok(summaries.join(" "))
+        Ok(match summaries.len() > NAMED {
+            true => Texts::new(self.locale()).taken_back(summaries.len() as i64),
+            false => summaries.join(" "),
+        })
     }
 
     /// Lends index and catalogue to a function without waiting.
@@ -486,6 +496,29 @@ impl intent::Server for Client {
         let step = step.ok_or(IntentError::Expired)?;
         let index = self.hub.world.index();
         Ok(synordel_interpreter::items(step, &index, self.locale()))
+    }
+
+    async fn objects(
+        &self,
+        _: &Context,
+        plan: u64,
+        step: Option<u32>,
+        from: u32,
+    ) -> Result<Vec<String>, IntentError> {
+        let plans = self.plans.borrow();
+        let found = plans.iter().find(|known| known.id == plan);
+        let mut steps = &found.ok_or(IntentError::Expired)?.steps[..];
+        if let Some(step) = step {
+            let one = steps.get(step as usize).ok_or(IntentError::Expired)?;
+            steps = core::slice::from_ref(one);
+        }
+        let index = self.hub.world.index();
+        Ok(synordel_interpreter::objects(
+            steps,
+            &index,
+            self.locale(),
+            from as usize,
+        ))
     }
 
     async fn set_locale(&self, _: &Context, locale: String) {

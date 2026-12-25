@@ -77,7 +77,7 @@ Each reversible action is one transaction of the store; its token is part of
 the log, so undo works after a restart too. Several changes of one object are
 taken back one after the other, newest first; not over later changes. Only
 undo of other components' actions ends with them. `system.undo` takes back the
-newest action, or all steps of a plan. If that is impossible because of a later
+newest action, or all steps of a plan; beyond eight it says how many. If that is impossible because of a later
 change, it says so once and goes on with the one before the next time.
 
 The log is in objects of kind `system/audit`: 64 entries each, the newest 16
