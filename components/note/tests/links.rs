@@ -20,6 +20,7 @@ use synordel_rt::testing::{Builder, Component};
 
 const ENTER: u16 = 0x28;
 const ESCAPE: u16 = 0x29;
+const DOWN: u16 = 0x51;
 
 fn setup() -> Setup {
     Setup {
@@ -348,5 +349,54 @@ fn many_objects_with_the_longest_names_fit_into_the_answers() {
         let targets = asking.mentions(&ids).await.unwrap();
         assert_eq!(targets.len(), 32);
         assert!(targets.iter().all(|t| t.name.chars().count() == 201));
+    });
+}
+
+#[test]
+fn arrows_move_the_mark_without_choosing() {
+    block_on(async {
+        let (system, service) = system().await;
+        let first = system.store.add("text/plain", "Plan A", "").await;
+        let second = system.store.add("text/plain", "Plan B", "").await;
+        let note = system.store.add("text/note", "Garten", "").await;
+        let inner = system.clone();
+        play(&system, &service, note, async move |mut app| {
+            app.enter("@Plan").await;
+            let choice = popup(&inner).await;
+            choice.key(DOWN, "", false, false);
+            choice.settle().await;
+            assert_eq!(mentions(&inner, note).await, []);
+            choice.key(ENTER, "", false, false);
+            app.expect("Alt+Enter öffnet").await;
+            let chosen = mentions(&inner, note).await;
+            // The newest is offered first.
+            assert_eq!(chosen, [(first, Origin::Application)], "not {second:?}");
+        })
+        .await;
+    });
+}
+
+#[test]
+fn a_click_chooses_and_a_click_on_the_link_opens_it() {
+    block_on(async {
+        let (system, service) = system().await;
+        let plan = system.store.add("text/plain", "Pflanzplan", "").await;
+        let note = system.store.add("text/note", "Garten", "").await;
+        let inner = system.clone();
+        play(&system, &service, note, async move |mut app| {
+            app.enter("@Pflanz").await;
+            let choice = popup(&inner).await;
+            // The first row of the popup, below its heading.
+            choice.click(100, 52);
+            app.expect("Alt+Enter öffnet").await;
+            assert_eq!(mentions(&inner, note).await, [(plan, Origin::Application)]);
+            assert!(inner.manager.launched.borrow().is_empty());
+            // The first line of the text.
+            app.click_at(90, 113);
+            rest(&mut app).await;
+            let launched = inner.manager.launched.borrow().clone();
+            assert_eq!(launched, [("note".into(), Some(plan))]);
+        })
+        .await;
     });
 }

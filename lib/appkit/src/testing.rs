@@ -252,9 +252,13 @@ impl chooser::Server for Desktop {
         component: String,
         _: u64,
         _: Rect,
-        _: Size,
+        size: Size,
     ) -> Result<ClientEnd<Surface>, chooser::ChooserError> {
-        Ok(self.open(&std::format!("chooser:{component}")))
+        let surface = self.open(&std::format!("chooser:{component}"));
+        let id = self.shared.windows.borrow().len() as u32;
+        self.resize(id, size)
+            .map_err(|_| chooser::ChooserError::NoWindow)?;
+        Ok(surface)
     }
 
     async fn focus_object(&self, _: &chooser::Context, _: ObjectId) -> bool {

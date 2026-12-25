@@ -121,7 +121,7 @@ impl App for Picker {
                     Some(place) => alloc::format!("{kind} · {place}"),
                     None => kind.into(),
                 };
-                row![
+                let line = row![
                     icon(glyph(&entry.kind)).two_tone(),
                     col![
                         text(entry.name.as_str()),
@@ -131,13 +131,14 @@ impl App for Picker {
                     .grow(1),
                 ]
                 .gap(8)
-                .padding_xy(12, 4)
+                .padding_xy(12, 4);
+                // Every click chooses, also one on what is marked already.
+                pressable(line, entry.name.as_str(), Message::Pick(row.index))
             })
             .label(title)
             .names(move |index| names[index].name.clone())
             .row_height(ROW)
             .selection(&Selection::single(self.0.selected.get()))
-            .on_select(|selection| Message::Pick(selection.caret().unwrap_or(0)))
             .element()
             .grow(1)
         };
