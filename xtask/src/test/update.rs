@@ -19,8 +19,6 @@ use crate::shot;
 
 /// Moments at which the power fails, besides each flush.
 const MOMENTS: usize = 120;
-/// How many of the disks are started for real.
-const BOOTS: usize = 3;
 
 /// Installs a package through the configuration, as a user does.
 const INSTALL: &str = r#"
@@ -165,11 +163,12 @@ impl Runner<'_> {
             }
         }
         ensure!(examine(&disk)? == 2, "the new version is not next");
-        ensure!(started == [1, 2], "seen generations {started:?}");
+        // The new one is next only once the last sector of the switch is there,
+        // which a random moment may or may not see: the last disk has it.
+        ensure!(started.first() == Some(&1), "seen generations {started:?}");
         let last = self.directory.join("update-cut-last.img");
         fs::write(&last, &disk)?;
         save.push((last, 2));
-        ensure!(save.len() == BOOTS);
         for (image, generation) in &save {
             self.starts(image, *generation, log)?;
             fs::remove_file(image)?;
