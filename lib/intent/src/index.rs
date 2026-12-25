@@ -31,6 +31,8 @@ pub struct Entry {
     pub name: String,
     pub created: i64,
     pub modified: i64,
+    /// Bytes of the content.
+    pub size: u64,
     pub recovery: bool,
     pub tags: Vec<String>,
     /// `name` as it is compared.
@@ -104,6 +106,7 @@ impl Index {
             name: info.name.clone(),
             created: info.created,
             modified: info.modified,
+            size: info.size,
             recovery: info.recovery,
             tags: tags(info),
             letters: letters(&key),

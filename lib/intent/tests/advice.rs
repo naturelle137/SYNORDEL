@@ -429,8 +429,9 @@ fn a_plan_names_everything_it_erases() {
     let names = "„Rom 0“, „Rom 1“, „Rom 2“, „Rom 3“ und „Rom 4“";
     let erase = read("Lösche alle Notizen namens Rom endgültig");
     assert_eq!(erase, format!("{names} endgültig löschen"));
+    // Up to eight are named, whatever the plan does with them.
     let discard = read("Lösche alle Notizen namens Rom");
-    assert!(discard.contains("„Rom 0“ und 4 weitere"), "{discard}");
+    assert!(discard.starts_with(names), "{discard}");
 }
 
 #[test]
@@ -702,6 +703,9 @@ fn fast_enough_for_every_key_press() {
         "Öffne Xylofon",
         "protokoll",
         "lege rechnung schule 3 und brief küche 7 in arbeit",
+        "Lösche alle Notizen älter als eine Woche",
+        "Lösche die drei größten Objekte",
+        "Lösche alle Notizen ohne Schlagwort außer Rechnung Turbine 42",
     ] {
         let time = cost(&fixture, text);
         println!("{time} us: {text}");
