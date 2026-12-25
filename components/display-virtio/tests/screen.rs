@@ -27,6 +27,9 @@ struct Resource {
     pixels: Vec<u32>,
 }
 
+/// Kind, position, resource and hot spot of a pointer command.
+type Pointer = (u32, (u32, u32), u32, (u32, u32));
+
 #[derive(Default)]
 struct Model {
     wish: (u32, u32),
@@ -38,8 +41,8 @@ struct Model {
     /// Kinds of the commands, and pixels transferred.
     commands: Vec<u32>,
     transferred: u64,
-    /// Kind, position, resource and hot spot of the last pointer command.
-    pointer: Option<(u32, (u32, u32), u32, (u32, u32))>,
+    /// The last one.
+    pointer: Option<Pointer>,
     refuse: bool,
 }
 

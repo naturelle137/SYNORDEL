@@ -19,6 +19,9 @@ use synordel_rt::testing::{Builder, Component};
 use synordel_rt::time::{Duration, Instant, sleep, timeout};
 use synordel_rt::{Access, Channel, Mapping, Memory, Rights};
 
+/// Width and height, or x and y.
+type Pair = (u32, u32);
+
 /// A display that keeps the picture it was shown.
 struct Screen {
     mode: Cell<Mode>,
@@ -38,7 +41,7 @@ struct Screen {
     absent: Cell<bool>,
     /// Takes a pointer: its size, hot spot and position.
     hardware_pointer: Cell<bool>,
-    pointer: Cell<((u32, u32), (u32, u32), (u32, u32))>,
+    pointer: Cell<(Pair, Pair, Pair)>,
 }
 
 struct Server(Rc<Screen>);
