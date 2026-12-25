@@ -50,6 +50,8 @@ origin = "led to"
 about = "refers to"
 subject = "referred to by"
 related = "related to"
+mentions = "mentions"
+mentioned = "mentioned in"
 back = "{kind} (reversed)"
 
 [branch]

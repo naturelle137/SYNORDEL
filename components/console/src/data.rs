@@ -307,7 +307,7 @@ pub fn read_for(text: &str, column: &Column, now: i64, locale: Locale) -> Option
 }
 
 /// Relations with a name for people.
-const RELATIONS: [&str; 4] = ["contains", "derived-from", "about", "related"];
+const RELATIONS: [&str; 5] = ["contains", "derived-from", "about", "related", "mentions"];
 
 /// Kinds have a name for people; both are understood.
 const KINDS: [&str; 6] = [

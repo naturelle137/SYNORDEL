@@ -18,6 +18,7 @@ pub mod content;
 pub mod difference;
 pub mod draft;
 pub mod drag;
+pub mod links;
 pub mod markup;
 pub mod places;
 pub mod search;

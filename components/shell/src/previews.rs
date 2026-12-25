@@ -14,7 +14,7 @@ use synordel_appkit::contracts::storage::{ObjectInfo, Query, VersionId, data_obj
 use synordel_appkit::ui::Picture;
 use synordel_objects_ui::content;
 use synordel_objects_ui::draft::{DRAFT, Draft};
-use synordel_objects_ui::markup;
+use synordel_objects_ui::{links, markup};
 use synordel_rt::time::timeout;
 
 use crate::arrange::HEIGHT as LINE_TILE;
@@ -98,6 +98,8 @@ fn excerpt_of(text: &str, whole: bool) -> (String, Option<(i64, i64)>) {
     let mut out = String::new();
     let lines = text.lines().filter(|line| !has_tasks || is_open(line));
     for line in lines.take(LINES) {
+        // A tile shows what links say.
+        let line = links::plain(line);
         if !out.is_empty() {
             out.push('\n');
         }
