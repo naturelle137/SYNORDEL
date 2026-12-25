@@ -1,0 +1,48 @@
+/// The folder of the host that is shared with the machine. It is outside of the
+/// store: nothing in it is an object until it is imported.
+contract synordel.exchange.Exchange version 1 {
+    /// Why a file cannot be read.
+    enum Problem {
+        None,
+        /// A symbolic link; it is not followed.
+        Link,
+        /// Neither a file nor a folder.
+        Special,
+        /// The name has control or direction characters or is not text.
+        Name,
+        /// The host does not let it be looked at.
+        Unreadable,
+    }
+    struct SharedFile {
+        /// Path inside of the folder with `/`. For a name with a problem it is
+        /// made safe to show and cannot be read.
+        path: string,
+        size: u64,
+        /// Nanoseconds since 1970-01-01 UTC.
+        modified: i64,
+        problem: Problem,
+    }
+    error ExchangeError {
+        /// No folder is shared with this machine.
+        NoFolder,
+        /// Not there (any more).
+        Gone,
+        Unreadable,
+        /// Not a plain file.
+        NotAFile,
+        /// Not a path of the folder.
+        BadPath,
+        /// Does not fit into the memory given.
+        TooLarge,
+        /// The host or the device does not do its part.
+        Device,
+    }
+
+    /// The files of the folder and of the folders in it, in the order of their
+    /// paths, without names that begin with a dot. `skip` 0 reads the folder
+    /// anew; further values continue that answer. `truncated`: there are more
+    /// files than are listed.
+    method list(skip: u32) -> (files: list<SharedFile>, more: bool, truncated: bool) ! ExchangeError;
+    /// Writes a whole file to the start of `data` and returns its size.
+    method read_into(path: string, data: memory) -> u64 ! ExchangeError;
+}

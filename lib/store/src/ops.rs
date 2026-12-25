@@ -350,6 +350,14 @@ impl<B: BlockIo> Txn<B> {
         Ok(())
     }
 
+    pub async fn set_time(&mut self, id: ObjectId, time: i64) -> Result<()> {
+        let old = self.tree().object(&id).await?;
+        let mut new = old.clone();
+        new.created = time;
+        new.modified = time;
+        self.save(id, Some(&old), &mut new).await
+    }
+
     /// Starts a branch at a version and makes it the current one.
     pub async fn branch(&mut self, id: ObjectId, name: &str, at: VersionId) -> Result<()> {
         self.tree().version(&id, &at).await?;

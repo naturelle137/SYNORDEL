@@ -327,3 +327,29 @@ fn survives_a_restart_of_the_action_service() {
         assert!(error.is_err() || error.unwrap().failed.is_some());
     });
 }
+
+#[test]
+fn an_import_names_number_and_size_before_it_runs() {
+    block_on(async {
+        let system = Whole::start().await;
+        system.desk.folder.put("a.png", b"\x89PNG\r\n\x1a\n");
+        system.desk.folder.put("b.png", b"\x89PNG\r\n\x1a\nb");
+        system.desk.folder.put("c.txt", b"c");
+        for goal in ["importiere alle Bilder", "import all pictures"] {
+            let plan = system.plan(goal, None).await;
+            assert_eq!(
+                plan.understanding,
+                "2 Dateien aus Synordel-Austausch importieren (17\u{a0}B)."
+            );
+            assert_eq!(plan.steps[0].description, plan.understanding);
+            // Below what the desktop runs without showing it.
+            assert!(plan.confidence < 90);
+        }
+        let done = system.run("importiere alle Bilder").await;
+        assert_eq!(done.failed, None);
+        assert_eq!(system.desk.store.all("image/png").await.len(), 2);
+        system.client.undo(done.undo).await.unwrap();
+        let left = system.desk.store.all("image/png").await;
+        assert!(left.iter().all(|object| object.recovery));
+    });
+}

@@ -1,9 +1,14 @@
 //! The object space with the real store, actions and decoder. Pictures land
 //! in `build/object-space`.
 
+use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::rc::Rc;
 
+use synordel_appkit::contracts::ServerEnd;
 use synordel_appkit::contracts::common::{ObjectId, Origin, Property, Value};
+use synordel_appkit::contracts::exchange::Exchange;
+use synordel_appkit::contracts::exchange::exchange::{self, ExchangeError, Problem, SharedFile};
 use synordel_appkit::contracts::image::ImageDecoder;
 use synordel_appkit::contracts::storage::object_store::Access;
 use synordel_appkit::contracts::storage::{ObjectInfo, Relation, data_object};
@@ -13,8 +18,9 @@ use synordel_i18n::Language;
 use synordel_object_space::ObjectSpace;
 use synordel_objects_ui::places::Places;
 use synordel_objects_ui::testing::{Live, System};
-use synordel_rt::exec::block_on;
+use synordel_rt::exec::{self, block_on};
 use synordel_rt::testing::Component;
+use synordel_rt::{Channel, Memory};
 
 fn setup() -> Setup {
     Setup {
@@ -682,6 +688,188 @@ fn many_objects() {
                 slowest < std::time::Duration::from_millis(250),
                 "{slowest:?}"
             );
+        })
+        .await;
+    });
+}
+
+/// The folder of the host: its files by path.
+#[derive(Clone, Default)]
+struct Folder(Rc<RefCell<Files>>);
+
+type Files = BTreeMap<String, (Vec<u8>, Problem)>;
+
+impl Folder {
+    fn put(&self, path: &str, content: &[u8], problem: Problem) {
+        let file = (content.to_vec(), problem);
+        self.0.borrow_mut().insert(path.into(), file);
+    }
+
+    fn provider(&self) -> impl Fn(Channel) + 'static {
+        let folder = self.clone();
+        move |channel| {
+            let end: ServerEnd<Exchange> = channel.into();
+            exec::spawn(exchange::serve(end, folder.clone()));
+        }
+    }
+}
+
+impl exchange::Server for Folder {
+    async fn list(
+        &self,
+        _: &exchange::Context,
+        skip: u32,
+    ) -> Result<exchange::ListResult, ExchangeError> {
+        let files = self.0.borrow();
+        // Pages as small as those of the driver: each fits into a message.
+        let more = files.len() > skip as usize + 100;
+        let files = files.iter().skip(skip as usize).take(100);
+        let files = files.map(|(path, (content, problem))| SharedFile {
+            path: path.clone(),
+            size: content.len() as u64,
+            modified: 1_700_000_000_000_000_000,
+            problem: *problem,
+        });
+        Ok(exchange::ListResult {
+            files: files.collect(),
+            more,
+            truncated: false,
+        })
+    }
+
+    async fn read_into(
+        &self,
+        _: &exchange::Context,
+        path: String,
+        data: Memory,
+    ) -> Result<u64, ExchangeError> {
+        let files = self.0.borrow();
+        let (content, _) = files.get(&path).ok_or(ExchangeError::Gone)?;
+        data.write(0, content)
+            .map_err(|_| ExchangeError::TooLarge)?;
+        Ok(content.len() as u64)
+    }
+}
+
+#[test]
+fn the_folder_of_the_host_is_a_place_of_its_own() {
+    block_on(async {
+        let folder = Folder::default();
+        let system = System::sharing(folder.provider()).await;
+        let shared = folder.clone();
+        let dark = Setup {
+            dark: true,
+            ..setup()
+        };
+        play(&system, dark, async move |mut app| {
+            app.press("Austauschordner").await;
+            app.expect("Der Ordner ist leer").await;
+            app.save("object-space", "exchange-empty");
+
+            // New files appear by themselves.
+            shared.put("Fotos/Grüße aus Köln.png", &sketch(), Problem::None);
+            shared.put("Einkauf.md", b"# Einkauf\n\nMilch\n", Problem::None);
+            shared.put("Messwerte.bin", &[7; 3000], Problem::None);
+            shared.put("Verweis", b"", Problem::Link);
+            app.until("the files", |stage| stage.outline().contains("Einkauf.md"))
+                .await;
+            app.expect("Alle importieren (3").await;
+            app.expect("Verknüpfung").await;
+            app.expect("nicht im Objektspeicher").await;
+            app.save("object-space", "exchange");
+
+            app.press("Einkauf.md").await;
+            app.press("Importieren (1").await;
+            app.expect("Einkauf.md“ aus Synordel-Austausch importiert")
+                .await;
+
+            // The same again offers what there is.
+            app.press("Importieren (1").await;
+            app.expect("ist schon da").await;
+            app.save("object-space", "exchange-known");
+            app.press("Zeigen").await;
+            app.expect("Alle Objekte").await;
+            app.expect("Herkunft").await;
+        })
+        .await;
+    });
+}
+
+#[test]
+fn more_files_than_a_message_can_name_are_imported_in_one_step() {
+    block_on(async {
+        let folder = Folder::default();
+        let system = System::sharing(folder.provider()).await;
+        let long = "Sehr langer Name einer Datei aus dem Urlaub ".repeat(2);
+        for n in 0..2_000 {
+            let path = format!("Ordner/{long}{n:04}.txt");
+            folder.put(&path, format!("Inhalt {n}").as_bytes(), Problem::None);
+        }
+        let named: usize = folder.0.borrow().keys().map(String::len).sum();
+        assert!(named > 2 * synordel_rt::abi::MESSAGE_MAX_BYTES, "{named}");
+        let store = system.store.clone();
+        play(&system, setup(), async move |mut app| {
+            app.press("Austauschordner").await;
+            app.expect("Alle importieren (2.000").await;
+            for (selection, count) in [("all", 2_000), ("marked", 2_000), ("but one", 1_999)] {
+                if selection != "all" {
+                    app.press("Austauschordner").await;
+                    app.keys("Ctrl+A").await;
+                }
+                if selection == "but one" {
+                    app.hold(Modifiers {
+                        control: true,
+                        ..Modifiers::NONE
+                    });
+                    app.press(&format!("Ordner/{long}1999.txt")).await;
+                    app.hold(Modifiers::NONE);
+                }
+                let button = match selection {
+                    "all" => "Alle importieren (",
+                    _ => "Importieren (",
+                };
+                app.press(button).await;
+                let report = match count {
+                    2_000 => "2.000 Dateien aus Synordel-Austausch importiert",
+                    _ => "1.999 Dateien aus Synordel-Austausch importiert",
+                };
+                app.expect(report).await;
+                let live = async || {
+                    let notes = store.all("text/note").await;
+                    notes
+                        .into_iter()
+                        .filter(|n| !n.recovery)
+                        .collect::<Vec<_>>()
+                };
+                let notes = live().await;
+                assert_eq!(notes.len(), count, "{selection}");
+                let left_out = notes.iter().all(|note| !note.name.ends_with("1999.txt"));
+                assert_eq!(left_out, count == 1_999, "{selection}");
+
+                app.press("Rückgängig").await;
+                let start = std::time::Instant::now();
+                while !live().await.is_empty() {
+                    assert!(start.elapsed().as_secs() < 120, "{selection}: still there");
+                    app.settle().await;
+                }
+                app.expect("Rückgängig gemacht").await;
+                app.press("Schließen").await;
+                app.expect_gone(report).await;
+            }
+        })
+        .await;
+    });
+}
+
+#[test]
+fn a_machine_without_a_folder_says_so() {
+    block_on(async {
+        let system = System::new().await;
+        play(&system, setup(), async |mut app| {
+            app.press("Austauschordner").await;
+            app.expect("Kein Austauschordner angeschlossen").await;
+            app.expect("synordel-vm").await;
+            app.save("object-space", "exchange-missing");
         })
         .await;
     });

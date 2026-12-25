@@ -28,6 +28,7 @@ use synordel_contracts::storage::{ObjectInfo, ObjectStore, StoreError};
 use synordel_contracts::{CallError, ClientEnd, Connection, Contract, ServeError, Subscribers};
 use synordel_i18n::Locale;
 use synordel_rt::exec::Either;
+use synordel_rt::sync::Mutex;
 use synordel_rt::time::Instant;
 use synordel_rt::{Incoming, Service, Startup, exec, info, time, warn};
 
@@ -37,6 +38,7 @@ use crate::audit::{self, Audit, Entry};
 use crate::call::{Call, Done, store_failure};
 use crate::catalogue;
 use crate::consent::Consents;
+use crate::import::Import;
 use crate::mandate::{Node, Refusal};
 use crate::objects::Objects;
 use crate::policy;
@@ -60,6 +62,7 @@ pub struct Hub {
     settings: Rc<Service<Settings>>,
     objects: Objects,
     system: System,
+    import: Import,
     registry: Registry,
     audit: Audit,
     /// What `system.undo` could not take back: who asked, 0 for the user, and
@@ -78,6 +81,7 @@ pub struct Hub {
 enum Source {
     Objects,
     System,
+    Import,
     Undo,
     Provider(Rc<Provider>),
 }
@@ -96,6 +100,11 @@ impl Hub {
                 components: components.clone(),
                 settings: settings.clone(),
                 storage: storage.clone(),
+            },
+            import: Import {
+                storage: storage.clone(),
+                exchange: startup.service("exchange"),
+                one: Mutex::default(),
             },
             storage,
             components,
@@ -171,6 +180,8 @@ impl Hub {
         let found = all.into_iter().find(|known| known.id == action)?;
         let source = if action == "system.undo" {
             Source::Undo
+        } else if action.starts_with("exchange.") {
+            Source::Import
         } else if action.starts_with("system.") || action.starts_with("component.") {
             Source::System
         } else {
@@ -487,6 +498,10 @@ impl Client {
         {
             return provider.preview(call).await;
         }
+        // What is in the folder is not known to the sentence.
+        if matches!(checked.source, Source::Import) {
+            return self.hub.import.preview(call).await;
+        }
         Ok(self.filled(checked, &BTreeMap::new()))
     }
 
@@ -553,6 +568,7 @@ impl Client {
         let result = match &checked.source {
             Source::Objects => self.hub.objects.invoke(&checked.call).await,
             Source::System => self.hub.system.invoke(&checked.call).await,
+            Source::Import => self.hub.import.invoke(&checked.call).await,
             Source::Provider(provider) => provider.invoke(&checked.call).await,
             Source::Undo => self.undo_last(&texts).await,
         };

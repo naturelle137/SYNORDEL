@@ -3,6 +3,7 @@
 #![allow(dead_code)]
 
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use synordel_contracts::actions::actions::{AuditEntry, Client};
@@ -12,10 +13,12 @@ use synordel_contracts::components::Components;
 use synordel_contracts::components::components::{
     self, ComponentError, Context, Info, State, System,
 };
+use synordel_contracts::exchange::Exchange;
+use synordel_contracts::exchange::exchange::{self, ExchangeError, Problem, SharedFile};
 use synordel_contracts::settings::Settings;
 use synordel_contracts::{Contract, ServerEnd};
 use synordel_rt::testing::{Builder, Component};
-use synordel_rt::{Channel, exec};
+use synordel_rt::{Channel, Memory, exec};
 use synordel_teststore::TestStore;
 
 /// Answers like the component manager and remembers what was asked.
@@ -142,7 +145,91 @@ impl Manager {
     }
 }
 
+/// A file of the exchange folder.
+#[derive(Clone, Default)]
+pub struct Shared {
+    pub content: Vec<u8>,
+    pub modified: i64,
+    pub problem: Problem,
+    /// What reading it answers.
+    pub fails: Option<ExchangeError>,
+}
+
+/// The exchange folder, as the driver would show it.
+#[derive(Clone, Default)]
+pub struct Folder {
+    pub files: Rc<RefCell<BTreeMap<String, Shared>>>,
+}
+
+impl Folder {
+    pub fn put(&self, path: &str, content: &[u8]) {
+        let file = Shared {
+            content: content.to_vec(),
+            modified: 1_600_000_000_000_000_000,
+            ..Shared::default()
+        };
+        self.files.borrow_mut().insert(path.into(), file);
+    }
+
+    pub fn change(&self, path: &str, change: impl FnOnce(&mut Shared)) {
+        change(self.files.borrow_mut().get_mut(path).unwrap());
+    }
+
+    fn provider(&self) -> impl Fn(Channel) + 'static {
+        let folder = self.clone();
+        move |channel| {
+            let end: ServerEnd<Exchange> = channel.into();
+            exec::spawn(exchange::serve(end, folder.clone()));
+        }
+    }
+}
+
+impl exchange::Server for Folder {
+    async fn list(
+        &self,
+        _: &exchange::Context,
+        skip: u32,
+    ) -> Result<exchange::ListResult, ExchangeError> {
+        let files = self.files.borrow();
+        let rest = files.iter().skip(skip as usize);
+        let page: Vec<SharedFile> = rest
+            .take(100)
+            .map(|(path, file)| SharedFile {
+                path: path.clone(),
+                size: file.content.len() as u64,
+                modified: file.modified,
+                problem: file.problem,
+            })
+            .collect();
+        let more = skip as usize + page.len() < files.len();
+        Ok(exchange::ListResult {
+            files: page,
+            more,
+            truncated: false,
+        })
+    }
+
+    async fn read_into(
+        &self,
+        _: &exchange::Context,
+        path: String,
+        data: Memory,
+    ) -> Result<u64, ExchangeError> {
+        let files = self.files.borrow();
+        let file = files.get(&path).ok_or(ExchangeError::Gone)?;
+        if let Some(error) = file.fails {
+            return Err(error);
+        }
+        if file.content.len() > data.size().unwrap() {
+            return Err(ExchangeError::TooLarge);
+        }
+        data.write(0, &file.content).unwrap();
+        Ok(file.content.len() as u64)
+    }
+}
+
 pub struct Desk {
+    pub folder: Folder,
     pub store: TestStore,
     pub manager: Manager,
     pub settings: Component,
@@ -155,18 +242,33 @@ impl Desk {
     }
 
     pub async fn with(store: TestStore) -> Desk {
+        Desk::build(store, true).await
+    }
+
+    /// A machine that shares no folder with its host.
+    pub async fn without_folder() -> Desk {
+        Desk::build(TestStore::new().await, false).await
+    }
+
+    async fn build(store: TestStore, shared: bool) -> Desk {
+        let folder = Folder::default();
         let manager = Manager::default();
         let settings = Builder::new()
             .connection("storage", store.provider())
             .spawn("settings", synordel_settings::run);
         settings.ready().await;
-        let actions = Builder::new()
+        let mut actions = Builder::new();
+        if shared {
+            actions = actions.connection("exchange", folder.provider());
+        }
+        let actions = actions
             .connection("storage", store.provider())
             .connection("components", manager.provider())
             .service::<Settings>("settings", &settings)
             .spawn("actions", synordel_actions::run);
         actions.ready().await;
         Desk {
+            folder,
             store,
             manager,
             settings,

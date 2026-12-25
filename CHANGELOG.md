@@ -13,6 +13,10 @@ publishes it as release notes. Only what a user notices.
 - If part of a condition is not understood, nothing happens and Synordel says
   which part.
 - Undo no longer stops halfway after a goal that created several objects.
+- Pictures, texts and files from your PC become objects: put them into the
+  folder `Synordel-Austausch`, which `synordel-vm` creates, and import them in
+  the object space or by saying "importiere alle Bilder". What is there already
+  is not made twice, and one undo takes an import back.
 - A program that misbehaves can no longer bring the system to a standstill: one
   that computes without end leaves the services a share of the processor,
   background work stays in the background, and nothing lets it take much more

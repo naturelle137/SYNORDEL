@@ -29,7 +29,7 @@ use synordel_boot::splash;
 use crate::image::{self, Generation};
 use crate::keyboard::{self, Layout};
 use crate::qemu::is_success;
-use crate::session::{MachineOptions, Picture, Session};
+use crate::session::{self, MachineOptions, Picture, Session};
 use crate::symbols::Symbols;
 use crate::{bundle, compile, paths, shot, system};
 
@@ -52,6 +52,18 @@ const TEST_PICTURE: &str = "synordel: test picture";
 const POWER_OFF: &str = "synordel: power off";
 /// The loader's last words.
 const ENTERING: &str = "loader: entering core generation";
+
+/// The same for a machine with more than the usual options.
+fn run_session<T>(
+    options: &session::Options,
+    log: &mut String,
+    check: impl FnOnce(&mut Session) -> Result<T>,
+) -> Result<T> {
+    let mut session = Session::start(options)?;
+    let result = check(&mut session);
+    log.push_str(session.log()?);
+    result
+}
 
 #[derive(Args)]
 #[group(skip)]
@@ -285,12 +297,6 @@ impl Runner<'_> {
         boot
     }
 
-    fn session(&self, name: &str, image: &Path, command_line: Option<&str>) -> Result<Session> {
-        let mut options = self.options.machine.session(name, image);
-        options.command_line = command_line.map(str::to_owned);
-        Session::start(&options)
-    }
-
     /// Starts the machine, runs `check`, keeps the log in any case.
     fn with_session<T>(
         &self,
@@ -299,10 +305,9 @@ impl Runner<'_> {
         log: &mut String,
         check: impl FnOnce(&mut Session) -> Result<T>,
     ) -> Result<T> {
-        let mut session = self.session("test", image, command_line)?;
-        let result = check(&mut session);
-        log.push_str(session.log()?);
-        result
+        let mut options = self.options.machine.session("test", image);
+        options.command_line = command_line.map(str::to_owned);
+        run_session(&options, log, check)
     }
 
     /// Boots and expects the guest to leave with success.
@@ -429,9 +434,11 @@ impl Runner<'_> {
             );
             jobs.push(Script { name, text, image });
         }
-        // Measurements need the computer for themselves.
-        let (alone, together): (Vec<Script>, Vec<Script>) =
-            jobs.into_iter().partition(|script| script.name == "speed");
+        // Measurements need the computer for themselves, and the import of a
+        // thousand files would leave the others none.
+        let (alone, together): (Vec<Script>, Vec<Script>) = jobs
+            .into_iter()
+            .partition(|script| matches!(script.name.as_str(), "import" | "speed"));
         self.scripts(together, self.machines());
         self.scripts(alone, 1);
         Ok(())
@@ -461,7 +468,11 @@ impl Runner<'_> {
                 };
                 boots.push(runner.run(Suite::System, &script.name, |runner, log| {
                     let pictures = runner.directory.join(&script.name);
-                    runner.with_session(&script.image?, None, log, |session| {
+                    let mut session = runner.options.machine.session("test", &script.image?);
+                    if shot::wants_share(&script.text) {
+                        session.share = Some(shot::new_share(&pictures.join("share"))?);
+                    }
+                    run_session(&session, log, |session| {
                         let patience = runner.options.machine.patience();
                         shot::play(session, &script.text, Layout::De, patience, &pictures)
                     })

@@ -16,6 +16,9 @@ action service trusts this id with the mandate of the user.
   objects arrange themselves.
 - **Internal objects** (`system/…` except collections and contexts, `console/…`)
   appear only under "System objects".
+- **Exchange folder:** `exchange.rs`, `view/exchange.rs`. A place outside of
+  the store: files of the host, not objects. Read every few seconds while it is
+  shown. Importing is `exchange.import`; nothing else changes anything there.
 - **Search:** results of `ObjectStore.query`, marks and excerpts from
   `lib/objects-ui`, `search`, which compares words like the index.
 
@@ -28,4 +31,5 @@ action service trusts this id with the mandate of the user.
 | Ctrl+I, Ctrl+Z, Ctrl+A | details, undo, select all |
 
 Tests: `tests/space.rs` with the real action service and a store in memory,
-pictures in `build/object-space`; in the machine `tests/system/objects.steps`.
+pictures in `build/object-space`; in the machine `tests/system/objects.steps` and
+`tests/system/import.steps`.

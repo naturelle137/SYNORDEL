@@ -6,6 +6,8 @@ license.workspace = true
 description = "All service contracts of Synordel as Rust types, clients and servers"
 
 [dependencies]
+# The mark of a path of the exchange folder.
+blake3 = { version = "1.8", default-features = false, features = ["pure"] }
 synordel-idl.workspace = true
 synordel-sys.workspace = true
 
