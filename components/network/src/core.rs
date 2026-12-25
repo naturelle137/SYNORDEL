@@ -1,7 +1,7 @@
 //! What the tasks of the service share: the stack while the network is in use,
 //! its state for the desktop and the connections each component holds.
 
-use alloc::collections::BTreeMap;
+use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::format;
 use alloc::rc::Rc;
 use alloc::string::{String, ToString};
@@ -12,12 +12,15 @@ use smoltcp::iface::SocketHandle;
 use smoltcp::socket::tcp;
 use smoltcp::wire::Ipv4Cidr;
 use synordel_contracts::Subscribers;
-use synordel_contracts::network::NetworkError;
+use synordel_contracts::network::network_control;
 use synordel_contracts::network::network_status::{self, Link, State};
-use synordel_rt::info;
-use synordel_rt::sync::Notify;
+use synordel_contracts::network::{NetworkError, Usage};
+use synordel_contracts::settings::Settings;
+use synordel_rt::sync::{Mutex, Notify};
 use synordel_rt::time::{Duration, Instant};
+use synordel_rt::{Service, info};
 
+use crate::activity::{Activity, Line};
 use crate::policy::Policy;
 use crate::stack::Stack;
 
@@ -60,7 +63,7 @@ impl Drop for Charge {
 struct Closing {
     socket: SocketHandle,
     since: Instant,
-    _charge: Charge,
+    charge: Charge,
 }
 
 pub struct Core {
@@ -80,6 +83,17 @@ pub struct Core {
     reported: RefCell<State>,
     charges: RefCell<BTreeMap<String, u32>>,
     closing: RefCell<Vec<Closing>>,
+    pub activity: RefCell<Activity>,
+    /// Components whose network access the user has taken away.
+    pub blocked: RefCell<BTreeSet<String>>,
+    /// Blocks that could not be saved yet; they hold nevertheless.
+    pub unsaved: RefCell<BTreeSet<String>>,
+    /// One change of the blocked list at a time, so that an older state of the
+    /// setting never replaces a newer one.
+    pub saving: Mutex<()>,
+    pub settings: Service<Settings>,
+    /// Those who show the activity.
+    pub shows: Subscribers<network_control::EventSender>,
 }
 
 fn nothing() -> State {
@@ -92,7 +106,7 @@ fn nothing() -> State {
 }
 
 impl Core {
-    pub fn new(policy: Policy) -> Rc<Core> {
+    pub fn new(policy: Policy, settings: Service<Settings>) -> Rc<Core> {
         Rc::new(Core {
             policy,
             stack: RefCell::new(None),
@@ -105,7 +119,73 @@ impl Core {
             reported: RefCell::new(nothing()),
             charges: RefCell::default(),
             closing: RefCell::default(),
+            activity: RefCell::default(),
+            blocked: RefCell::default(),
+            unsaved: RefCell::default(),
+            saving: Mutex::new(()),
+            settings,
+            shows: Subscribers::default(),
         })
+    }
+
+    pub fn is_blocked(&self, component: &str) -> bool {
+        self.blocked.borrow().contains(component)
+    }
+
+    /// Sets who is blocked; what those have open ends at once.
+    pub fn set_blocked(&self, blocked: BTreeSet<String>) {
+        let new: Vec<String> = blocked
+            .difference(&self.blocked.borrow())
+            .cloned()
+            .collect();
+        self.blocked.replace(blocked);
+        for component in new {
+            info!("network access of {component} is taken away");
+            let lines: Vec<Rc<Line>> = self
+                .activity
+                .borrow()
+                .lines_of(&component)
+                .cloned()
+                .collect();
+            for line in lines {
+                self.end_line(&line);
+            }
+            // Those still saying goodbye are cut off, too.
+            let mut closing = self.closing.borrow_mut();
+            for entry in closing.iter_mut() {
+                if entry.charge.component == component {
+                    self.with_stack(|stack| stack.tcp(entry.socket).abort());
+                }
+            }
+        }
+        self.wake.notify_one();
+        self.progress.notify_all();
+    }
+
+    fn end_line(&self, line: &Line) {
+        line.ended.set(true);
+        line.stop.notify_one();
+    }
+
+    /// Ends the open connection `id`; false if there is none.
+    pub fn end(&self, id: u64) -> bool {
+        let Some(line) = self.activity.borrow().line(id) else {
+            return false;
+        };
+        info!("a connection of {} is ended by the user", line.component);
+        self.end_line(&line);
+        self.progress.notify_all();
+        true
+    }
+
+    pub fn usage(&self) -> Vec<Usage> {
+        let activity = self.activity.borrow();
+        self.policy
+            .components()
+            .map(|(component, granted)| {
+                activity.usage(component, granted, self.is_blocked(component))
+            })
+            .collect()
     }
 
     pub fn state(&self) -> State {
@@ -213,12 +293,15 @@ impl Core {
     }
 
     /// Closes a TCP socket in order and removes it then.
-    pub fn close(&self, socket: SocketHandle, charge: Charge) {
-        self.with_stack(|stack| stack.tcp(socket).close());
+    pub fn close(&self, socket: SocketHandle, charge: Charge, abort: bool) {
+        self.with_stack(|stack| match abort {
+            true => stack.tcp(socket).abort(),
+            false => stack.tcp(socket).close(),
+        });
         self.closing.borrow_mut().push(Closing {
             socket,
             since: Instant::now(),
-            _charge: charge,
+            charge,
         });
         self.wake.notify_one();
     }

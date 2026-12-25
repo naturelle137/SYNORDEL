@@ -6,6 +6,7 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use core::cell::RefCell;
 
+use synordel_appkit::contracts::network::{Protocol, Target};
 use synordel_appkit::contracts::actions::{ActionDescriptor, Effect, Parameter};
 use synordel_appkit::contracts::common::{ObjectId, Property, Value, ValueType};
 use synordel_appkit::contracts::storage::object_store::Place;
@@ -785,6 +786,50 @@ impl Run<'_> {
         Data::Table(Table::new(columns, rows.collect()))
     }
 
+    /// Who may reach which hosts and what it has done there.
+    async fn network(&self, bound: &Bound) -> Result<Data> {
+        let search = bound.text("text").unwrap_or("").to_lowercase();
+        let world = self.session.world.clone();
+        let usage = world.network().await?;
+        let components = world.components().await?;
+        let target = |t: &Target| {
+            let protocol = match t.protocol {
+                Protocol::Tcp => "tcp",
+                Protocol::Udp => "udp",
+            };
+            alloc::format!("{}:{}/{protocol}", t.host, t.port)
+        };
+        let list = |targets: Vec<String>| match targets.is_empty() {
+            true => Value::None,
+            false => Value::Text(targets.join(", ")),
+        };
+        let rows = usage.into_iter().filter_map(|usage| {
+            let found = components.iter().find(|info| info.id == usage.component);
+            let label = found.map_or(usage.component.clone(), |info| info.label.clone());
+            let wanted = usage.component.contains(&search) || label.to_lowercase().contains(&search);
+            wanted.then(|| {
+                Vec::from([
+                    Value::Text(label),
+                    Value::Text(usage.component),
+                    Value::Text(match usage.blocked {
+                        true => self.t.word_taken().into(),
+                        false => self.t.word_allowed().into(),
+                    }),
+                    list(usage.granted.iter().map(target).collect()),
+                    list(usage.reached.iter().map(|r| target(&r.target)).collect()),
+                    Value::Int(usage.sent as i64),
+                    Value::Int(usage.received as i64),
+                    match usage.last {
+                        0 => Value::None,
+                        last => Value::Time(last),
+                    },
+                    Value::Int(usage.refused_total as i64),
+                ])
+            })
+        });
+        Ok(self.table(Builtin::Network, rows.collect()))
+    }
+
     // ---- own commands -----------------------------------------------------
 
     /// The table a command works on.
@@ -941,6 +986,21 @@ impl Run<'_> {
                             Value::Int(info.restarts.into()),
                         ])
                     });
+                self.table(builtin, rows.collect())
+            }
+            Builtin::Network => self.network(&bound).await?,
+            Builtin::Connections => {
+                let rows = world.connections().await?.into_iter().map(|open| {
+                    Vec::from([
+                        Value::Int(open.id as i64),
+                        Value::Text(open.component),
+                        Value::Text(open.target.host),
+                        Value::Int(open.target.port.into()),
+                        Value::Int(open.sent as i64),
+                        Value::Int(open.received as i64),
+                        Value::Time(open.since),
+                    ])
+                });
                 self.table(builtin, rows.collect())
             }
             Builtin::Log => {

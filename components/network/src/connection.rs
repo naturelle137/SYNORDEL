@@ -8,12 +8,15 @@ use alloc::vec::Vec;
 use smoltcp::iface::SocketHandle;
 use smoltcp::socket::{dns, tcp};
 use smoltcp::wire::{IpEndpoint, Ipv4Address, Ipv4Cidr};
-use synordel_contracts::network::{Connection, NetworkError, Protocol, connection, network};
+use synordel_contracts::network::{
+    Connection, NetworkError, Protocol, Refusal, connection, network,
+};
 use synordel_contracts::{ClientEnd, pair};
-use synordel_rt::exec::{self, Either, select};
-use synordel_rt::time::{Duration, timeout};
+use synordel_rt::exec::{self, Either, Either3, select, select3};
+use synordel_rt::time::{Duration, timeout, unix_time};
 use synordel_rt::warn;
 
+use crate::activity::{Line, target};
 use crate::address::is_local;
 use crate::core::{Charge, Core};
 use crate::stack::{DATAGRAM, TCP_BUFFER};
@@ -30,16 +33,19 @@ struct Open {
     /// The other end of a socket for datagrams.
     datagrams: Option<IpEndpoint>,
     charge: Option<Charge>,
+    line: Rc<Line>,
 }
 
 impl Drop for Open {
     fn drop(&mut self) {
+        self.core.activity.borrow_mut().close(self.line.id);
         // The sockets of an earlier stack went with it.
         if self.epoch != self.core.epoch() {
             return;
         }
+        let abort = self.line.ended.get() || self.core.is_blocked(&self.line.component);
         match (self.datagrams, self.charge.take()) {
-            (None, Some(charge)) => self.core.close(self.socket, charge),
+            (None, Some(charge)) => self.core.close(self.socket, charge, abort),
             _ => {
                 let socket = self.socket;
                 self.core.with_stack(|stack| stack.remove(socket));
@@ -54,6 +60,22 @@ impl Open {
             .in_use(self.epoch, self.own, |stack| work(stack.tcp(self.socket)))
     }
 
+    fn count(&self, sent: usize, received: usize) {
+        let mut activity = self.core.activity.borrow_mut();
+        activity.moved(&self.line, sent as u64, received as u64, unix_time());
+    }
+
+    /// Nothing moves over a connection that the user has ended.
+    fn allowed(&self) -> Result<(), NetworkError> {
+        if self.core.is_blocked(&self.line.component) {
+            return Err(NetworkError::Blocked);
+        }
+        match self.line.ended.get() {
+            true => Err(NetworkError::Closed),
+            false => Ok(()),
+        }
+    }
+
     /// Waits for a change, or gives up when the client is gone.
     async fn wait(&self, cx: &connection::Context) -> Result<(), NetworkError> {
         match select(self.core.progress.notified(), cx.closed()).await {
@@ -64,6 +86,7 @@ impl Open {
 
     async fn send(&self, cx: &connection::Context, data: &[u8]) -> Result<u32, NetworkError> {
         loop {
+            self.allowed()?;
             let sent = match self.datagrams {
                 None => self.tcp(|socket| match socket.may_send() {
                     true => socket.send_slice(data).map_err(|_| NetworkError::Closed),
@@ -77,6 +100,7 @@ impl Open {
                         stack.udp(self.socket).send_slice(data, remote).is_ok()
                     })?;
                     if sent {
+                        self.count(data.len(), 0);
                         self.core.wake.notify_one();
                         return Ok(data.len() as u32);
                     }
@@ -84,6 +108,9 @@ impl Open {
                 }
             };
             if sent > 0 || data.is_empty() {
+                if sent > 0 {
+                    self.count(sent, 0);
+                }
                 self.core.wake.notify_one();
                 return Ok(sent as u32);
             }
@@ -94,6 +121,7 @@ impl Open {
     async fn receive(&self, cx: &connection::Context, max: u32) -> Result<Vec<u8>, NetworkError> {
         let max = (max as usize).clamp(1, TCP_BUFFER);
         loop {
+            self.allowed()?;
             let received = match self.datagrams {
                 None => self.tcp(|socket| {
                     if socket.can_recv() {
@@ -120,6 +148,11 @@ impl Open {
                 })?,
             };
             if let Some(received) = received {
+                if let Ok(data) = &received
+                    && !data.is_empty()
+                {
+                    self.count(0, data.len());
+                }
                 // There is room again.
                 self.core.wake.notify_one();
                 return received;
@@ -188,6 +221,7 @@ async fn resolve(
 async fn open(
     core: &Rc<Core>,
     charge: Charge,
+    component: &str,
     host: &str,
     port: u16,
     protocol: Protocol,
@@ -208,7 +242,11 @@ async fn open(
         .collect();
     // One local address among them and the name is not what was granted.
     if found.iter().any(|&a| is_local(a, own, &near)) {
-        warn!("{host} stands for an address of this network and is refused");
+        let target = target(host, port, protocol);
+        let mut activity = core.activity.borrow_mut();
+        if activity.refused(component, target, Refusal::LocalAddress, unix_time()) {
+            warn!("{host} stands for an address of this network and is refused");
+        }
         return Err(NetworkError::LocalAddress);
     }
     let remote = found[0];
@@ -223,6 +261,10 @@ async fn open(
         socket: socket.ok_or(NetworkError::Busy)?,
         datagrams: (protocol == Protocol::Udp).then(|| IpEndpoint::new(remote.into(), port)),
         charge: Some(charge),
+        line: core
+            .activity
+            .borrow_mut()
+            .open(component, target(host, port, protocol), unix_time()),
     };
     core.wake.notify_one();
     if protocol == Protocol::Tcp {
@@ -239,6 +281,8 @@ async fn open(
         timeout(PATIENCE, established)
             .await
             .map_err(|_| NetworkError::TimedOut)??;
+        // The host has been reached, whether or not anything is said.
+        open.count(0, 0);
     }
     Ok(open)
 }
@@ -257,24 +301,49 @@ impl network::Server for Connector {
         port: u16,
         protocol: Protocol,
     ) -> Result<ClientEnd<Connection>, NetworkError> {
-        if !self
+        let refusal = if self.core.is_blocked(&self.component) {
+            Some((Refusal::Blocked, NetworkError::Blocked))
+        } else if !self
             .core
             .policy
             .allows(&self.component, &host, port, protocol)
         {
-            warn!("{} asks for a host it was not granted", self.component);
-            return Err(NetworkError::NotGranted);
+            Some((Refusal::NotGranted, NetworkError::NotGranted))
+        } else {
+            None
+        };
+        if let Some((reason, error)) = refusal {
+            let target = target(&host, port, protocol);
+            let mut activity = self.core.activity.borrow_mut();
+            if activity.refused(&self.component, target, reason, unix_time()) {
+                warn!("{} is refused a connection: {reason:?}", self.component);
+            }
+            return Err(error);
         }
         let charge = self.core.charge(&self.component)?;
-        let opening = open(&self.core, charge, &host, port, protocol);
-        let open = match select(opening, cx.closed()).await {
-            Either::First(open) => open?,
-            Either::Second(()) => return Err(NetworkError::Closed),
+        let opening = open(&self.core, charge, &self.component, &host, port, protocol);
+        // The access may be taken away while the name is resolved.
+        let blocked = async {
+            while !self.core.is_blocked(&self.component) {
+                self.core.progress.notified().await;
+            }
         };
+        let open = match select3(opening, cx.closed(), blocked).await {
+            Either3::First(open) => open?,
+            Either3::Second(()) => return Err(NetworkError::Closed),
+            Either3::Third(()) => return Err(NetworkError::Blocked),
+        };
+        if self.core.is_blocked(&self.component) {
+            return Err(NetworkError::Blocked);
+        }
+        let line = open.line.clone();
         let (client, server) = pair::<Connection>().map_err(|_| NetworkError::Busy)?;
         exec::spawn(async move {
-            if let Err(error) = connection::serve(server, Served(open)).await {
-                warn!("a connection ended: {error}");
+            // Ending it drops the server's end of the channel.
+            let serve = connection::serve(server, Served(open));
+            match select(serve, line.stop.notified()).await {
+                Either::First(Err(error)) => warn!("a connection ended: {error}"),
+                _ => {}
             }
         });
         Ok(client)

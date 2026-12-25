@@ -55,3 +55,5 @@ utc = "Coordinated Universal Time (UTC)"
 [network]
 label = "Network"
 description = "Off means that no packet leaves the computer."
+blocked_label = "Network access taken away"
+blocked_description = "Components whose network access you have taken away in the system monitor."

@@ -12,6 +12,10 @@ use core::time::Duration;
 use synordel_appkit::contracts::components::Components;
 use synordel_appkit::contracts::components::components::{self, ComponentError};
 use synordel_appkit::contracts::manifest::{ComponentSpec, Manifest};
+use synordel_appkit::contracts::network::{
+    ControlError, NetworkActivity, NetworkControl, OpenConnection, Usage as NetworkUsage,
+    network_activity, network_control,
+};
 use synordel_appkit::contracts::storage::{ObjectStore, object_store};
 use synordel_appkit::{Kit, Link, Recovery, end_component};
 use synordel_i18n::Language;
@@ -26,6 +30,15 @@ pub type Answer<T> = Pin<Box<dyn Future<Output = T>>>;
 pub type Problem = CallError<ComponentError>;
 
 pub type Report = Rc<dyn Fn(Event)>;
+pub type NetworkProblem = CallError<ControlError>;
+
+/// What goes over the network now.
+#[derive(Clone, Debug, Default)]
+pub struct Traffic {
+    /// Every component with a network grant.
+    pub usage: Vec<NetworkUsage>,
+    pub connections: Vec<OpenConnection>,
+}
 
 /// The system as the application sees it.
 pub trait Source {
@@ -36,6 +49,10 @@ pub trait Source {
     fn restart(&self, id: &str) -> Answer<Result<(), Problem>>;
     /// Ends a component as if it had crashed and watches what happens then.
     fn end(&self, id: &str) -> Answer<Result<Recovery, Problem>>;
+    /// Ends an open connection.
+    fn end_connection(&self, id: u64) -> Answer<Result<(), NetworkProblem>>;
+    /// Takes the network access of a component away or gives it back.
+    fn set_blocked(&self, id: &str, blocked: bool) -> Answer<Result<(), NetworkProblem>>;
     /// The declared state of the system: who may access what. Empty if the
     /// application may not read it.
     fn declared(&self) -> Rc<Vec<ComponentSpec>>;
@@ -45,6 +62,10 @@ pub trait Source {
 pub enum Event {
     Sample(Rc<Sample>),
     Storage(Storage),
+    /// `None` while the network service does not answer.
+    Network(Option<Rc<Traffic>>),
+    /// Somebody asks for the page about the network.
+    ShowNetwork,
 }
 
 /// Lines the component manager gives at most.
@@ -59,6 +80,8 @@ const PAUSE: Duration = Duration::from_millis(20);
 pub struct Services {
     components: Link<Components>,
     store: Link<ObjectStore>,
+    activity: Link<NetworkActivity>,
+    control: Link<NetworkControl>,
     kernel: Rc<Option<Authority>>,
     declared: Rc<Vec<ComponentSpec>>,
 }
@@ -77,6 +100,8 @@ impl Services {
         Services {
             components: kit.link("components"),
             store: kit.link("storage"),
+            activity: kit.link("activity"),
+            control: kit.link("network"),
             kernel: Rc::new(kernel),
             declared: Rc::new(declared.unwrap_or_default()),
         }
@@ -158,16 +183,39 @@ async fn watch_store(store: object_store::Client, report: Report) {
     }
 }
 
+async fn watch_network(network: network_activity::Client, report: Report) {
+    loop {
+        let (usage, connections) = (network.usage().await, network.connections().await);
+        let (Ok(usage), Ok(connections)) = (usage, connections) else {
+            report(Event::Network(None));
+            return;
+        };
+        report(Event::Network(Some(Rc::new(Traffic { usage, connections }))));
+        sleep(PERIOD).await;
+    }
+}
+
+async fn watch_requests(control: network_control::Client, report: Report) {
+    let mut events = control.events();
+    while let Some(network_control::Event::ShowRequested) = events.next().await {
+        report(Event::ShowNetwork);
+    }
+}
+
 impl Source for Services {
     fn watch(&self, language: Language, report: Report) -> Answer<()> {
         let (components, store) = (self.components.clone(), self.store.clone());
         let kernel = self.kernel.clone();
+        let (activity, control) = (self.activity.clone(), self.control.clone());
         Box::pin(async move {
             let states = components.serve(|components| {
                 watch_components(components, kernel.clone(), language, report.clone())
             });
             let storage = store.serve(|store| watch_store(store, report.clone()));
-            join(states, storage).await;
+            let traffic =
+                activity.serve(|activity| watch_network(activity, report.clone()));
+            let requests = control.serve(|control| watch_requests(control, report.clone()));
+            join(join(states, storage), join(traffic, requests)).await;
         })
     }
 
@@ -190,6 +238,22 @@ impl Source for Services {
     fn end(&self, id: &str) -> Answer<Result<Recovery, Problem>> {
         let (link, id) = (self.components.clone(), String::from(id));
         Box::pin(async move { end_component(&link, &id).await })
+    }
+
+    fn end_connection(&self, id: u64) -> Answer<Result<(), NetworkProblem>> {
+        let link = self.control.clone();
+        Box::pin(async move {
+            let control = link.client().await.ok_or(CallError::Disconnected)?;
+            control.end(id).await
+        })
+    }
+
+    fn set_blocked(&self, id: &str, blocked: bool) -> Answer<Result<(), NetworkProblem>> {
+        let (link, id) = (self.control.clone(), String::from(id));
+        Box::pin(async move {
+            let control = link.client().await.ok_or(CallError::Disconnected)?;
+            control.set_blocked(&id, blocked).await
+        })
     }
 
     fn declared(&self) -> Rc<Vec<ComponentSpec>> {

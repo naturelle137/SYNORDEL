@@ -6,6 +6,7 @@ use std::future::Future;
 use std::pin::Pin;
 use std::rc::Rc;
 
+use synordel_appkit::contracts::network::{OpenConnection, Protocol, Reached, Target, Usage};
 use synordel_appkit::contracts::actions::actions::AuditEntry;
 use synordel_appkit::contracts::actions::{
     ActionDescriptor, Effect, Outcome, Parameter, ParameterChoice,
@@ -377,6 +378,35 @@ impl World for Fake {
             health: Default::default(),
         };
         ready(Ok((stats, medium)))
+    }
+
+    fn network(&self) -> Answer<Vec<Usage>> {
+        let target = Target {
+            host: "ptbtime1.ptb.de".into(),
+            port: 123,
+            protocol: Protocol::Udp,
+        };
+        let usage = Usage {
+            component: "time".into(),
+            blocked: false,
+            granted: vec![target.clone()],
+            reached: vec![Reached {
+                target,
+                sent: 48,
+                received: 48,
+                last: 1,
+            }],
+            sent: 48,
+            received: 48,
+            last: 1,
+            refused_total: 2,
+            ..Usage::default()
+        };
+        ready(Ok(vec![usage]))
+    }
+
+    fn connections(&self) -> Answer<Vec<OpenConnection>> {
+        ready(Ok(vec![]))
     }
 
     fn snapshots(&self) -> Answer<Vec<Snapshot>> {

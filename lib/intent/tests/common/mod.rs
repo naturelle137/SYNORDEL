@@ -39,6 +39,7 @@ pub fn applications() -> Vec<Info> {
         info("configuration", "Konfiguration", true),
         info("storage", "Speicherdienst", false),
         info("display", "Bildschirm", false),
+        info("time", "Netzwerkzeit", false),
     ]
 }
 

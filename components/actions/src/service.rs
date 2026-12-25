@@ -32,6 +32,7 @@ use synordel_rt::sync::Mutex;
 use synordel_rt::time::Instant;
 use synordel_rt::{Incoming, Service, Startup, exec, info, time, warn};
 
+use crate::network::Network;
 use crate::Texts;
 use crate::alike;
 use crate::audit::{self, Audit, Entry};
@@ -61,6 +62,7 @@ pub struct Hub {
     objects: Objects,
     system: System,
     import: Import,
+    network: Network,
     registry: Registry,
     audit: Audit,
     /// What `system.undo` could not take back: who asked, 0 for the user, and
@@ -80,6 +82,7 @@ enum Source {
     Objects,
     System,
     Import,
+    Network,
     Undo,
     Provider(Rc<Provider>),
 }
@@ -103,6 +106,11 @@ impl Hub {
                 storage: storage.clone(),
                 exchange: startup.service("exchange"),
                 one: Mutex::default(),
+            },
+            network: Network {
+                components: components.clone(),
+                control: startup.service("network"),
+                activity: startup.service("activity"),
             },
             storage,
             components,
@@ -170,7 +178,7 @@ impl Hub {
             let (found, provider) = self.registry.find(action)?;
             return Some((found, Source::Provider(provider)));
         }
-        let components = match action.starts_with("component.") {
+        let components = match action.starts_with("component.") || action.starts_with("network.") {
             true => self.known_components(locale).await,
             false => Vec::new(),
         };
@@ -180,6 +188,8 @@ impl Hub {
             Source::Undo
         } else if action.starts_with("exchange.") {
             Source::Import
+        } else if action.starts_with("network.") {
+            Source::Network
         } else if action.starts_with("system.") || action.starts_with("component.") {
             Source::System
         } else {
@@ -227,6 +237,7 @@ impl Hub {
                 let language = locale.language.code();
                 self.system.unset(&texts, language, key, old, new).await
             }
+            Undo::Unblock(component) => self.network.unblock(&texts, component).await,
             Undo::Provider { provider, token } => {
                 self.registry.undo(*provider, *token, &texts).await
             }
@@ -567,6 +578,7 @@ impl Client {
             Source::Objects => self.hub.objects.invoke(&checked.call).await,
             Source::System => self.hub.system.invoke(&checked.call).await,
             Source::Import => self.hub.import.invoke(&checked.call).await,
+            Source::Network => self.hub.network.invoke(&checked.call).await,
             Source::Provider(provider) => provider.invoke(&checked.call).await,
             Source::Undo => self.undo_last(&texts).await,
         };

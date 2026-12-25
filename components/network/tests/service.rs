@@ -8,7 +8,8 @@ use synordel_contracts::manifest::{ComponentSpec, GrantKind, GrantSpec, Manifest
 use synordel_contracts::network::network_status::{self, Link};
 use synordel_contracts::network::nic::{self, NicError};
 use synordel_contracts::network::{
-    Network, NetworkError, NetworkStatus, Nic, Protocol, connection, network,
+    ControlError, Network, NetworkActivity, NetworkControl, NetworkError, NetworkStatus, Nic,
+    Protocol, Refusal, Usage, connection, network, network_activity, network_control,
 };
 use synordel_contracts::settings::Settings;
 use synordel_contracts::settings::settings::{self, Setting, SettingsError};
@@ -107,6 +108,10 @@ impl nic::Server for Driver {
 #[derive(Default)]
 struct Configuration {
     off: Cell<bool>,
+    /// The setting `network.blocked`.
+    blocked: RefCell<String>,
+    /// The store does not take a change.
+    broken: Cell<bool>,
     watchers: Subscribers<settings::EventSender>,
 }
 
@@ -117,12 +122,28 @@ impl settings::Server for SettingsService {
         Vec::new()
     }
 
-    async fn get(&self, _: &settings::Context, _: String) -> Result<Value, SettingsError> {
-        Ok(Value::Bool(!self.0.off.get()))
+    async fn get(&self, _: &settings::Context, key: String) -> Result<Value, SettingsError> {
+        match key.as_str() {
+            "network.enabled" => Ok(Value::Bool(!self.0.off.get())),
+            "network.blocked" => Ok(Value::Text(self.0.blocked.borrow().clone())),
+            _ => Err(SettingsError::UnknownKey),
+        }
     }
 
-    async fn set(&self, _: &settings::Context, _: String, _: Value) -> Result<(), SettingsError> {
-        Err(SettingsError::Storage)
+    async fn set(
+        &self,
+        _: &settings::Context,
+        key: String,
+        value: Value,
+    ) -> Result<(), SettingsError> {
+        match (key.as_str(), &value) {
+            ("network.blocked", Value::Text(blocked)) if !self.0.broken.get() => {
+                self.0.blocked.replace(blocked.clone());
+                self.0.watchers.emit(|w| w.changed(&key, &value));
+                Ok(())
+            }
+            _ => Err(SettingsError::Storage),
+        }
     }
 
     async fn set_locale(&self, _: &settings::Context, _: String) {}
@@ -180,9 +201,14 @@ struct Machine {
 
 impl Machine {
     fn start(on: bool) -> Machine {
-        let wire = Rc::new(Wire::default());
         let configuration = Rc::new(Configuration::default());
         configuration.off.set(!on);
+        Machine::with(configuration)
+    }
+
+    /// A service over a configuration that may be older than it.
+    fn with(configuration: Rc<Configuration>) -> Machine {
+        let wire = Rc::new(Wire::default());
         let (memory, size) = manifest();
         let (of_driver, of_settings) = (wire.clone(), configuration.clone());
         let service = Builder::new()
@@ -232,6 +258,23 @@ impl Machine {
         let (client, server) = Channel::create().unwrap();
         self.service.deliver(Network::NAME, component, server);
         client.into()
+    }
+
+    fn look(&self) -> network_activity::Client {
+        let (client, server) = Channel::create().unwrap();
+        self.service.deliver(NetworkActivity::NAME, "console", server);
+        client.into()
+    }
+
+    fn control(&self) -> network_control::Client {
+        let (client, server) = Channel::create().unwrap();
+        self.service.deliver(NetworkControl::NAME, "monitor", server);
+        client.into()
+    }
+
+    async fn usage(&self, component: &str) -> Usage {
+        let all = self.look().usage().await.unwrap();
+        all.into_iter().find(|u| u.component == component).unwrap()
     }
 
     async fn wait_for(&self, link: Link) -> network_status::State {
@@ -483,5 +526,177 @@ fn damaged_frames_do_no_harm() {
                 .unwrap();
             echo(&stream, b"still here").await;
         }
+    });
+}
+
+/// Waits until the service has seen what happened.
+async fn until(mut done: impl AsyncFnMut() -> bool) {
+    while !done().await {
+        sleep(Duration::from_millis(2)).await;
+    }
+}
+
+#[test]
+fn what_goes_over_the_network_is_counted() {
+    run(async {
+        let machine = Machine::start(true);
+        machine.wait_for(Link::Online).await;
+        // Nothing yet, but everybody with a grant is there.
+        let usage = machine.usage("app").await;
+        assert_eq!(usage.granted.len(), HOSTS.len());
+        assert_eq!((usage.sent, usage.received, usage.last), (0, 0, 0));
+        assert!(usage.reached.is_empty() && !usage.blocked);
+
+        let network = machine.network("app");
+        let stream = connect(&network, "allowed.test", ECHO, Protocol::Tcp)
+            .await
+            .unwrap();
+        echo(&stream, b"hello").await;
+        let datagrams = connect(&network, "allowed.test", ECHO, Protocol::Udp)
+            .await
+            .unwrap();
+        echo(&datagrams, b"datagram").await;
+        let usage = machine.usage("app").await;
+        assert_eq!((usage.sent, usage.received), (13, 13));
+        assert_eq!(usage.reached.len(), 2, "TCP and UDP");
+        assert!(usage.last > 0);
+        let open = machine.look().connections().await.unwrap();
+        assert_eq!(open.len(), 2);
+        assert_eq!((open[0].sent, open[0].received), (5, 5));
+        assert_eq!(open[0].target.host, "allowed.test");
+
+        // Gone when closed, but what has happened stays.
+        drop(datagrams);
+        until(async || machine.look().connections().await.unwrap().len() == 1).await;
+        assert_eq!(machine.usage("app").await.sent, 13);
+        assert_eq!(machine.usage("other").await.sent, 0);
+    });
+}
+
+#[test]
+fn the_user_ends_a_connection() {
+    run(async {
+        let machine = Machine::start(true);
+        machine.wait_for(Link::Online).await;
+        let network = machine.network("app");
+        let stream = connect(&network, "allowed.test", ECHO, Protocol::Tcp)
+            .await
+            .unwrap();
+        echo(&stream, b"before").await;
+        let waiting = stream.receive(100);
+        let id = machine.look().connections().await.unwrap()[0].id;
+        machine.control().end(id).await.unwrap();
+        assert!(waiting.await.is_err(), "the one who waits learns it");
+        assert!(stream.send(b"after").await.is_err());
+        until(async || machine.look().connections().await.unwrap().is_empty()).await;
+        let error = machine.control().end(id).await.unwrap_err();
+        assert_eq!(error.service(), Some(ControlError::Unknown));
+        // A new one is as good as before.
+        let stream = connect(&network, "allowed.test", ECHO, Protocol::Tcp)
+            .await
+            .unwrap();
+        echo(&stream, b"again").await;
+    });
+}
+
+#[test]
+fn access_is_taken_away_and_stays_away() {
+    run(async {
+        let machine = Machine::start(true);
+        machine.wait_for(Link::Online).await;
+        let network = machine.network("app");
+        let stream = connect(&network, "allowed.test", ECHO, Protocol::Tcp)
+            .await
+            .unwrap();
+        echo(&stream, b"before").await;
+        let error = machine.control().set_blocked("stranger", true).await;
+        assert_eq!(error.unwrap_err().service(), Some(ControlError::Unknown));
+
+        machine.control().set_blocked("app", true).await.unwrap();
+        assert_eq!(*machine.configuration.blocked.borrow(), "app");
+        assert!(stream.send(b"after").await.is_err());
+        until(async || machine.look().connections().await.unwrap().is_empty()).await;
+        let error = refused(connect(&network, "allowed.test", ECHO, Protocol::Tcp).await);
+        assert_eq!(error, NetworkError::Blocked);
+        let usage = machine.usage("app").await;
+        assert!(usage.blocked);
+        assert_eq!(usage.refused[0].reason, Refusal::Blocked);
+        // Others are untouched.
+        let other = machine.network("other");
+        let kept = connect(&other, "allowed.test", ECHO, Protocol::Tcp)
+            .await
+            .unwrap();
+        echo(&kept, b"mine").await;
+
+        // A new start of the system reads it before anything moves.
+        let again = Machine::with(machine.configuration.clone());
+        again.wait_for(Link::Online).await;
+        let network = again.network("app");
+        let error = refused(connect(&network, "allowed.test", ECHO, Protocol::Tcp).await);
+        assert_eq!(error, NetworkError::Blocked);
+
+        again.control().set_blocked("app", false).await.unwrap();
+        assert_eq!(*again.configuration.blocked.borrow(), "");
+        let stream = connect(&network, "allowed.test", ECHO, Protocol::Tcp)
+            .await
+            .unwrap();
+        echo(&stream, b"back").await;
+    });
+}
+
+#[test]
+fn a_change_that_cannot_be_saved_never_gives_access() {
+    run(async {
+        let machine = Machine::start(true);
+        machine.wait_for(Link::Online).await;
+        let network = machine.network("app");
+        machine.configuration.broken.set(true);
+        let error = machine.control().set_blocked("app", true).await;
+        assert_eq!(error.unwrap_err().service(), Some(ControlError::Storage));
+        let error = refused(connect(&network, "allowed.test", ECHO, Protocol::Tcp).await);
+        assert_eq!(error, NetworkError::Blocked, "taking away holds");
+        let error = machine.control().set_blocked("app", false).await;
+        assert_eq!(error.unwrap_err().service(), Some(ControlError::Storage));
+        let error = refused(connect(&network, "allowed.test", ECHO, Protocol::Tcp).await);
+        assert_eq!(error, NetworkError::Blocked, "giving back needs saving");
+    });
+}
+
+#[test]
+fn thousands_of_refused_hosts_push_out_nobody() {
+    run(async {
+        let machine = Machine::start(true);
+        machine.wait_for(Link::Online).await;
+        let other = machine.network("other");
+        let stream = connect(&other, "allowed.test", ECHO, Protocol::Tcp)
+            .await
+            .unwrap();
+        echo(&stream, b"quiet").await;
+        refused(connect(&other, "wrong.test", ECHO, Protocol::Tcp).await);
+        let greedy = machine.network("app");
+        for index in 0..3000 {
+            let host = format!("h{index}.test");
+            refused(connect(&greedy, &host, ECHO, Protocol::Tcp).await);
+        }
+        let usage = machine.usage("app").await;
+        assert_eq!(usage.refused_total, 3000);
+        assert_eq!(usage.refused.len(), 16);
+        let quiet = machine.usage("other").await;
+        assert_eq!((quiet.sent, quiet.refused.len()), (5, 1));
+        assert_eq!(quiet.reached.len(), 1);
+    });
+}
+
+#[test]
+fn a_request_to_show_reaches_who_shows() {
+    run(async {
+        let machine = Machine::start(true);
+        let shows = machine.control();
+        let mut events = shows.events();
+        // Answered in order, so the subscription is in place.
+        shows.end(0).await.unwrap_err();
+        machine.control().show().await.unwrap();
+        let event = events.next().await.unwrap();
+        assert!(matches!(event, network_control::Event::ShowRequested));
     });
 }

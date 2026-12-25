@@ -1,0 +1,56 @@
+# Who talks to whom, in the running system: the goal opens the page, a
+# connection is ended there, access is taken away and stays away over a power
+# cut, and is given back. The probe (components/testsuite/src/reach.rs) first
+# tries thousands of hosts it was not granted.
+#! network
+#! with system/test-network.toml
+wait-seen "desktop ready" 60s
+wait-seen "network: online 10.0.2.15"
+wait-seen "clock set from ptbtime1.ptb.de" 60s
+wait-seen "reach: flooded" 120s
+wait-seen "reach: holding" 60s
+# The welcome.
+click 824 503
+settle
+key ctrl+space
+type "wer war im Netz"
+wait 500ms
+screenshot 01-goal
+key enter
+wait-line "synordel: ready monitor"
+wait 3s
+screenshot 02-who
+# The open connection is ended; the probe takes a new one.
+click 1144 465
+wait-line "a connection of test-reach is ended by the user"
+wait-line "reach: held connection ended"
+wait-line "reach: holding"
+wait 2s
+screenshot 03-ended
+# Its access is taken away.
+click 955 270
+wait-line "network access of test-reach is taken away"
+wait-line "reach: access taken away"
+wait 2s
+screenshot 04-taken
+# Saved: it holds after the power is cut, before the probe gets anywhere.
+wait 5s
+cut-power
+wait-line "network access of test-reach is taken away" 60s
+wait-line "reach: access taken away" 120s
+count "reach: holding" 0
+wait-seen "clock set from ptbtime1.ptb.de" 60s
+wait 5s
+key ctrl+space
+type "wer war im Netz"
+wait 500ms
+key enter
+wait 5s
+click 196 246
+wait 2s
+screenshot 05-after-power-cut
+# And given back.
+click 955 312
+wait-line "reach: holding" 60s
+wait 2s
+screenshot 06-given-back

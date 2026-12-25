@@ -8,6 +8,9 @@ use std::time::Duration;
 use synordel_appkit::contracts::components::components::{
     ComponentError, GrantInfo, Info, State, System,
 };
+use synordel_appkit::contracts::network::{
+    ControlError, OpenConnection, Protocol, Reached, Refusal, Refused, Target, Usage as Net,
+};
 use synordel_appkit::contracts::manifest::{ComponentSpec, GrantKind, GrantSpec, Restart};
 use synordel_appkit::contracts::storage::object_store::Stats;
 use synordel_appkit::testing::save;
@@ -17,7 +20,9 @@ use synordel_i18n::Language;
 use synordel_idl::CallError;
 use synordel_monitor::Monitor;
 use synordel_monitor::model::{PlaceKind, Sample, Storage, Usage};
-use synordel_monitor::source::{Answer, Event, Problem, Report, Source};
+use synordel_monitor::source::{
+    Answer, Event, NetworkProblem, Problem, Report, Source, Traffic,
+};
 
 /// id, label, icon, application, uses (component or permission), megabytes
 type Part = (
@@ -317,6 +322,20 @@ impl Source for Handle {
         Box::pin(async { Ok(()) })
     }
 
+    fn end_connection(&self, id: u64) -> Answer<Result<(), NetworkProblem>> {
+        self.0.asked.borrow_mut().push(format!("end connection {id}"));
+        Box::pin(async { Ok(()) })
+    }
+
+    fn set_blocked(&self, id: &str, blocked: bool) -> Answer<Result<(), NetworkProblem>> {
+        self.0.asked.borrow_mut().push(format!("block {id} {blocked}"));
+        let result = match id {
+            "storage" => Err(CallError::Service(ControlError::Storage)),
+            _ => Ok(()),
+        };
+        Box::pin(async move { result })
+    }
+
     fn end(&self, id: &str) -> Answer<Result<Recovery, Problem>> {
         self.0.asked.borrow_mut().push(format!("end {id}"));
         let result = match id {
@@ -610,4 +629,113 @@ fn small_large_light_and_english() {
             assert!(stage.repaint_error().0 <= 2, "{name}{part}");
         }
     }
+}
+
+/// Time, which has been at its server, and a probe that has been turned away.
+fn traffic(blocked: bool) -> Traffic {
+    let target = |host: &str, port, protocol| Target {
+        host: host.into(),
+        port,
+        protocol,
+    };
+    let server = target("ptbtime1.ptb.de", 123, Protocol::Udp);
+    let now = 1_700_000_000_000_000_000;
+    let time = Net {
+        component: "storage".into(),
+        blocked,
+        granted: vec![server.clone()],
+        reached: vec![Reached {
+            target: server.clone(),
+            sent: 96,
+            received: 96,
+            last: now,
+        }],
+        refused: vec![Refused {
+            target: target("werbung.example", 443, Protocol::Tcp),
+            reason: Refusal::NotGranted,
+            count: 3000,
+            last: now,
+        }],
+        refused_total: 3000,
+        sent: 96,
+        received: 96,
+        last: now,
+    };
+    let quiet = Net {
+        component: "note".into(),
+        granted: vec![target("notes.example", 443, Protocol::Tcp)],
+        ..Net::default()
+    };
+    Traffic {
+        usage: vec![time, quiet],
+        connections: vec![OpenConnection {
+            id: 7,
+            component: "storage".into(),
+            target: server,
+            sent: 48,
+            received: 48,
+            since: now,
+        }],
+    }
+}
+
+fn show_traffic(stage: &mut Stage<Monitor>, played: &Played, blocked: bool) {
+    let report = played.report.borrow().clone().expect("somebody watches");
+    report(Event::Network(Some(Rc::new(traffic(blocked)))));
+    stage.rest();
+}
+
+#[test]
+fn the_network_shows_who_talks_to_whom_and_can_stop_it() {
+    for (width, height, name) in [(1080, 700, "network"), (760, 480, "network-narrow")] {
+        let (mut stage, played) = stage(setup(width, height));
+        stage.keys("Ctrl+5");
+        stage.rest();
+        assert!(stage.outline().contains("Der Netzwerkdienst antwortet nicht."));
+        show_traffic(&mut stage, &played, false);
+        let outline = stage.outline();
+        for text in [
+            "Speicherdienst",
+            "Notizen",
+            "ptbtime1.ptb.de:123 UDP",
+            "werbung.example:443 TCP",
+            "nicht erlaubt",
+            "3.000 abgewiesene Anfragen",
+        ] {
+            assert!(outline.contains(text), "{text} is missing in\n{outline}");
+        }
+        picture(&stage, name);
+        assert!(stage.layout_error().is_none(), "{:?}", stage.layout_error());
+    }
+}
+
+#[test]
+fn connections_are_ended_and_access_is_taken_away() {
+    let (mut stage, played) = stage(setup(1080, 700));
+    stage.keys("Ctrl+5");
+    show_traffic(&mut stage, &played, false);
+    stage.click("Beenden");
+    stage.rest();
+    stage.click("Netzzugriff entziehen");
+    stage.rest();
+    assert_eq!(*played.asked.borrow(), ["end connection 7", "block storage true"]);
+    // The store could not keep it: said as it is.
+    let sentence = "Der Netzzugriff ist entzogen, konnte aber nicht gespeichert werden.";
+    assert!(stage.outline().contains(sentence), "{}", stage.outline());
+    show_traffic(&mut stage, &played, true);
+    assert!(stage.outline().contains("Kein Netzzugriff"));
+    picture(&stage, "network-blocked");
+    stage.click("Netzzugriff zurückgeben");
+    stage.rest();
+    assert_eq!(played.asked.borrow()[2], "block storage false");
+}
+
+#[test]
+fn a_request_from_elsewhere_turns_to_the_network() {
+    let (mut stage, played) = stage(setup(1080, 700));
+    show_traffic(&mut stage, &played, false);
+    let report = played.report.borrow().clone().unwrap();
+    report(Event::ShowNetwork);
+    stage.rest();
+    assert!(stage.outline().contains("Darf erreichen"));
 }

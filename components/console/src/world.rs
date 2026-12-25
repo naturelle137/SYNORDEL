@@ -13,6 +13,7 @@ use synordel_appkit::contracts::actions::{
 };
 use synordel_appkit::contracts::common::{ObjectId, Origin, Property};
 use synordel_appkit::contracts::components::Components;
+use synordel_appkit::contracts::network::{NetworkActivity, OpenConnection, Usage};
 use synordel_appkit::contracts::components::components::{Info, System};
 use synordel_appkit::contracts::content::query_all;
 use synordel_appkit::contracts::storage::object_store::{Access, Medium, Snapshot, Stats};
@@ -49,6 +50,8 @@ pub trait World {
     fn versions(&self, id: ObjectId) -> Answer<Vec<VersionInfo>>;
     fn relations(&self, id: ObjectId) -> Answer<Vec<Relation>>;
     fn components(&self) -> Answer<Vec<Info>>;
+    fn network(&self) -> Answer<Vec<Usage>>;
+    fn connections(&self) -> Answer<Vec<OpenConnection>>;
     fn system(&self) -> Answer<System>;
     fn log(&self, lines: u32) -> Answer<Vec<String>>;
     fn store(&self) -> Answer<(Stats, Medium)>;
@@ -92,6 +95,7 @@ struct Links {
     actions: Link<Actions>,
     store: Link<ObjectStore>,
     components: Link<Components>,
+    network: Link<NetworkActivity>,
     restricted: RefCell<Option<Restricted>>,
 }
 
@@ -118,6 +122,7 @@ impl Services {
                 actions: kit.link("actions"),
                 store: kit.link("storage"),
                 components: kit.link("components"),
+                network: kit.link("activity"),
                 restricted: RefCell::new(None),
             }),
             locale: Rc::default(),
@@ -274,6 +279,26 @@ impl World for Services {
             let _ = components.set_locale(locale.language.code());
             components
                 .list()
+                .await
+                .map_err(|error| error.explain(locale))
+        })
+    }
+
+    fn network(&self) -> Answer<Vec<Usage>> {
+        self.with(|links, locale| async move {
+            let network = connected(&links.network, locale).await?;
+            network
+                .usage()
+                .await
+                .map_err(|error| error.explain(locale))
+        })
+    }
+
+    fn connections(&self) -> Answer<Vec<OpenConnection>> {
+        self.with(|links, locale| async move {
+            let network = connected(&links.network, locale).await?;
+            network
+                .connections()
                 .await
                 .map_err(|error| error.explain(locale))
         })
