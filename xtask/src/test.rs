@@ -6,6 +6,7 @@
 //! - `abi`: system calls and component runtime, from programs that take the
 //!   place of `init`
 //! - `storage`: the object store across losses of power
+//! - `update`: an installation across losses of power
 //! - `system`: the tests of `components/testsuite` in the running system, then
 //!   one boot for every script in `tests/system/*.steps` (steps of `cargo
 //!   xtask shot`)
@@ -34,6 +35,7 @@ use crate::symbols::Symbols;
 use crate::{bundle, compile, paths, shot, system};
 
 mod storage;
+mod update;
 
 /// Suite `abi`: name of the boot and crate that takes the place of `init`.
 const INIT_TESTS: [(&str, &str); 2] = [
@@ -72,7 +74,7 @@ pub struct Options {
     compile: compile::Options,
     #[command(flatten)]
     machine: MachineOptions,
-    /// Suites (loader, core, abi, storage, system), each optionally followed
+    /// Suites (loader, core, abi, storage, update, system), each optionally followed
     /// by names of its boots, such as `system notes`; default: all.
     #[arg(value_name = "SUITE [NAME]")]
     selection: Vec<String>,
@@ -95,6 +97,7 @@ enum Suite {
     Core,
     Abi,
     Storage,
+    Update,
     System,
 }
 
@@ -140,7 +143,7 @@ fn select(words: &[String]) -> Result<Vec<(Suite, Vec<String>)>> {
             (Ok(suite), _) => chosen.push((suite, Vec::new())),
             (Err(_), Some((_, names))) => names.push(word.clone()),
             (Err(_), None) => {
-                bail!("`{word}` is no suite, expected loader, core, abi, storage or system")
+                bail!("`{word}` is no suite, expected loader, core, abi, storage, update or system")
             }
         }
     }
@@ -173,6 +176,7 @@ pub fn test(options: &Options) -> Result<()> {
             Suite::Core => runner.core(),
             Suite::Abi => runner.abi(),
             Suite::Storage => runner.storage(),
+            Suite::Update => runner.update(),
             Suite::System => runner.system()?,
         }
         if let Some(name) = missing(&runner.wanted, &runner.offered) {

@@ -111,6 +111,11 @@ impl<'a, D: Disk> System<'a, D> {
         Ok(())
     }
 
+    /// The generation that is started next and its alternative.
+    pub fn generations(&self) -> (u32, Option<u32>) {
+        (self.default, self.fallback)
+    }
+
     /// The generation that is started next.
     pub fn next(&self) -> u32 {
         self.default

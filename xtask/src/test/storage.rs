@@ -41,17 +41,17 @@ const BOOTS: usize = 2;
 const VERIFIED: &str = "load: verified";
 
 /// Small generator; the seed is in the log.
-struct Random(u64);
+pub(super) struct Random(u64);
 
 impl Random {
-    fn new(log: &mut String) -> Random {
+    pub(super) fn new(log: &mut String) -> Random {
         let now = SystemTime::now().duration_since(UNIX_EPOCH);
         let seed = now.map_or(1, |now| now.as_nanos() as u64) | 1;
         log.push_str(&format!("seed {seed}\n"));
         Random(seed)
     }
 
-    fn below(&mut self, end: u64) -> u64 {
+    pub(super) fn below(&mut self, end: u64) -> u64 {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 7;
         self.0 ^= self.0 << 17;
@@ -266,14 +266,14 @@ impl Runner<'_> {
 }
 
 /// One line of the record.
-enum Entry<'a> {
+pub(super) enum Entry<'a> {
     Write { at: u64, data: &'a [u8] },
     Flush,
 }
 
 /// Reads the format of `dm-log-writes`: a header, then for each request a
 /// header and its data, all in whole sectors.
-fn entries(record: &[u8]) -> Result<Vec<Entry<'_>>> {
+pub(super) fn entries(record: &[u8]) -> Result<Vec<Entry<'_>>> {
     const MAGIC: u64 = 0x6a_7366_7773_6872;
     const FLUSH: u64 = 1;
     const DISCARD: u64 = 4;
