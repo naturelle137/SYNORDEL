@@ -1,0 +1,16 @@
+[package]
+name = "synordel-semantics"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Search by meaning: static embeddings, tokenizer and vector search"
+
+[dependencies]
+libm = "0.2"
+unicode-segmentation = "1"
+
+[dev-dependencies]
+synordel-store.workspace = true
+
+[lints.clippy]
+undocumented_unsafe_blocks = "deny"

@@ -7,6 +7,7 @@ mod compile;
 mod gpt;
 mod image;
 mod keyboard;
+mod model;
 mod paths;
 mod peer;
 mod qemu;
@@ -48,6 +49,8 @@ enum Command {
     Shot(shot::Options),
     /// Measure the system start and the measurements of the guest.
     Bench(bench::Options),
+    /// Make the model of the search by meaning from its pinned original.
+    Model(model::Options),
 }
 
 fn main() -> Result<()> {
@@ -65,6 +68,7 @@ fn main() -> Result<()> {
         Command::Test(options) => test::test(&options)?,
         Command::Shot(options) => shot::shot(&options)?,
         Command::Bench(options) => bench::bench(&options)?,
+        Command::Model(options) => model::model(&options)?,
     }
     Ok(())
 }

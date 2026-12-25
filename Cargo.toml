@@ -1,9 +1,9 @@
 [workspace]
 resolver = "3"
-members = ["abi", "boot", "core", "core/tests/abi-test", "xtask", "lib/idl", "lib/idl/compiler", "lib/idl-macros", "lib/contracts", "lib/rt", "lib/rt/sys", "lib/rt/selftest", "lib/store", "lib/gfx", "lib/ui", "lib/i18n", "lib/i18n/macros", "lib/keymap", "tools/assets", "components/display-gop", "components/hello", "components/init", "components/nvme", "components/pci", "components/storage", "components/testsuite", "lib/actions/teststore", "components/settings", "lib/appkit", "lib/actions", "components/compositor", "components/xhci", "lib/intent", "components/actions", "components/demo-surface", "components/intent", "components/console", "components/monitor", "components/shell", "components/decoder-png", "components/decoder-jpeg", "lib/scale", "lib/objects-ui", "components/note", "components/image", "components/settings-view", "components/object-space", "lib/virtio", "components/exchange", "components/e1000e", "components/network", "components/time", "tools/netpeer", "components/hda", "components/audio"]
+members = ["abi", "boot", "core", "core/tests/abi-test", "xtask", "lib/idl", "lib/idl/compiler", "lib/idl-macros", "lib/contracts", "lib/rt", "lib/rt/sys", "lib/rt/selftest", "lib/store", "lib/gfx", "lib/ui", "lib/i18n", "lib/i18n/macros", "lib/keymap", "lib/semantics", "tools/assets", "components/display-gop", "components/hello", "components/init", "components/nvme", "components/pci", "components/storage", "components/testsuite", "lib/actions/teststore", "components/settings", "lib/appkit", "lib/actions", "components/compositor", "components/xhci", "lib/intent", "components/actions", "components/demo-surface", "components/intent", "components/console", "components/monitor", "components/shell", "components/decoder-png", "components/decoder-jpeg", "lib/scale", "lib/objects-ui", "components/note", "components/image", "components/settings-view", "components/object-space", "lib/virtio", "components/exchange", "components/e1000e", "components/network", "components/time", "tools/netpeer", "components/hda", "components/audio"]
 # Crates that build and test on the host. Loader, kernel and components are
 # built for their own targets by `cargo xtask build`.
-default-members = ["abi", "xtask", "lib/idl", "lib/idl/compiler", "lib/idl-macros", "lib/contracts", "lib/rt", "lib/rt/sys", "lib/rt/selftest", "components/display-gop", "components/hello", "components/init", "components/nvme", "components/pci", "components/storage", "components/testsuite", "lib/store", "lib/gfx", "lib/ui", "lib/i18n", "lib/i18n/macros", "tools/assets", "lib/keymap", "lib/actions/teststore", "components/settings", "lib/appkit", "lib/actions", "components/compositor", "components/xhci", "lib/intent", "components/actions", "components/demo-surface", "components/intent", "components/console", "components/monitor", "components/shell", "components/decoder-png", "components/decoder-jpeg", "lib/scale", "lib/objects-ui", "components/note", "components/image", "components/settings-view", "components/object-space", "lib/virtio", "components/exchange", "components/e1000e", "components/network", "components/time", "tools/netpeer", "components/hda", "components/audio"]
+default-members = ["abi", "xtask", "lib/idl", "lib/idl/compiler", "lib/idl-macros", "lib/contracts", "lib/rt", "lib/rt/sys", "lib/rt/selftest", "components/display-gop", "components/hello", "components/init", "components/nvme", "components/pci", "components/storage", "components/testsuite", "lib/store", "lib/gfx", "lib/ui", "lib/i18n", "lib/i18n/macros", "tools/assets", "lib/keymap", "lib/semantics", "lib/actions/teststore", "components/settings", "lib/appkit", "lib/actions", "components/compositor", "components/xhci", "lib/intent", "components/actions", "components/demo-surface", "components/intent", "components/console", "components/monitor", "components/shell", "components/decoder-png", "components/decoder-jpeg", "lib/scale", "lib/objects-ui", "components/note", "components/image", "components/settings-view", "components/object-space", "lib/virtio", "components/exchange", "components/e1000e", "components/network", "components/time", "tools/netpeer", "components/hda", "components/audio"]
 
 [workspace.package]
 version = "0.1.0"
@@ -29,6 +29,7 @@ synordel-appkit = { path = "lib/appkit" }
 synordel-objects-ui = { path = "lib/objects-ui" }
 synordel-teststore = { path = "lib/actions/teststore" }
 synordel-keymap = { path = "lib/keymap" }
+synordel-semantics = { path = "lib/semantics" }
 synordel-netpeer = { path = "tools/netpeer" }
 smoltcp = { version = "0.14", default-features = false, features = ["alloc", "medium-ethernet", "proto-ipv4", "socket-dhcpv4", "socket-dns", "socket-tcp", "socket-udp"] }
 synordel-virtio = { path = "lib/virtio" }
@@ -39,6 +40,8 @@ opt-level = 1
 
 # Hashing and the randomised store tests are unbearable without it.
 [profile.dev.package.blake3]
+opt-level = 3
+[profile.dev.package.synordel-semantics]
 opt-level = 3
 [profile.dev.package.synordel-store]
 opt-level = 3
