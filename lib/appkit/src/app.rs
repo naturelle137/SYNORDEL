@@ -9,7 +9,7 @@ use core::fmt;
 use synordel_contracts::common::{ObjectId, Rect, Size};
 use synordel_contracts::compositor::shell_control::{Edge, Layer};
 use synordel_contracts::compositor::{
-    Compositor, Returns, ShellControl, Surface, SurfaceRole, compositor,
+    Chooser, Compositor, Returns, ShellControl, Surface, SurfaceRole, compositor,
 };
 use synordel_contracts::storage::DataObject;
 use synordel_idl::{CallError, ClientEnd, Contract};
@@ -424,6 +424,36 @@ pub async fn run_popup<A: App>(
         Box::pin(async move {
             let surface = parent?.create_popup(anchor, size).await.ok()?;
             Some(surface.into_client())
+        })
+    });
+    let details = Rc::default();
+    let window = Window::open(kit.startup.clone(), opener, String::new(), details);
+    let window = window.await.ok_or(Failure::Surface)?;
+    show(kit, window, app).await
+}
+
+/// Runs a choice in a popup of the window of another component, see
+/// `synordel.desktop.Chooser`. `anchor` is in device pixels of that window,
+/// `size` in logical ones. It ends when the application closes or the surface
+/// goes away; dropping the future takes it off the screen.
+pub async fn run_chooser<A: App>(
+    kit: &Kit,
+    chooser: &Link<Chooser>,
+    (component, instance): (&str, u64),
+    anchor: Rect,
+    (width, height): (u32, u32),
+    app: A,
+) -> Result<A, Failure> {
+    let compositor = chooser.client().await.ok_or(Failure::Surface)?;
+    let size = Size { width, height };
+    let request = RefCell::new(Some((compositor, String::from(component))));
+    let opener: Opener = Box::new(move |_| {
+        // Once: after a restart of the compositor the window is another one.
+        let request = request.take();
+        Box::pin(async move {
+            let (compositor, component) = request?;
+            let surface = compositor.create(&component, instance, anchor, size).await;
+            Some(surface.ok()?.into_client())
         })
     });
     let details = Rc::default();

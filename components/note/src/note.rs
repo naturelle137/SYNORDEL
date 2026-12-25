@@ -25,7 +25,28 @@ use crate::edit;
 use crate::keep::{
     self, JOURNAL_LIMIT, JOURNAL_PAUSE, Kept, Opened, Saved, VERSION_LIMIT, VERSION_PAUSE,
 };
+use crate::linking::{self, LinkMessage};
 use crate::texts::Texts;
+
+/// A text of a note: its links are units.
+fn buffer(text: &str) -> TextBuffer {
+    let buffer = TextBuffer::new(text);
+    buffer.edit(|d| d.set_atoms(Rc::new(synordel_objects_ui::links::atoms)));
+    buffer
+}
+
+/// A line with the names of its links blanked, as the editor styles it.
+fn masked(line: &str) -> String {
+    let mut out = String::new();
+    let mut at = 0;
+    for link in synordel_objects_ui::links::find(line) {
+        out.push_str(&line[at..link.range.start]);
+        out.extend(link.name.bytes().map(|_| 'x'));
+        at = link.range.end;
+    }
+    out.push_str(&line[at..]);
+    out
+}
 
 /// Pause after which a new name is stored.
 const NAME_PAUSE: Duration = Duration::from_millis(700);
@@ -94,6 +115,8 @@ pub enum Message {
     Closing,
     CloseAnyway,
     StayOpen,
+
+    Link(LinkMessage),
 }
 
 /// What the user did with versions, for the report and its undo.
@@ -190,6 +213,7 @@ pub struct Note {
     closing: bool,
     /// Line to begin at, counted from 1, as given at the start.
     line: Option<i64>,
+    pub(crate) links: linking::State,
 }
 
 impl Note {
@@ -233,6 +257,7 @@ impl Note {
                 Some(Value::Int(line)) => Some(*line),
                 _ => None,
             },
+            links: linking::State::new(kit.link("links")),
         }
     }
 
@@ -241,7 +266,7 @@ impl Note {
         self.buffer.text().into()
     }
 
-    fn is_open(&self) -> bool {
+    pub(crate) fn is_open(&self) -> bool {
         matches!(self.phase, Phase::Open)
     }
 
@@ -315,7 +340,7 @@ impl Note {
         };
         info!("opened version {}{draft}", self.saved.number);
         let text = opened.draft.as_ref().unwrap_or(&self.saved.text).clone();
-        self.buffer = TextBuffer::new(&text);
+        self.buffer = buffer(&text);
         if let Some(line) = self.line.take() {
             // The caret at its end, where one goes on writing.
             let at = edit::end_of_line(&text, line);
@@ -341,7 +366,7 @@ impl Note {
         if let Some(theirs) = &opened.elsewhere {
             task = task.and(self.elsewhere(theirs.clone(), cx));
         }
-        task
+        task.and(self.links_later())
     }
 
     // ---- saving -------------------------------------------------------------
@@ -359,17 +384,19 @@ impl Note {
     fn edited(&mut self, cx: &Cx) -> Task<Message> {
         let grown = self.buffer.read().len().saturating_sub(self.length);
         self.buffer.edit(|d| edit::continue_list(d, grown));
-        self.changed(cx)
+        let choice = self.follow_typing((1..=4).contains(&grown));
+        self.changed(cx).and(choice)
     }
 
     /// The text is another one now.
-    fn changed(&mut self, cx: &Cx) -> Task<Message> {
+    pub(crate) fn changed(&mut self, cx: &Cx) -> Task<Message> {
         self.length = self.buffer.read().len();
+        let links = self.links_later();
         let since = |since: &mut Option<i64>, limit: Duration| {
             let start = *since.get_or_insert(cx.now);
             cx.now.saturating_sub(start) >= limit.as_nanos() as i64
         };
-        let mut task = self.save_later();
+        let mut task = self.save_later().and(links);
         // Whoever types without a pause is saved in between.
         if since(&mut self.changed_since, VERSION_LIMIT) {
             task = task.and(Task::message(Message::Commit));
@@ -615,7 +642,7 @@ impl Note {
         self.saved = theirs;
         self.buffer.edit(|d| edit::replace_whole(d, &merged));
         self.length = merged.len();
-        let versions = self.load_versions();
+        let versions = self.load_versions().and(self.links_later());
         if !is_changed || !self.is_changed() {
             self.safe = (!has_draft).then(|| merged.into());
             self.changed_since = None;
@@ -797,7 +824,8 @@ impl Note {
             Turn::Undone => None,
         };
         let toast = toast.map_or(Task::none(), Task::toast);
-        toast.and(self.load_versions()).and(Task::focus("text"))
+        let versions = self.load_versions().and(self.links_later());
+        toast.and(versions).and(Task::focus("text"))
     }
 
     // ---- searching ----------------------------------------------------------
@@ -1028,14 +1056,16 @@ impl Note {
                     );
                     let other = difference::hunks(&a, &b).into_iter();
                     let other = other.flat_map(|hunk| b[hunk.new].to_vec());
+                    // As the styles see them: what a link says is not
+                    // structure.
                     look.other = Rc::new(
                         other
                             .filter(|line| !line.trim().is_empty())
-                            .map(String::from)
+                            .map(masked)
                             .collect(),
                     );
                 }
-                look.text = Some(result.map(|text| TextBuffer::new(&text)));
+                look.text = Some(result.map(|text| buffer(&text)));
             }
             Message::BackToNow => {
                 self.look = None;
@@ -1131,6 +1161,7 @@ impl Note {
             }
             Message::CloseAnyway => return Task::close(),
             Message::StayOpen => self.question = None,
+            Message::Link(message) => return self.link_message(message, cx),
         }
         Task::none()
     }
@@ -1143,6 +1174,7 @@ impl App for Note {
         self.connections
             .watch(Message::Connections)
             .and(self.follow())
+            .and(self.follow_links())
     }
 
     fn view(&self, cx: &Cx) -> Element<Message> {

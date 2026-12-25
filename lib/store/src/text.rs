@@ -131,7 +131,26 @@ pub(crate) fn words(text: &str, mut each: impl FnMut(Word)) {
 /// Terms of an object and where they occur.
 pub(crate) type Terms = BTreeMap<String, u8>;
 
+/// What a link of a text begins its address with (see `docs/contracts.md`).
+const LINK: &str = "](synordel:";
+/// Of it, what stays a word of the text.
+const KEPT: usize = "](".len();
+
 pub(crate) fn add_terms(terms: &mut Terms, text: &str, place: u8) {
+    // The address of a link is nothing a user searches for.
+    let mut rest = text;
+    while let Some(at) = rest.find(LINK) {
+        let after = &rest[at + LINK.len()..];
+        let digits = after.bytes().take_while(u8::is_ascii_hexdigit).count();
+        let is_link = digits == 32 && after.as_bytes().get(32) == Some(&b')');
+        let before = if is_link { at + KEPT } else { at + LINK.len() };
+        add_words(terms, &rest[..before], place);
+        rest = &after[if is_link { 33 } else { 0 }..];
+    }
+    add_words(terms, rest, place);
+}
+
+fn add_words(terms: &mut Terms, text: &str, place: u8) {
     words(text, |word| {
         for term in [Some(word.plain), word.spelled].into_iter().flatten() {
             if let Some(places) = terms.get_mut(&term) {
@@ -209,5 +228,12 @@ mod tests {
         let mut all = terms(&long);
         all.sort();
         assert_eq!(all, vec!["a".repeat(64), words[0].spelled.clone().unwrap()]);
+    }
+
+    #[test]
+    fn the_address_of_a_link_is_no_word() {
+        let link = "[Plan](synordel:000102030405060708090a0b0c0d0e0f)";
+        assert_eq!(terms(link), ["plan"]);
+        assert_eq!(terms("a](synordel:42) b"), ["42", "a", "b", "synordel"]);
     }
 }

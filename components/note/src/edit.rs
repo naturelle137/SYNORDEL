@@ -15,6 +15,30 @@ pub fn replace_whole(document: &mut Document, text: &str) {
     let Some(change) = difference::change(&old, text) else {
         return;
     };
+    // A unit changes as a whole, so that undo never leaves half of one.
+    let new = Document::like(document, text);
+    let (mut head, mut tail) = (change.range.start, old.len() - change.range.end);
+    loop {
+        let before = (head, tail);
+        while head > 0 && (document.is_inside_atom(head) || new.is_inside_atom(head)) {
+            head = old.floor_char_boundary(head - 1);
+        }
+        while tail > 0
+            && (document.is_inside_atom(old.len() - tail) || new.is_inside_atom(text.len() - tail))
+        {
+            tail -= 1;
+            while !old.is_char_boundary(old.len() - tail) {
+                tail -= 1;
+            }
+        }
+        if before == (head, tail) {
+            break;
+        }
+    }
+    let change = difference::Change {
+        range: head..old.len() - tail,
+        text: text[head..text.len() - tail].into(),
+    };
     let caret = document.selection().caret;
     let caret = if caret <= change.range.start {
         caret
@@ -134,7 +158,8 @@ pub fn continue_list(document: &mut Document, grown: usize) -> bool {
 /// Replaces the selected match. False if the selection is none.
 pub fn replace_match(document: &mut Document, query: &str, by: &str) -> bool {
     let range = document.selection().range();
-    if !document.find_all(query).contains(&range) {
+    // A link is not text to be replaced.
+    if !document.find_all(query).contains(&range) || document.is_atom(&range) {
         return false;
     }
     document.replace(range, by);
@@ -143,7 +168,8 @@ pub fn replace_match(document: &mut Document, query: &str, by: &str) -> bool {
 
 /// Replaces all matches in one step of undo and returns their number.
 pub fn replace_all(document: &mut Document, query: &str, by: &str) -> usize {
-    let found = document.find_all(query);
+    let mut found = document.find_all(query);
+    found.retain(|range| !document.is_atom(range));
     let (Some(first), Some(last)) = (found.first(), found.last()) else {
         return 0;
     };
@@ -163,6 +189,8 @@ pub fn replace_all(document: &mut Document, query: &str, by: &str) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use synordel_appkit::contracts::common::ObjectId;
+    use synordel_objects_ui::links;
 
     fn document(text: &str, caret: usize) -> Document {
         let mut document = Document::new(text);
@@ -245,6 +273,31 @@ mod tests {
         d.undo();
         assert_eq!(d.text(), "Rom, rom und Romeo");
         assert_eq!(replace_all(&mut d, "x", "y"), 0);
+    }
+
+    fn linked(text: &str) -> Document {
+        let mut document = Document::new(text);
+        document.set_atoms(alloc::rc::Rc::new(synordel_objects_ui::links::atoms));
+        document
+    }
+
+    #[test]
+    fn a_link_is_one_unit_for_changes() {
+        let id = ObjectId { bytes: [1; 16] };
+        let (old, new) = (links::write("Plan", &id), links::write("Planung", &id));
+        let text = alloc::format!("Siehe {old} für Plan.");
+        let mut d = linked(&text);
+        replace_whole(&mut d, &alloc::format!("Siehe {new} für Plan."));
+        assert!(d.text().contains(&new));
+        // Renaming quietly, then undo: no half of a link.
+        d.rewrite_atoms(|_| Some(links::write("Neu", &id)));
+        d.undo();
+        assert_eq!(links::find(&d.text()).len(), 1);
+        assert!(d.text().starts_with("Siehe [") && d.text().ends_with(") für Plan."));
+        // Replacing leaves links alone.
+        let mut d = linked(&text);
+        assert_eq!(replace_all(&mut d, "plan", "Ziel"), 1);
+        assert_eq!(d.text(), alloc::format!("Siehe {old} für Ziel."));
     }
 
     #[test]

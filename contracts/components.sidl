@@ -40,5 +40,11 @@ contract synordel.system.Components version 1 {
     /// Language of the texts this connection gets, BCP 47; German by default.
     oneway set_locale(locale: string);
 
+    /// The object a running instance of `id` was launched with, its
+    /// `document`. What a service needs to act for a component on exactly
+    /// that object; a component cannot claim another one. None: started
+    /// without one, or there is no such instance.
+    method document(id: string, instance: u64) -> option<ObjectId>;
+
     event changed(id: string);
 }

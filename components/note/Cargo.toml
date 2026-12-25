@@ -18,3 +18,5 @@ synordel-rt.workspace = true
 [dev-dependencies]
 synordel-appkit = { workspace = true, features = ["testing"] }
 synordel-objects-ui = { workspace = true, features = ["testing"] }
+synordel-idl.workspace = true
+synordel-links.workspace = true

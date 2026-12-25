@@ -5,12 +5,11 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::ops::Range;
 
+use synordel_action_kit::tasks::line_of;
 use synordel_i18n::Locale;
 
-use synordel_action_kit::tasks::line_of;
-
-use crate::markup;
 use crate::texts::Texts;
+use crate::{links, markup};
 
 pub use synordel_contracts::draft::{Change, apply, change};
 
@@ -195,8 +194,8 @@ pub fn summary(old: &str, new: &str, locale: Locale) -> String {
     let hunks = hunks(&a, &b);
     let quote = |lines: &[&str]| -> Option<String> {
         lines.iter().find_map(|line| {
-            let line = line.trim_end();
-            let text = line[markup::line(line).text..].trim();
+            let line = links::plain(line.trim_end());
+            let text = line[markup::line(&line).text..].trim();
             if text.is_empty() {
                 return None;
             }

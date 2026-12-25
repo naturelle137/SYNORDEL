@@ -78,3 +78,36 @@ For `contract synordel.storage.ObjectStore` in `storage.sidl`:
 The kernel objects behind this are emulated on the host
 (`lib/rt/sys/src/raw/host.rs`), so services, clients and executors run
 unchanged in `cargo test`; `synordel_rt::testing` starts whole components.
+
+## Links in text
+
+A link from a text object to another object, in any `text/*` object and in
+everything that reads or writes one (notes, export, import):
+
+```text
+[Name](synordel:000102030405060708090a0b0c0d0e0f)
+```
+
+- Ordinary Markdown: any reader shows the name.
+- The id is 32 lower-case hex digits. `Name` is the last known name of the
+  target, at most 200 characters, without line breaks; `\`, `[` and `]` are
+  escaped with `\`.
+- Reading: `lib/contracts/src/link.rs`; writing and helpers:
+  `lib/objects-ui/src/links.rs`. Show and quote a
+  text with `links::plain`, never the source.
+- **The id in a text is no right.** It grants nothing and reveals nothing, not
+  even whether the object exists. What grants is the relation `mentions` from
+  the text to the target, and `synordel.desktop.Links` makes it only for an
+  object the user chose in its popup.
+
+`Links` (component `links`) serves an application about the one object it was
+started with (`synordel.system.Components.document`), never about ids it names:
+
+| | |
+|---|---|
+| choice | popup of the service (`synordel.desktop.Chooser`); the answer is the one chosen object |
+| grant | relation `mentions`, origin `Application`; ends when the text no longer holds the id (`present`), comes back with undo or a restored version while `links` runs |
+| by hand | a `mentions` relation of another origin is never changed or removed |
+| read | name, kind and state of granted targets (`mentions`); what mentions the object, with the sentence (`mentioned_by`); show one of both (`open`) |
+
+The application gets no capability on a target.

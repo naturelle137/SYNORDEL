@@ -129,6 +129,10 @@ impl components::Server for Connection {
     async fn set_locale(&self, _: &Context, locale: String) {
         self.english.set(locale.starts_with("en"));
     }
+
+    async fn document(&self, _: &components::Context, _: String, _: u64) -> Option<ObjectId> {
+        None
+    }
 }
 
 impl Manager {

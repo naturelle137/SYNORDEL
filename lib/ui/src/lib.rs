@@ -46,7 +46,7 @@ pub use node::{Node, NodeId};
 pub use platform::{Buffer, Platform, run};
 pub use scene::Picture;
 pub use task::{Sender, Task, Toast};
-pub use text::{Document, Find, Selection as TextSelection, TextBuffer};
+pub use text::{Atom, Document, Find, Selection as TextSelection, TextBuffer};
 pub use theme::{Fonts, TextRole, Theme, Tone};
 pub use ui::{Described, Stats, Time, Ui};
 pub use widgets::*;

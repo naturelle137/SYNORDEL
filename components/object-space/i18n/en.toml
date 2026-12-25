@@ -177,6 +177,8 @@ origin = "origin"
 derived = "made from it"
 subject = "it refers to this"
 about = "refers to it"
+mentioned = "mentioned in it"
+mentioning = "mentions it"
 
 [relations]
 own = "Relations"

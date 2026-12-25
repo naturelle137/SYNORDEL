@@ -7,11 +7,30 @@
 #[allow(dead_code)]
 mod scenes;
 
+use std::rc::Rc;
 use std::time::Instant;
 
 use scenes::{Gallery, Scene};
 use synordel_ui::testing::{Setup, Stage};
-use synordel_ui::{Key, TextBuffer};
+use synordel_ui::{Atom, Key, TextBuffer};
+
+/// The links of a text, as `synordel_objects_ui::links::atoms` finds them;
+/// that crate is above this one.
+fn links(text: &str) -> Vec<Atom> {
+    let mut found = Vec::new();
+    let mut at = 0;
+    while let Some(middle) = text[at..].find("](synordel:").map(|i| at + i) {
+        let end = middle + "](synordel:".len() + 33;
+        if let Some(start) = text[at..middle].rfind('[').map(|i| at + i) {
+            found.push(Atom {
+                range: start..end,
+                label: text[start + 1..middle].into(),
+            });
+        }
+        at = end;
+    }
+    found
+}
 
 /// Median and best of many runs in microseconds.
 fn time(name: &str, stage: &mut Stage<Gallery>, mut work: impl FnMut(&mut Stage<Gallery>, u32)) {
@@ -73,6 +92,29 @@ fn main() {
         "open 1 MB",
         start.elapsed().as_secs_f64() * 1e6
     );
+    // The same length with 500 links, which read as one unit each.
+    let paragraphs: Vec<&str> = text.split_inclusive('\n').collect();
+    let every = paragraphs.len() / 500;
+    let link = "[Pflanzplan](synordel:000102030405060708090a0b0c0d0e0f) ";
+    let linked: String = paragraphs
+        .iter()
+        .enumerate()
+        .map(|(n, paragraph)| match n % every == 0 && n / every < 500 {
+            true => format!("{link}{}", &paragraph[link.len()..]),
+            false => (*paragraph).into(),
+        })
+        .collect();
+    assert_eq!(linked.len(), text.len());
+    assert_eq!(links(&linked).len(), 500);
+    let mut s = stage(Scene::Note);
+    s.app().note.edit(|note| {
+        *note = synordel_ui::Document::new(&linked);
+        note.set_atoms(Rc::new(links));
+    });
+    s.click_at(500, 300);
+    time("type in 1 MB, 500 links", &mut s, |s, _| s.type_text("a"));
+    time("wheel, 500 links", &mut s, |s, _| s.wheel(-1));
+
     let mut s = stage(Scene::Note);
     s.app()
         .note

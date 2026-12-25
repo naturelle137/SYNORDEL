@@ -12,6 +12,7 @@
 //! ```
 
 use std::cell::{Cell, RefCell};
+use std::collections::BTreeMap;
 use std::ops::{Deref, DerefMut};
 use std::rc::Rc;
 use std::time::Duration;
@@ -105,6 +106,11 @@ impl System {
             .grants(Builder::new())
             .capability("document", client)
             .connection("document", open)
+    }
+
+    /// The emulated compositor, for the popups of services.
+    pub fn desktop(&self) -> &Desktop {
+        &self.desktop
     }
 
     /// The user's word on irreversible actions, as the shell gives it.
@@ -256,6 +262,8 @@ pub type Launch = (String, Option<ObjectId>);
 pub struct Manager {
     pub launched: Rc<RefCell<Vec<Launch>>>,
     pub busy: Rc<Cell<bool>>,
+    /// The object each component shows, as the manager knows it.
+    pub documents: Rc<RefCell<BTreeMap<String, ObjectId>>>,
 }
 
 impl Manager {
@@ -330,4 +338,8 @@ impl components::Server for Manager {
     }
 
     async fn set_locale(&self, _: &Context, _: String) {}
+
+    async fn document(&self, _: &Context, id: String, _: u64) -> Option<ObjectId> {
+        self.documents.borrow().get(&id).copied()
+    }
 }

@@ -10,6 +10,7 @@ use core::cell::RefCell;
 
 use synordel_contracts::common::{ObjectId, Value};
 use synordel_contracts::draft::{self, DRAFT, Draft};
+use synordel_contracts::link;
 use synordel_contracts::storage::object_store::{self, Access};
 use synordel_contracts::storage::{ObjectInfo, VersionId, data_object};
 
@@ -66,8 +67,10 @@ pub struct Task {
     pub text: String,
 }
 
-/// The text of a task as lists show it and calls name it.
+/// The text of a task as lists show it and calls name it: links are their
+/// names.
 pub fn shown(text: &str) -> String {
+    let text = link::plain(text);
     let text = text.trim();
     match text.char_indices().nth(MAX_SHOWN) {
         Some((end, _)) => {
@@ -323,6 +326,25 @@ mod tests {
 
     const TEXT: &str =
         "# Liste\n- [ ] Milch\n  * [x] Brot\n- [ ]\nText - [ ] nein\n- [ ] Äpfel\r\n";
+
+    #[test]
+    fn links_in_a_task_are_their_names() {
+        let link = "[Planung](synordel:000102030405060708090a0b0c0d0e0f)";
+        let text = alloc::format!("- [ ] {link} lesen");
+        let task = of_text(&text).next().unwrap();
+        assert_eq!(task.text, "Planung lesen");
+        // Named by what is seen, ticked in the source.
+        let wanted = Wanted::new("Planung lesen").unwrap();
+        assert_eq!(wanted.fit(&task.text), Some(Fit::Exact));
+        let same = |words: &str| words == task.text;
+        let line = find(&text, Some(1), same, true).unwrap();
+        assert_eq!(
+            set(&text, line, true).unwrap(),
+            alloc::format!("- [x] {link} lesen")
+        );
+        // The id is no word of the task.
+        assert_eq!(Wanted::new("synordel").unwrap().fit(&task.text), None);
+    }
 
     #[test]
     fn tasks_of_a_text() {

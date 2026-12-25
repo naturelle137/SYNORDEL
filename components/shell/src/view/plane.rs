@@ -44,6 +44,8 @@ pub struct Plane {
     /// Relations of the selected objects, and which these are.
     relations: Vec<Relation>,
     related: Vec<ObjectId>,
+    /// The state of the store they were read in.
+    read_at: u64,
     moves: Vec<Move>,
 }
 
@@ -81,6 +83,7 @@ impl Plane {
             shell,
             relations: Vec::new(),
             related: Vec::new(),
+            read_at: 0,
             moves: Vec::new(),
         }
     }
@@ -92,10 +95,13 @@ impl Plane {
     /// Reads the relations of what is selected now.
     fn follow_selection(&mut self) -> Task<Message> {
         let selected = self.shell.state.borrow().selected.clone();
-        if selected == self.related {
+        // A relation can be new while the selection is the same.
+        let at = self.shell.changes.get();
+        if selected == self.related && (selected.is_empty() || at == self.read_at) {
             return Task::none();
         }
         self.related.clone_from(&selected);
+        self.read_at = at;
         if selected.is_empty() || selected.len() > RELATED {
             self.relations.clear();
             return Task::cancel("relations");
