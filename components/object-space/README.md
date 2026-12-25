@@ -18,7 +18,9 @@ action service trusts this id with the mandate of the user.
   appear only under "System objects".
 - **Exchange folder:** `exchange.rs`, `view/exchange.rs`. A place outside of
   the store: files of the host, not objects. Read every few seconds while it is
-  shown. Importing is `exchange.import`; nothing else changes anything there.
+  shown. Importing is `exchange.import` (button, or files dragged onto "All
+  objects"), exporting `exchange.export` (button, or objects dragged onto the
+  place). A denial of an overwrite changes nothing.
 - **Search:** results of `ObjectStore.query`, marks and excerpts from
   `lib/objects-ui`, `search`, which compares words like the index.
 
@@ -32,4 +34,4 @@ action service trusts this id with the mandate of the user.
 
 Tests: `tests/space.rs` with the real action service and a store in memory,
 pictures in `build/object-space`; in the machine `tests/system/objects.steps` and
-`tests/system/import.steps`.
+`tests/system/import.steps` and `export.steps`.

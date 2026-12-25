@@ -58,11 +58,13 @@ classes are those of real hardware.
 ## Exchange with the host
 
 `exchange` drives `virtio-9p-pci` (9P2000.L) and offers
-`contracts/exchange.sidl`: list and read files of one folder of the host. No
-path leaves the folder, symbolic links are not followed, and QEMU attaches the
-folder read-only. It holds no grant for the store. Files become objects only
-through the action `exchange.import`, so desktop, console and goals share one
-way with one undo step. A machine without the device has no `exchange`; the
+`contracts/exchange.sidl`: list, read and write files of one folder of the host.
+No path leaves the folder and symbolic links are not followed. It holds no grant
+for the store. Files become objects and objects files only through the actions
+`exchange.import` and `exchange.export`, so desktop, console and goals share one
+way; only the action service holds the writing contract. Files get their names
+after all of them are written; an existing one is replaced only with the user's
+consent. A machine without the device has no `exchange`; the
 object space and the action say so.
 
 ## Toolchain

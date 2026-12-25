@@ -5,6 +5,11 @@ publishes it as release notes. Only what a user notices.
 
 ## Unreleased
 
+- Take your things with you: "Export" in the object space, dragging onto the
+  exchange folder, or "exportiere die Sammlung Urlaub" writes ordinary files into
+  `Synordel-Austausch`; notes become Markdown, a collection becomes a folder.
+  Tags and relations go into one readable file beside them and come back when you
+  import again. Nothing on your PC is replaced without asking.
 - Make a tile on the desktop larger (drag its edge, Ctrl+Shift+arrows, or
   "Size" in its menu) and see what is in it: the text of a note, the picture,
   the first objects of a collection, or "3 of 9 done" with the open tasks.
