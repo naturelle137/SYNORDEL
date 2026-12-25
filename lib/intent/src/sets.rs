@@ -132,6 +132,33 @@ pub fn goes_on(tokens: &[Token]) -> bool {
         || is(tokens, 0, &["seit", "since", "mit", "with"])
 }
 
+const SUPERLATIVES: &[&str] = &[
+    "groesste",
+    "groessten",
+    "groesstes",
+    "groesster",
+    "kleinste",
+    "kleinsten",
+    "kleinstes",
+    "kleinster",
+    "largest",
+    "biggest",
+    "smallest",
+];
+
+/// Where the condition behind the noun begins, if there is one. `die
+/// größten` stands in front of it.
+pub fn behind_noun(tokens: &[Token]) -> usize {
+    let mut from = 0;
+    while let Some(at) = first_marker(&tokens[from..]).map(|at| from + at) {
+        if !is(tokens, at, SUPERLATIVES) {
+            return from + topic_end(&tokens[from..]);
+        }
+        from = at + 1;
+    }
+    tokens.len()
+}
+
 /// Where the words of a name or a topic end: at a condition, without the words
 /// that lead to it.
 pub fn topic_end(tokens: &[Token]) -> usize {
@@ -393,6 +420,53 @@ fn first_part(
     Ok((inner, tokens.len()))
 }
 
+/// The word that stands for the case of what `außer` takes away.
+const DATIVE: &[&str] = &["dem", "den"];
+
+/// Whether `und X` is one more exception after those in `filter`, and not a
+/// set of its own that is meant in addition: a name, or a plain kind that is
+/// said like the exceptions before it (without an article, in the dative after
+/// `außer`, or with the article of one of them), or a number after a number.
+fn one_more(tokens: &[Token], at: usize, without: &Without, said: &[Said], dative: bool) -> bool {
+    let Without::Filter(inner) = without else {
+        return true;
+    };
+    if inner.count.is_some() {
+        return said.iter().any(|said| said.counted);
+    }
+    let article = tokens.get(at).filter(|token| token.is_any(ARTICLES));
+    let like_before = match article {
+        None => true,
+        Some(article) => {
+            dative && article.is_any(DATIVE)
+                || said
+                    .iter()
+                    .any(|said| said.plain && said.article == Some(article.norm.as_str()))
+        }
+    };
+    let new_kind = said.iter().all(|said| said.kind != inner.kind);
+    plain(inner) && like_before && new_kind
+}
+
+/// Nothing but a kind.
+fn plain(filter: &Filter) -> bool {
+    let kind_only = Filter {
+        kind: filter.kind,
+        all: filter.all,
+        one: filter.one,
+        ..Filter::default()
+    };
+    filter.kind.is_some() && *filter == kind_only
+}
+
+/// How an exception was said.
+struct Said<'t> {
+    article: Option<&'t str>,
+    kind: Option<&'static str>,
+    plain: bool,
+    counted: bool,
+}
+
 /// `außer …`: what stands behind it, to the end.
 fn exclusion(
     text: &str,
@@ -427,6 +501,8 @@ fn exclusion(
     while word(at, &["for", "von", "of", "not", "nicht"]) {
         at += 1;
     }
+    let dative = word(0, &["ausser", "ausgenommen"]);
+    let mut said: Vec<Said<'_>> = Vec::new();
     let mut named = false;
     // The kind each exception calls its objects, and whether it says more
     // than that.
@@ -447,6 +523,24 @@ fn exclusion(
                 return Some(Err(None));
             }
         }
+        if !said.is_empty() && !one_more(tokens, at, &without, &said, dative) {
+            return Some(Err(None));
+        }
+        let article = tokens.get(at).filter(|token| token.is_any(ARTICLES));
+        said.push(match &without {
+            Without::Filter(inner) => Said {
+                article: article.map(|token| token.norm.as_str()),
+                kind: inner.kind,
+                plain: plain(inner),
+                counted: inner.count.is_some(),
+            },
+            Without::Objects(_) => Said {
+                article: None,
+                kind: None,
+                plain: false,
+                counted: false,
+            },
+        });
         named = matches!(without, Without::Objects(_));
         nouns.push(match &without {
             Without::Filter(inner) => (inner.kind, !inner.is_empty()),
@@ -474,6 +568,7 @@ fn exclusion(
         }
         filter.kind = kind;
     }
+    filter.listed = true;
     match filter.without.is_empty() {
         true => Some(Err(None)),
         false => Some(Ok(tokens.len())),

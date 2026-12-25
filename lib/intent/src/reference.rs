@@ -44,6 +44,8 @@ pub struct Scope<'a> {
     /// What is found will be changed. A description then takes only what it
     /// surely means: a sentence about many objects does not name them all.
     pub changes: bool,
+    /// Only what is in this collection is described: `A und B aus Y`.
+    pub inside: Option<ObjectId>,
 }
 
 /// What the parameter accepts.
@@ -65,6 +67,8 @@ pub struct Found {
     pub guess: bool,
     /// The description the objects were found by.
     pub filter: Option<Box<Filter>>,
+    /// The descriptions in a list of several.
+    pub parts: Vec<Box<Filter>>,
 }
 
 impl Found {
@@ -75,6 +79,7 @@ impl Found {
             set: false,
             guess: false,
             filter: None,
+            parts: Vec::new(),
         }
     }
 }
@@ -445,6 +450,8 @@ pub struct Filter {
     pub without_tags: Vec<String>,
     /// `außer`, `nicht`: what is taken away.
     pub without: Vec<Without>,
+    /// A list of exceptions, `außer …`: what follows `und` could be one more.
+    pub listed: bool,
     /// `alle`, or a plural.
     pub all: bool,
     /// `die Notiz von gestern`: one of them is meant.
@@ -471,6 +478,7 @@ impl Filter {
         Filter {
             count: None,
             without: Vec::new(),
+            listed: false,
             all: true,
             one: false,
             bare: false,
@@ -574,6 +582,9 @@ impl Filter {
             .iter()
             .filter(|entry| self.fits(entry, scope, want))
             .collect();
+        if let Some(place) = scope.inside {
+            fitting.retain(|entry| scope.index.contains(place, entry.id));
+        }
         if let Some(text) = &self.text {
             let found = (scope.search)(text).ok_or_else(|| text.clone())?;
             let text = key(text);
@@ -732,8 +743,29 @@ pub fn resolve(
 }
 
 /// Words with a condition: the name of an object, or a description that is
-/// understood to its last word. Nothing similar, and no list.
+/// understood to its last word, or several of these with `und`. Nothing
+/// similar.
 fn conditional(
+    text: &str,
+    tokens: &[Token],
+    want: &Want<'_>,
+    scope: &Scope<'_>,
+) -> Result<Vec<Found>, Trouble> {
+    let whole = condition_part(text, tokens, want, scope);
+    let none = matches!(
+        whole,
+        Err(Trouble::Missing(
+            Missing::Condition(_) | Missing::Collection(_)
+        ))
+    );
+    match none {
+        true => joined(text, tokens, want, scope).unwrap_or(whole),
+        false => whole,
+    }
+}
+
+/// One name or one description of words with a condition.
+fn condition_part(
     text: &str,
     tokens: &[Token],
     want: &Want<'_>,
@@ -760,6 +792,120 @@ fn conditional(
         Err(Some(missing)) => Err(Missing::Collection(missing).into()),
         _ => Err(Missing::Condition(not_understood(text, tokens, scope)).into()),
     }
+}
+
+/// Places where one part of a list can end and the next one begin.
+const BETWEEN: &[&str] = &["und", "and", ",", "sowie", "&"];
+
+/// `die drei größten Objekte und die Notizen ohne Schlagwort`: parts that are
+/// each understood to their last word, the longest first. A part that fits
+/// nothing adds nothing. `None` if the words are not such a list; after a list
+/// of exceptions nothing is a part of its own, as it could be one more of them.
+fn joined(
+    text: &str,
+    tokens: &[Token],
+    want: &Want<'_>,
+    scope: &Scope<'_>,
+) -> Option<Result<Vec<Found>, Trouble>> {
+    let parts = match split(text, tokens, want, scope, 0, &mut BTreeSet::new())? {
+        Ok(parts) => parts,
+        Err(trouble) => return Some(Err(trouble)),
+    };
+    let count = parts.len();
+    let found: Vec<Part<'_>> = parts.into_iter().filter(|p| !p.1.is_empty()).collect();
+    if count < 2 {
+        return None;
+    }
+    if found.is_empty() {
+        return Some(Err(Missing::Nothing.into()));
+    }
+    let described: Vec<Box<Filter>> = found
+        .iter()
+        .flat_map(|(_, own)| own.iter().filter_map(|found| found.filter.clone()))
+        .collect();
+    let together = together(text, found, scope)?;
+    Some(together.map(|mut meanings| {
+        for meaning in &mut meanings {
+            meaning.set = true;
+            meaning.parts = described.clone();
+        }
+        meanings
+    }))
+}
+
+/// The parts from token `from` on. `failed` holds where no split was found.
+fn split<'t>(
+    text: &str,
+    tokens: &'t [Token],
+    want: &Want<'_>,
+    scope: &Scope<'_>,
+    from: usize,
+    failed: &mut BTreeSet<usize>,
+) -> Option<Result<Vec<Part<'t>>, Trouble>> {
+    if failed.contains(&from) || failed.len() > MAX_PARTS {
+        return None;
+    }
+    let ends = |end: usize| end == tokens.len() || tokens[end].is_any(BETWEEN);
+    for end in (from + 1..=tokens.len()).rev().filter(|&end| ends(end)) {
+        let part = trim(&tokens[from..end]);
+        if part.is_empty() {
+            continue;
+        }
+        let found = match sets::first_marker(part) {
+            Some(_) => condition_part(text, part, want, scope),
+            None => single(text, part, want, scope),
+        };
+        let found = match found {
+            Ok(found) => found,
+            // A topic or a name that fits nothing may be words that were
+            // not understood.
+            Err(Trouble::Missing(Missing::Nothing))
+                if describe(text, part, scope)
+                    .is_ok_and(|filter| filter.text.is_none() && filter.name.is_none()) =>
+            {
+                Vec::new()
+            }
+            Err(search @ Trouble::Search(_)) => return Some(Err(search)),
+            Err(_) => continue,
+        };
+        let listed = found
+            .iter()
+            .any(|found| found.filter.as_ref().is_some_and(|filter| filter.listed));
+        let mut next = end;
+        while next < tokens.len() && tokens[next].is_any(BETWEEN) {
+            next += 1;
+        }
+        if next >= tokens.len() {
+            return Some(Ok(alloc::vec![(part, found)]));
+        }
+        if listed {
+            continue;
+        }
+        match split(text, tokens, want, scope, next, failed) {
+            Some(Ok(mut rest)) => {
+                rest.insert(0, (part, found));
+                return Some(Ok(rest));
+            }
+            Some(trouble) => return Some(trouble),
+            None => {}
+        }
+    }
+    failed.insert(from);
+    None
+}
+
+/// The parts of a list of descriptions and names, as their words.
+pub fn parts<'t>(
+    text: &str,
+    tokens: &'t [Token],
+    want: &Want<'_>,
+    scope: &Scope<'_>,
+) -> Option<Vec<&'t [Token]>> {
+    let parts = split(text, trim(tokens), want, scope, 0, &mut BTreeSet::new())?.ok()?;
+    let any_described = parts
+        .iter()
+        .any(|(part, _)| is_choice(text, part, scope) || sets::first_marker(part).is_some());
+    (parts.len() > 1 && any_described).then(|| parts.into_iter().map(|part| part.0).collect())
 }
 
 /// The part of a description that stands behind what is understood of it.
@@ -877,17 +1023,34 @@ fn list(
         .split(is_and)
         .filter(|part| !part.is_empty())
         .collect();
-    if parts.len() < 2 || parts.len() > 50 {
+    if parts.len() < 2 || parts.len() > MAX_PARTS {
         return None;
     }
+    let mut found = Vec::new();
+    for part in parts {
+        match single(text, part, want, scope) {
+            Ok(own) => found.push((part, own)),
+            Err(trouble) => return Some(Err(trouble)),
+        }
+    }
+    together(text, found, scope)
+}
+
+/// Parts of a list that may be named.
+const MAX_PARTS: usize = 50;
+
+type Part<'t> = (&'t [Token], Vec<Found>);
+
+/// The objects of all parts, one meaning for each combination of names.
+fn together(
+    text: &str,
+    parts: Vec<Part<'_>>,
+    scope: &Scope<'_>,
+) -> Option<Result<Vec<Found>, Trouble>> {
     let mut meanings = alloc::vec![Found::new(Vec::new(), 100)];
     // A part said `in …`, `aus …`: what follows is easily meant as one more.
     let mut scoped = false;
-    for part in parts {
-        let found = match single(text, part, want, scope) {
-            Ok(found) => found,
-            Err(trouble) => return Some(Err(trouble)),
-        };
+    for (part, found) in parts {
         if found.is_empty() {
             return None;
         }
@@ -902,7 +1065,8 @@ fn list(
             .iter()
             .any(|token| kind_word(token).is_some_and(|k| k.0 == COLLECTION));
         // `aus A und Resien` with a typing error is not the collection `Reisen`.
-        if scoped && !called && scope.changes && found.iter().any(collection) {
+        let described = found.iter().any(|found| found.filter.is_some());
+        if scoped && !called && !described && scope.changes && found.iter().any(collection) {
             return Some(Err(Missing::Collection(raw(text, part)).into()));
         }
         let mut more: Vec<Found> = Vec::new();

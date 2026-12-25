@@ -174,3 +174,65 @@ wait 1500ms
 screenshot 10-largest
 # both duplicates: with copies left over the second would have more steps
 count "synordel_intent::service: 14 steps done" 2
+key esc
+wait 300ms
+key esc
+wait 500ms
+
+# ---- two sets into a collection: one move of both
+key ctrl+space
+wait 300ms
+type "Erstelle eine Sammlung Archiv"
+wait 500ms
+key enter
+wait 2500ms
+key ctrl+space
+wait 300ms
+type "Notiz Lotse: Text"
+wait 300ms
+key enter
+wait 2500ms
+key ctrl+space
+wait 300ms
+type "Verschiebe die drei größten Objekte und die Notizen ohne Schlagwort nach Archiv"
+wait 800ms
+key enter
+wait 1500ms
+screenshot 11-two-sets-moved
+key ctrl+space
+wait 300ms
+type "Öffne Archiv"
+wait 800ms
+key enter
+wait 2500ms
+screenshot 12-archive
+key esc
+wait 300ms
+key esc
+wait 500ms
+
+# ---- the target lies in what should move: nothing changes, one sentence
+key ctrl+space
+wait 300ms
+type "Erstelle eine Sammlung Kiste"
+wait 500ms
+key enter
+wait 2500ms
+key ctrl+space
+wait 300ms
+type "Lege Archiv in Kiste"
+wait 500ms
+key enter
+wait 2500ms
+key ctrl+space
+wait 300ms
+type "Verschiebe alles außer den Bildern nach Archiv"
+wait 800ms
+key enter
+wait 1500ms
+key enter
+wait 2500ms
+screenshot 13-into-itself
+# the move of both sets was one step, and the refused one none
+count "synordel_intent::service: 1 steps done" 19
+count "synordel_intent::service: a step failed, 0 earlier ones remain" 1

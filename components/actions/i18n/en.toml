@@ -274,6 +274,7 @@ refused = "The object store refuses this."
 changed = "The object was changed at the same time. Try again."
 missing = "The object no longer exists."
 kind = "{name} is the wrong kind of object for this."
+inside_itself = "That would put {name} inside itself. Nothing was changed."
 components = "The component manager does not answer."
 provider = "The application that offers this does not answer."
 [denied]

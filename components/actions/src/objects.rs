@@ -521,7 +521,7 @@ impl Objects {
         // A collection inside of itself could never be reached again.
         let inner: BTreeSet<ObjectId> = all.iter().copied().collect();
         if self.lies_in(call, collection, &inner).await? {
-            let reason = texts.problem_kind(call.names(&all));
+            let reason = texts.problem_inside_itself(call.name(collection));
             return Err(Failure::arguments(reason));
         }
         let mut changes = Vec::new();

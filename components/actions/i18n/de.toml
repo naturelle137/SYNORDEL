@@ -274,6 +274,7 @@ refused = "Der Objektspeicher lehnt das ab."
 changed = "Das Objekt wurde gleichzeitig geändert. Versuche es noch einmal."
 missing = "Das Objekt gibt es nicht mehr."
 kind = "{name} ist dafür die falsche Art von Objekt."
+inside_itself = "Damit läge {name} in sich selbst. Nichts wurde geändert."
 components = "Die Komponentenverwaltung antwortet nicht."
 provider = "Die Anwendung, die das anbietet, antwortet nicht."
 [denied]

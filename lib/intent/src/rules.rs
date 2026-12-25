@@ -5,7 +5,7 @@ use alloc::boxed::Box;
 use alloc::collections::BTreeSet;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
-use core::cell::RefCell;
+use core::cell::{Cell, RefCell};
 
 use synordel_action_kit::{Alike, MAX_LINES, Names, fill, further, quote, remark};
 use synordel_contracts::actions::{ActionDescriptor, Effect, Parameter};
@@ -68,6 +68,8 @@ struct Draft {
     scoped: bool,
     /// Sets that were described, with their descriptions.
     sets: Vec<(Vec<ObjectId>, Box<Filter>)>,
+    /// Sets that were put together with `und`.
+    unions: Vec<Vec<ObjectId>>,
     /// A slot had a condition; something was left out of a set.
     conditional: bool,
     excluding: bool,
@@ -86,6 +88,7 @@ impl Draft {
             others: 0,
             scoped: false,
             sets: Vec::new(),
+            unions: Vec::new(),
             conditional: false,
             excluding: false,
             swallowed: None,
@@ -117,6 +120,8 @@ struct Rules<'a> {
     /// The best guess of what is wrong, with how far it got.
     trouble: RefCell<(u32, Misunderstanding)>,
     search: RefCell<Option<Search>>,
+    /// The collection the objects being read are taken from.
+    inside: Cell<Option<ObjectId>>,
 }
 
 /// Openings that say nothing about the goal. Longer ones first.
@@ -304,6 +309,7 @@ fn start(goal: &Goal<'_>, world: &World<'_>, words: &[Token]) -> Reading {
         joints,
         trouble: RefCell::new((0, Misunderstanding::Unknown)),
         search: RefCell::new(None),
+        inside: Cell::new(None),
     };
     let mut drafts = rules.follow(0, &Draft::start());
     if let Some(wanted) = rules.search.take() {
@@ -794,7 +800,18 @@ impl Rules<'_> {
                 t.is_any(crate::reference::ARTICLES) || t.is_any(&["alle", "all"])
             });
             let marked = sets::first_marker(&longer[1..]).is_some();
-            let unclear = before.excluding || (before.conditional || marked) && !begins;
+            // `die Bilder in Urlaub und die Notizen nach Archiv`: what was
+            // `in` somewhere is where it is, not where it goes, if the next
+            // part goes elsewhere.
+            let place = |token: &&Token| token.is_any(&["in", "im", "into", "nach", "zu", "zur", "to"]);
+            let inside = |token: &Token| token.is_any(&["in", "im"]);
+            let earlier = self.tokens[..from].iter().rfind(place);
+            let elsewhere = !before.sets.is_empty()
+                && earlier.is_some_and(inside)
+                && longer.iter().rfind(place).is_some_and(|later| !inside(later));
+            let unclear = before.excluding
+                || elsewhere
+                || (before.conditional || marked) && !begins;
             if !unclear {
                 out = self.match_all(&longer, before, false, true);
             } else {
@@ -805,6 +822,13 @@ impl Rules<'_> {
                     *best = (1, Misunderstanding::Object(condition));
                 }
             }
+            // `Entferne A und B aus Y` takes both out of Y; it never deletes
+            // the first of them.
+            let deleted = before.steps.last().is_some_and(|step| step.action == "object.discard");
+            out.retain(|draft| {
+                let steps = &draft.steps[before.steps.len()..];
+                !deleted || !steps.iter().any(|step| step.action == "collection.remove")
+            });
             // `Lösche alle Notizen in A und B`: whatever B is, the collection
             // itself only goes if it is called one.
             let called = longer
@@ -855,12 +879,20 @@ impl Rules<'_> {
     ) -> Vec<Draft> {
         let reading = self.world.catalogue.vocabulary.read(words);
         let mut out: Vec<Draft> = Vec::new();
+        // The words can mean taking something out of a collection.
+        let mut taking = false;
         for pattern in &self.world.catalogue.patterns {
             if pattern.is_bare() && !alone {
                 continue;
             }
             let action = &self.world.catalogue.actions[pattern.action];
             for alignment in pattern.align(words, &reading) {
+                taking |= action.id == "collection.remove"
+                    && alignment.binds.iter().any(|bind| {
+                        let parameter = bind.parameter.map(|index| &action.parameters[index]);
+                        parameter.is_some_and(|p| !p.many)
+                            && self.collection(&words[bind.from..bind.to]).is_ok()
+                    });
                 let free = alignment.binds.iter().any(|bind| {
                     let parameter = bind.parameter.map(|index| &action.parameters[index]);
                     parameter.is_none_or(|p| p.r#type != ValueType::Object && p.choices.is_empty())
@@ -877,6 +909,13 @@ impl Rules<'_> {
                     }
                 }
             }
+        }
+        // `entferne X aus Y` deletes nothing, also where nothing of X is in Y.
+        if taking {
+            out.retain(|draft| {
+                let mut steps = draft.steps[before.steps.len()..].iter();
+                !steps.any(|step| step.action == "object.discard")
+            });
         }
         out.sort_by_key(|draft| core::cmp::Reverse(draft.rank));
         out.truncate(KEPT);
@@ -912,6 +951,14 @@ impl Rules<'_> {
                 partial = self.query(partial, pattern, slot, bind.mode == Mode::Strict);
                 continue;
             };
+            // `füge der Sammlung X die Bilder hinzu`: X is one collection,
+            // never `alles außer …`.
+            let recipient = !parameter.many
+                && parameter.kinds.iter().any(|kind| kind == COLLECTION)
+                && alignment.binds.iter().any(|next| next.from == bind.to);
+            if recipient && sets::first_marker(slot).is_some() {
+                return Vec::new();
+            }
             let mut next = Vec::new();
             let source = within.clone().filter(|within| within.slot == bind.from);
             for (draft, arguments) in partial {
@@ -931,6 +978,21 @@ impl Rules<'_> {
                 });
                 let own = || self.fill_slot(&draft, action, bind, slot, words, pattern.is_bare());
                 let result = match wider {
+                    // `A und B aus Y`: each of them in Y. `die Bilder in X aus
+                    // Y`: those in both.
+                    Some(next) if parameter.many && self.each(slot).is_some() => {
+                        let each = self.each(slot).unwrap_or_default();
+                        let place = &words[next.from..next.to];
+                        let found = self.collection(place).and_then(|place| {
+                            self.inside.set(Some(place));
+                            let found = self.each_of(&draft, &each, |draft, part| {
+                                self.fill_slot(draft, action, bind, part, words, false)
+                            });
+                            self.inside.set(None);
+                            found
+                        });
+                        found
+                    }
                     Some(next) if parameter.many => {
                         let mut whole = words[bind.from..next.to].to_vec();
                         if link == 2 {
@@ -938,7 +1000,7 @@ impl Rules<'_> {
                             whole.remove(at - bind.from + 1);
                         }
                         // `alle Notizen außer X aus Y`: those in Y, but not X.
-                        let cut = sets::topic_end(slot);
+                        let cut = sets::behind_noun(slot);
                         if cut < slot.len() {
                             whole[cut..].rotate_left(slot.len() - cut);
                         }
@@ -1011,8 +1073,11 @@ impl Rules<'_> {
                     Err(Some(trouble)) => {
                         // All of the condition was understood: that nothing
                         // fits it says more than what another reading missed.
+                        // Not in a phrase that lacks what else the action needs:
+                        // there `zu Archiv` was read as part of the description.
                         let fits_none = trouble == Misunderstanding::Object(Missing::Nothing)
-                            && sets::first_marker(slot).is_some();
+                            && sets::first_marker(slot).is_some()
+                            && complete(action, pattern, alignment);
                         self.note(progress + if fits_none { 2000 } else { 0 }, trouble);
                     }
                     Err(None) => {}
@@ -1137,10 +1202,9 @@ impl Rules<'_> {
             }
             let mut objects = Vec::new();
             objects_in(&argument.value, &mut objects);
-            let described = draft
-                .sets
-                .iter()
-                .any(|(set, _)| objects.iter().all(|id| set.contains(id)));
+            let within = |set: &Vec<ObjectId>| objects.iter().all(|id| set.contains(id));
+            let described =
+                draft.sets.iter().any(|(set, _)| within(set)) || draft.unions.iter().any(within);
             if described && objects.iter().any(|id| places.contains(id)) {
                 objects.retain(|id| !places.contains(id));
                 if objects.is_empty() {
@@ -1303,6 +1367,98 @@ impl Rules<'_> {
         })
     }
 
+    /// The parts of `die Bilder und die drei größten Notizen`, if the words
+    /// are such a list and not one description.
+    fn parts<'t>(&self, slot: &'t [Token]) -> Option<Vec<&'t [Token]>> {
+        if self.is_choice(slot) {
+            return None;
+        }
+        let scope = self.scope(None, &|_| None, true);
+        let want = Want {
+            kinds: &[],
+            recovery: Some(false),
+        };
+        crate::reference::parts(self.goal.text, slot, &want, &scope)
+    }
+
+    /// What has to be read on its own where a collection is said behind it.
+    fn each<'t>(&self, slot: &'t [Token]) -> Option<Vec<&'t [Token]>> {
+        let scope = self.scope(None, &|_| None, true);
+        let placed = crate::reference::describe(self.goal.text, trimmed(slot), &scope)
+            .is_ok_and(|filter| filter.places().next().is_some());
+        match placed {
+            true => Some(alloc::vec![slot]),
+            false => self.parts(slot),
+        }
+    }
+
+    /// The one collection these words name.
+    fn collection(&self, words: &[Token]) -> Result<ObjectId, Option<Misunderstanding>> {
+        let kinds = [COLLECTION.to_string()];
+        let want = Want {
+            kinds: &kinds,
+            recovery: Some(false),
+        };
+        let scope = self.scope(None, &|_| None, true);
+        let found = resolve(self.goal.text, words, &want, &scope);
+        match found.as_deref() {
+            Ok(
+                [
+                    Found {
+                        target: Target::Objects(all),
+                        score: 95..,
+                        ..
+                    },
+                ],
+            ) if all.len() == 1 => Ok(all[0]),
+            _ => {
+                let name = raw(self.goal.text, words);
+                let missing = Missing::Collection(name);
+                Err(Some(Misunderstanding::Object(missing)))
+            }
+        }
+    }
+
+    /// The objects of all parts. A part that fits nothing adds nothing.
+    fn each_of(
+        &self,
+        draft: &Draft,
+        parts: &[&[Token]],
+        fill: impl Fn(&Draft, &[Token]) -> Result<Vec<(Draft, Value)>, Option<Misunderstanding>>,
+    ) -> Result<Vec<(Draft, Value)>, Option<Misunderstanding>> {
+        let nothing = Misunderstanding::Object(Missing::Nothing);
+        let mut draft = draft.clone();
+        // Several parts are no more doubtful than the worst of them, as one
+        // description of them all is.
+        let (rank, mut worst) = (draft.rank, 0);
+        let mut all = Vec::new();
+        for part in parts {
+            match fill(&draft, part) {
+                Ok(found) => {
+                    // Several meanings of one part: nobody knows which.
+                    let Ok([(next, value)]) = <[_; 1]>::try_from(found) else {
+                        let part = raw(self.goal.text, part);
+                        return Err(Some(Misunderstanding::Object(Missing::Several(part))));
+                    };
+                    worst = worst.max(draft.rank - next.rank);
+                    draft = next;
+                    let mut own = Vec::new();
+                    objects_in(&value, &mut own);
+                    own.retain(|id| !all.contains(id));
+                    all.extend(own);
+                }
+                Err(Some(trouble)) if trouble == nothing => {}
+                Err(trouble) => return Err(trouble),
+            }
+        }
+        if all.is_empty() {
+            return Err(Some(nothing));
+        }
+        draft.rank = rank - worst;
+        draft.unions.push(all.clone());
+        Ok(alloc::vec![(draft, value_of(&Target::Objects(all)))])
+    }
+
     fn members(&self, value: &Value, collection: ObjectId) -> Value {
         let mut all = Vec::new();
         objects_in(value, &mut all);
@@ -1340,6 +1496,7 @@ impl Rules<'_> {
             last,
             search,
             changes,
+            inside: self.inside.get(),
         }
     }
 
@@ -1351,6 +1508,7 @@ impl Rules<'_> {
             last: None,
             search: &|_| None,
             changes: true,
+            inside: None,
         };
         crate::reference::is_choice(self.goal.text, slot, &scope)
     }
@@ -1519,6 +1677,7 @@ impl Rules<'_> {
             last: draft.last.as_ref(),
             search: &search,
             changes,
+            inside: self.inside.get(),
         };
         let found = resolve(self.goal.text, slot, &want, &scope);
         let placed = |words: &[Token]| {
@@ -1546,6 +1705,7 @@ impl Rules<'_> {
                     set,
                     guess,
                     filter,
+                    parts,
                 } in found
                 {
                     if bare && (score < 84 || set) {
@@ -1568,6 +1728,10 @@ impl Rules<'_> {
                     if let (Target::Objects(all), Some(filter)) = (&target, filter) {
                         draft.excluding |= !filter.without.is_empty();
                         draft.sets.push((all.clone(), filter));
+                    }
+                    if let (Target::Objects(all), false) = (&target, parts.is_empty()) {
+                        draft.excluding |= parts.iter().any(|part| !part.without.is_empty());
+                        draft.unions.push(all.clone());
                     }
                     out.push((draft, value_of(&target)));
                 }
@@ -1700,6 +1864,7 @@ impl Rules<'_> {
                 last: draft.last.as_ref(),
                 search: &search,
                 changes: false,
+                inside: None,
             };
             let slot = trimmed(slot);
             let mut add = |name: &str, value: Value| {
@@ -1812,6 +1977,17 @@ impl Rules<'_> {
         }
         out
     }
+}
+
+/// Whether the phrase has a place for everything the action needs, but for
+/// objects, which may be implied.
+fn complete(action: &ActionDescriptor, pattern: &Pattern, alignment: &Alignment) -> bool {
+    action.parameters.iter().enumerate().all(|(index, parameter)| {
+        !parameter.required
+            || parameter.r#type == ValueType::Object && !parameter.kinds.iter().any(|k| k == COLLECTION)
+            || alignment.binds.iter().any(|bind| bind.parameter == Some(index))
+            || pattern.constants.iter().any(|(own, _)| *own == index)
+    })
 }
 
 fn trimmed(mut slot: &[Token]) -> &[Token] {

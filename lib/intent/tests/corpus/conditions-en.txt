@@ -24,3 +24,18 @@ Delete all but the note Einkauf => object.discard(object=[Apfelkuchen Rezept, Fl
 # --- the place a set goes to is not part of it
 Move everything except the pictures to Archiv => collection.move(collection=Archiv, object=[Apfelkuchen Rezept, Arbeit, Einkauf, Flight Plan, Ideen, Meeting Protokoll, Packliste, Reisen, Rezepte, Shopping List, Steuererklärung 2025, Strömungslehre, Tragflächen, Urlaub, Urlaubsplan])
 Add everything except the pictures to Archiv => collection.add(collection=Archiv, object=[Apfelkuchen Rezept, Arbeit, Einkauf, Flight Plan, Ideen, Meeting Protokoll, Packliste, Reisen, Rezepte, Shopping List, Steuererklärung 2025, Strömungslehre, Tragflächen, Urlaub, Urlaubsplan])
+# --- sets joined with und (PR 47 review)
+Move the pictures in Urlaub and the notes without a tag to Archiv => collection.move(collection=Archiv, object=[Apfelkuchen Rezept, Berg, Einkauf, Flight Plan, Ideen, Meer, Packliste, Shopping List, Strömungslehre, Tragflächen, Urlaubsplan])
+Move the three largest objects and the notes without a tag to Archiv => collection.move(collection=Archiv, object=[Apfelkuchen Rezept, Berg, Einkauf, Flight Plan, Ideen, Meer, Packliste, Shopping List, Strand, Strömungslehre, Tragflächen, Urlaubsplan])
+Move the notes older than a week and the pictures to Archiv => collection.move(collection=Archiv, object=[Apfelkuchen Rezept, Berg, Flight Plan, Logo, Meer, Packliste, Shopping List, Strand, Strömungslehre, Tragflächen])
+Move the pictures and the notes older than a week to Archiv => collection.move(collection=Archiv, object=[Apfelkuchen Rezept, Berg, Flight Plan, Logo, Meer, Packliste, Shopping List, Strand, Strömungslehre, Tragflächen])
+Add the three largest objects and all notes older than a week to Archiv => collection.add(collection=Archiv, object=[Apfelkuchen Rezept, Berg, Flight Plan, Meer, Packliste, Shopping List, Strand, Strömungslehre, Tragflächen])
+Delete the three largest objects and Einkauf => object.discard(object=[Berg, Einkauf, Meer, Strand])
+Delete the notes older than a week and Einkauf => object.discard(object=[Apfelkuchen Rezept, Einkauf, Flight Plan, Packliste, Shopping List, Strömungslehre, Tragflächen])
+Tag the three largest objects and the notes newer than two days as alt => object.tag(object=[Berg, Einkauf, Ideen, Meer, Strand, Urlaubsplan], tag="alt")
+Remove the notes without a tag and the pictures from Reisen => collection.remove(collection=Reisen, object=[Einkauf, Strand, Urlaubsplan])
+Remove the three largest objects from Reisen => collection.remove(collection=Reisen, object=[Einkauf, Strand, Urlaubsplan])
+Move Einkauf to Archiv and Ideen to Arbeit => collection.move(collection=Archiv, object=Einkauf); collection.move(collection=Arbeit, object=Ideen)
+Delete the notes in Arbeit and everything except the pictures => object.discard(object=[Apfelkuchen Rezept, Arbeit, Archiv, Einkauf, Flight Plan, Ideen, Meeting Protokoll, Packliste, Reisen, Rezepte, Shopping List, Steuererklärung 2025, Strömungslehre, Tragflächen, Urlaub, Urlaubsplan])
+Delete everything except the pictures and the three largest objects => -
+Delete all notes except Einkauf and the pictures => -

@@ -8,6 +8,8 @@ publishes it as release notes. Only what a user notices.
 - Goals understand conditions, in German and English: “all notes older than a
   week”, “everything except the pictures”, “the three largest objects”, “notes
   without a tag”, “pictures in Holiday that are not in Archive”.
+- Such descriptions join with “and”: “move the three largest objects and the
+  notes without a tag to Archive” is one move of both.
 - A goal can change more than eight objects. The plan says how many and which
   condition, lists them on request, and one undo takes everything back.
 - If part of a condition is not understood, nothing happens and Synordel says

@@ -84,6 +84,18 @@ A description of objects may be limited; limits combine, also with `und`:
 A slot with such a word is read completely or not at all: no fuzzy name, no
 search for the words. The part not understood is named and nothing changes. The
 objects are chosen when the plan is made; what changes later is not caught.
+Sets and names joined with `und` are one set, their union, in one step
+(`die drei größten Objekte und die Notizen ohne Schlagwort`), for every action
+that takes several objects. Each part is understood to its last word; a part
+that only names a condition nothing meets adds nothing. `aus Y` behind such a
+list takes each part out of Y, and `entferne … aus Y` never deletes. After a
+list of exceptions (`außer …`) a further `und` goes on with it for a name, a
+plain kind said the same way (`außer den Bildern und den Videos`) or a number
+after a number; anything else is refused, as it could be one more exception or
+one more set. A collection said `in` somewhere in the first of two commands is
+never read as where its objects go (`Verschiebe die Bilder in Urlaub und die
+Notizen nach Archiv`).
+
 A set that nothing meets says so. The collection a set goes to is not part of
 it (`alles außer den Bildern nach Archiv`).
 
@@ -118,7 +130,7 @@ and execution needs a mandate from the action service like everything else.
 ## Measured
 
 `tests/corpus/`: 326 German and 179 English goals, 190 mixed ones in
-`fresh.txt`, 54 about collections in `collections-*.txt`, 76 about conditions in
+`fresh.txt`, 54 about collections in `collections-*.txt`, 108 about conditions in
 `conditions-*.txt`; all have to be read as
 expected. Accuracy on goals the rules had
 never seen: 93 % (123 goals), 82 % (67 goals in freer words); of the 20 misses
