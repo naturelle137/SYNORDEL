@@ -193,6 +193,15 @@ impl Document {
         }
     }
 
+    /// Another text with the units of this document.
+    pub fn like(document: &Document, text: &str) -> Document {
+        let mut new = Document::new(text);
+        if let Some(atoms) = &document.atoms {
+            new.set_atoms(atoms.clone());
+        }
+        new
+    }
+
     /// Makes the parts `atoms` finds units. Before the first edit.
     pub fn set_atoms(&mut self, atoms: Atoms) {
         self.pieces = pieces(&self.text(), Some(&atoms));
@@ -214,6 +223,19 @@ impl Document {
             .into_iter()
             .find(|atom| atom.range.start < p.byte && p.byte < atom.range.end)?;
         Some(start + atom.range.start..start + atom.range.end)
+    }
+
+    /// Whether `range` is exactly one unit.
+    pub fn is_atom(&self, range: &Range<usize>) -> bool {
+        let p = self.position(range.start);
+        let atoms = self.atoms_in(&self.pieces[p.piece].text);
+        let own = p.byte..p.byte + range.len();
+        atoms.iter().any(|atom| atom.range == own)
+    }
+
+    /// Whether `at` lies inside of a unit.
+    pub fn is_inside_atom(&self, at: usize) -> bool {
+        self.atom_around(at).is_some()
     }
 
     /// The unit that begins or ends at `at` or contains it.

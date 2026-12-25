@@ -274,6 +274,22 @@ impl Shaped {
     }
 }
 
+/// The text as styles see it: what is written in a unit is not structure.
+fn masked(display: &str, shown: &Shown) -> Option<String> {
+    if shown.units().is_empty() {
+        return None;
+    }
+    let mut out = String::with_capacity(display.len());
+    let mut at = 0;
+    for (_, unit) in shown.units() {
+        out.push_str(&display[at..unit.start]);
+        out.extend(unit.clone().map(|_| 'x'));
+        at = unit.end;
+    }
+    out.push_str(&display[at..]);
+    Some(out)
+}
+
 /// The marks of the text around the units, and one for each unit with the
 /// role of the text it stands in.
 fn with_units(marks: Vec<Mark>, shown: &Shown, looks: &[UnitLook]) -> Vec<Mark> {
@@ -381,7 +397,9 @@ impl<M> EditorView<M> {
         let shown = Shown::new(text, atoms, |_| suffixes.next().unwrap_or_default().into());
         let display = shown.text(text);
         let base = core.theme.text(self.role);
-        let marks = self.style.as_ref().map(|style| style(display));
+        let mask = masked(display, &shown);
+        let styled = mask.as_deref().unwrap_or(display);
+        let marks = self.style.as_ref().map(|style| style(styled));
         let marks = with_units(marks.unwrap_or_default(), &shown, &looks);
         let spans = spans(&core.theme, &base, marks);
         let options = LayoutOptions::paragraph(width as f32);
@@ -400,7 +418,9 @@ impl<M> EditorView<M> {
     /// characters.
     fn signs(&self, text: &str, shaped: &Shaped) -> Vec<(Sign, usize, Rect)> {
         let display = shaped.shown.text(text);
-        let marks = self.style.as_ref().map(|style| style(display));
+        let mask = masked(display, &shaped.shown);
+        let styled = mask.as_deref().unwrap_or(display);
+        let marks = self.style.as_ref().map(|style| style(styled));
         let signs = marks.into_iter().flatten().filter_map(|mark| {
             let room = shaped.layout.selection(mark.range.clone());
             let start = shaped.shown.source(mark.range.start);

@@ -23,7 +23,8 @@ use synordel_contracts::compositor::surface::{
     KeyEvent, LargeText, PointerEvent, PointerKind, State, SurfaceError,
 };
 use synordel_contracts::compositor::{
-    Compositor, CursorShape, ShellControl, Surface, Theme, compositor, shell_control, surface,
+    Chooser, Compositor, CursorShape, ShellControl, Surface, Theme, chooser, compositor,
+    shell_control, surface,
 };
 use synordel_idl::{ClientEnd, SendError, ServerEnd};
 use synordel_rt::exec::{self, JoinHandle};
@@ -98,6 +99,18 @@ impl Desktop {
                 .argument(&std::format!("{name}.size"), size);
         }
         builder
+    }
+
+    /// Adds the grant `chooser`, for the trusted popups of services.
+    pub fn chooser_grant(&self, builder: Builder) -> Builder {
+        let this = self.clone();
+        builder.connection("chooser", move |channel| {
+            let server = ServerEnd::<Chooser>::from(channel);
+            let desktop = this.clone();
+            this.keep(async move {
+                let _ = chooser::serve(server, desktop).await;
+            });
+        })
     }
 
     /// Adds the grant `shell` for the desktop shell.
@@ -228,6 +241,24 @@ impl compositor::Server for Desktop {
         options: compositor::Options,
     ) -> Result<ClientEnd<Surface>, compositor::SurfaceError> {
         Ok(self.open(&options.title))
+    }
+}
+
+/// A popup is a window like any other here; there is nothing to focus.
+impl chooser::Server for Desktop {
+    async fn create(
+        &self,
+        _: &chooser::Context,
+        component: String,
+        _: u64,
+        _: Rect,
+        _: Size,
+    ) -> Result<ClientEnd<Surface>, chooser::ChooserError> {
+        Ok(self.open(&std::format!("chooser:{component}")))
+    }
+
+    async fn focus_object(&self, _: &chooser::Context, _: ObjectId) -> bool {
+        false
     }
 }
 

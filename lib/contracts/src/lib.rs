@@ -61,6 +61,7 @@ contracts! {
     image "image.sidl",
     input "input.sidl",
     intent "intent.sidl",
+    links "links.sidl",
     manifest "manifest.sidl",
     network "network.sidl",
     pci "pci.sidl",

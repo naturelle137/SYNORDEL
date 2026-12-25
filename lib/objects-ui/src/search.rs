@@ -73,6 +73,16 @@ impl Wanted {
         self.0.is_empty()
     }
 
+    /// Whether every word wanted is the beginning of a word of `text`.
+    pub fn covers(&self, text: &str) -> bool {
+        let found: Vec<Folded> = words(text).map(|range| fold(&text[range])).collect();
+        self.0.iter().all(|wanted| {
+            found.iter().any(|word| {
+                word.plain.starts_with(&wanted.plain) || word.spelled.starts_with(&wanted.spelled)
+            })
+        })
+    }
+
     fn fits(&self, word: &str) -> bool {
         let word = fold(word);
         self.0.iter().any(|wanted| {
