@@ -126,7 +126,9 @@ impl display::Server for Server {
         let mut pixels = vec![0; (width * height * 4) as usize];
         image.read(0, &mut pixels).unwrap();
         let (_, _, position) = self.0.pointer.get();
-        self.0.pointer.set(((width, height), (hot_x, hot_y), position));
+        self.0
+            .pointer
+            .set(((width, height), (hot_x, hot_y), position));
         self.0.changed.notify_all();
         Ok(())
     }
@@ -226,8 +228,7 @@ async fn start_with(screen: Rc<Screen>, driver: Option<Rc<Screen>>) -> Machine {
     if let Some(driver) = driver {
         builder = builder.connection("display-virtio", move |channel| driver.connect(channel));
     }
-    let compositor = builder
-        .spawn("compositor", synordel_compositor::run);
+    let compositor = builder.spawn("compositor", synordel_compositor::run);
     compositor.ready().await;
     Machine { screen, compositor }
 }

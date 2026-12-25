@@ -1009,7 +1009,9 @@ fn a_smaller_display_keeps_windows_in_reach_and_a_larger_one_gives_back_their_pl
     let from = stage.frame_of(free);
     stage.drag((from.x + 20, from.y + 10), (from.x + 520, from.y + 340));
     stage.settle();
-    stage.act(|desktop| desktop.maximize(full.into(), true)).unwrap();
+    stage
+        .act(|desktop| desktop.maximize(full.into(), true))
+        .unwrap();
     stage.settle();
     let before = [free, full, dialog].map(|id| stage.frame_of(id));
 
@@ -1029,14 +1031,19 @@ fn a_smaller_display_keeps_windows_in_reach_and_a_larger_one_gives_back_their_pl
     }
     // What the user moves meanwhile is where it belongs now.
     resize(&mut stage, 640, 480);
-    stage.act(|desktop| desktop.maximize(full.into(), false)).unwrap();
+    stage
+        .act(|desktop| desktop.maximize(full.into(), false))
+        .unwrap();
     stage.settle();
     let from = stage.frame_of(free);
     stage.drag((from.x + 20, from.y + 10), (from.x - 40, from.y - 30));
     stage.settle();
     let moved = stage.frame_of(free);
     resize(&mut stage, start.0, start.1);
-    assert_eq!((stage.frame_of(free).x, stage.frame_of(free).y), (moved.x, moved.y));
+    assert_eq!(
+        (stage.frame_of(free).x, stage.frame_of(free).y),
+        (moved.x, moved.y)
+    );
 }
 
 struct Nothing;

@@ -59,7 +59,10 @@ pub fn create(resource: u32, format: u32, width: u32, height: u32) -> Vec<u8> {
 /// One piece of contiguous memory holds the pixels of `resource`.
 pub fn attach(resource: u32, address: u64, length: u32) -> Vec<u8> {
     let (low, high) = (address as u32, (address >> 32) as u32);
-    command(RESOURCE_ATTACH_BACKING, &[resource, 1, low, high, length, 0])
+    command(
+        RESOURCE_ATTACH_BACKING,
+        &[resource, 1, low, high, length, 0],
+    )
 }
 
 pub fn unref(resource: u32) -> Vec<u8> {

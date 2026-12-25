@@ -11,9 +11,9 @@ use clap::Args;
 use serde_json::{Value, json};
 use synordel_boot::config::{BootConfig, Tries};
 
-use crate::qemu::Video;
 use crate::gpt;
 use crate::keyboard::{self, Chord, Layout};
+use crate::qemu::Video;
 use crate::qemu::is_success;
 use crate::recording::{self, Stretch};
 use crate::session::{MachineOptions, Session};
@@ -546,9 +546,11 @@ impl Player<'_> {
         let start = self.session.now();
         loop {
             let log = self.session.log()?;
-            if let Some((_, rest)) = log.match_indices(&line).nth(before).map(|(at, _)| {
-                log[at..].split_at(line.len())
-            }) && let Some((milliseconds, _)) = rest.split_once(" ms")
+            if let Some((_, rest)) = log
+                .match_indices(&line)
+                .nth(before)
+                .map(|(at, _)| log[at..].split_at(line.len()))
+                && let Some((milliseconds, _)) = rest.split_once(" ms")
             {
                 let milliseconds: u128 = milliseconds.parse().context("unreadable time")?;
                 ensure!(
@@ -888,8 +890,8 @@ fn step(words: &[String]) -> Result<Step> {
             y.parse().context("expected DX DY")?,
         ),
         ["resize", size] => {
-            let (width, height) = synordel_boot::video::parse_size(size)
-                .context("expected WIDTHxHEIGHT")?;
+            let (width, height) =
+                synordel_boot::video::parse_size(size).context("expected WIDTHxHEIGHT")?;
             Step::Resize(width.try_into()?, height.try_into()?)
         }
         ["plug", device, name] => Step::Plug(device.to_owned(), name.to_owned()),

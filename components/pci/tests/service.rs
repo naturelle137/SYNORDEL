@@ -427,7 +427,11 @@ fn a_virtio_device_is_reset_when_its_driver_ends() {
         drop(device);
         // The next owner gets it when the last one has been taken apart.
         let device = open(&bus, PICTURE).await;
-        assert_eq!(read(), 0, "the device still shows the picture of its driver");
+        assert_eq!(
+            read(),
+            0,
+            "the device still shows the picture of its driver"
+        );
         drop(device);
     });
 }

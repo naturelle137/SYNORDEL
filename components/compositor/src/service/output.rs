@@ -380,9 +380,7 @@ impl Output {
     fn change_of(&self, event: Option<Event>) -> Change {
         match event {
             None => Change::Gone,
-            Some(Event::PreferredMode { mode })
-                if (mode.width, mode.height) != self.size() =>
-            {
+            Some(Event::PreferredMode { mode }) if (mode.width, mode.height) != self.size() => {
                 Change::Size(mode)
             }
             Some(Event::PreferredMode { .. }) => Change::None,

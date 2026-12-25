@@ -298,7 +298,12 @@ impl Manager {
             if let Some(chosen) = chosen {
                 match deliver(chosen, client, contract) {
                     Ok(channel) => {
-                        if provider.spec.provides.iter().any(|name| name == Display::NAME) {
+                        if provider
+                            .spec
+                            .provides
+                            .iter()
+                            .any(|name| name == Display::NAME)
+                        {
                             self.screen_taken.set(true);
                             self.changed.notify_all();
                         }

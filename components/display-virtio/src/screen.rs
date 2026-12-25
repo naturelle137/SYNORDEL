@@ -178,7 +178,13 @@ impl<G: Gpu> Screen<G> {
         Ok(())
     }
 
-    fn copy(&mut self, source: &Mapping, stride: usize, width: u32, area: Area) -> Result<(), Error> {
+    fn copy(
+        &mut self,
+        source: &Mapping,
+        stride: usize,
+        width: u32,
+        area: Area,
+    ) -> Result<(), Error> {
         let (target, _) = self.gpu.picture();
         let bytes = area.width as usize * 4;
         let mut row = alloc::vec![0; bytes];
@@ -220,7 +226,10 @@ impl<G: Gpu> Screen<G> {
         let side = CURSOR as usize * 4;
         let mut square = alloc::vec![0; side * CURSOR as usize];
         let row = width as usize * 4;
-        for (target, source) in square.chunks_mut(side).zip(image.chunks(row)).take(height as usize)
+        for (target, source) in square
+            .chunks_mut(side)
+            .zip(image.chunks(row))
+            .take(height as usize)
         {
             target[..row].copy_from_slice(&source[..row]);
         }
@@ -240,7 +249,12 @@ impl<G: Gpu> Screen<G> {
             None => {
                 self.last += 1;
                 let resource = self.last;
-                commands.push(protocol::create(resource, protocol::B8G8R8A8, CURSOR, CURSOR));
+                commands.push(protocol::create(
+                    resource,
+                    protocol::B8G8R8A8,
+                    CURSOR,
+                    CURSOR,
+                ));
                 commands.push(protocol::attach(resource, address, square.len() as u32));
                 resource
             }

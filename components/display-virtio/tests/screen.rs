@@ -5,10 +5,10 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
+use synordel_contracts::CallError;
 use synordel_contracts::common::Rect;
 use synordel_contracts::display::Display;
 use synordel_contracts::display::display::{DisplayError, Event, Mode};
-use synordel_contracts::CallError;
 use synordel_display_virtio::{Gpu, LARGEST, SMALLEST, Screen, serve};
 use synordel_rt::exec::block_on;
 use synordel_rt::sync::Notify;
@@ -206,12 +206,22 @@ fn the_size_of_the_host_is_followed_without_an_empty_picture() {
         let (fake, model) = Fake::new((800, 600), LARGEST);
         let mut screen = Screen::new(fake).await.unwrap();
         assert_eq!((screen.mode().width, screen.mode().height), (800, 600));
-        assert_eq!(model.borrow().scanout, None, "nothing changes before a picture");
+        assert_eq!(
+            model.borrow().scanout,
+            None,
+            "nothing changes before a picture"
+        );
 
         let (_memory, pixels) = picture((800, 600), 7);
         let size = (800, 600);
-        screen.present(&pixels, 3200, size, &[whole(size)]).await.unwrap();
-        assert_eq!(model.borrow().screen, &pixels.as_slice_of::<u32>()[..(size.0 * size.1) as usize]);
+        screen
+            .present(&pixels, 3200, size, &[whole(size)])
+            .await
+            .unwrap();
+        assert_eq!(
+            model.borrow().screen,
+            &pixels.as_slice_of::<u32>()[..(size.0 * size.1) as usize]
+        );
 
         model.borrow_mut().wish = (1024, 700);
         assert!(screen.ask().await.unwrap());
@@ -224,7 +234,10 @@ fn the_size_of_the_host_is_followed_without_an_empty_picture() {
         screen.present(&pixels, 4096, size, &[]).await.unwrap();
         let model = model.borrow();
         assert_eq!(model.size, size);
-        assert_eq!(model.screen, &pixels.as_slice_of::<u32>()[..(size.0 * size.1) as usize]);
+        assert_eq!(
+            model.screen,
+            &pixels.as_slice_of::<u32>()[..(size.0 * size.1) as usize]
+        );
         assert_eq!(model.resources.len(), 1, "the old resource is left over");
         assert_eq!(model.resources[&model.scanout.unwrap()].format, 2);
     });
@@ -246,7 +259,11 @@ fn only_the_damage_is_transferred() {
             width,
             height,
         };
-        let areas = [damage(10, 20, 4, 3), damage(-5, -5, 7, 7), damage(638, 479, 99, 99)];
+        let areas = [
+            damage(10, 20, 4, 3),
+            damage(-5, -5, 7, 7),
+            damage(638, 479, 99, 99),
+        ];
         screen.present(&pixels, 2560, size, &areas).await.unwrap();
         assert_eq!(model.borrow().transferred, 12 + 4 + 2);
         assert_eq!(model.borrow().screen[20 * 640 + 10], 5);
@@ -323,9 +340,19 @@ fn the_pointer_has_an_image_of_its_own() {
         screen.present(&pixels, 2560, size, &[]).await.unwrap();
         assert_eq!(model.borrow().pointer.unwrap().0, 0x300);
         // Too large, hidden.
-        assert!(!screen.set_cursor(&[0; 65 * 65 * 4], 65, 65, (0, 0)).await.unwrap());
+        assert!(
+            !screen
+                .set_cursor(&[0; 65 * 65 * 4], 65, 65, (0, 0))
+                .await
+                .unwrap()
+        );
         assert!(!screen.set_cursor(&image, 40, 40, (40, 0)).await.unwrap());
-        assert!(!screen.set_cursor(&image[..16], 40, 40, (0, 0)).await.unwrap());
+        assert!(
+            !screen
+                .set_cursor(&image[..16], 40, 40, (0, 0))
+                .await
+                .unwrap()
+        );
         assert!(screen.set_cursor(&[], 0, 0, (0, 0)).await.unwrap());
         assert_eq!(model.borrow().pointer.unwrap().2, 0);
     });
@@ -351,9 +378,15 @@ fn the_contract_tells_of_a_new_size() {
             let result = display.attach_buffer(memory(), width, height, stride).await;
             assert_eq!(result, refused);
         }
-        let first = display.attach_buffer(memory(), 800, 600, 3200).await.unwrap();
+        let first = display
+            .attach_buffer(memory(), 800, 600, 3200)
+            .await
+            .unwrap();
         for _ in 0..3 {
-            display.attach_buffer(memory(), 800, 600, 3200).await.unwrap();
+            display
+                .attach_buffer(memory(), 800, 600, 3200)
+                .await
+                .unwrap();
         }
         let fifth = display.attach_buffer(memory(), 800, 600, 3200).await;
         assert_eq!(fifth, refused);
@@ -363,7 +396,10 @@ fn the_contract_tells_of_a_new_size() {
             display.present(first, &[]).await,
             Err(CallError::Service(DisplayError::BadBuffer))
         );
-        display.attach_buffer(memory(), 800, 600, 3200).await.unwrap();
+        display
+            .attach_buffer(memory(), 800, 600, 3200)
+            .await
+            .unwrap();
 
         model.borrow_mut().wish = (900, 700);
         raised.notify_one();

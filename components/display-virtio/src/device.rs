@@ -113,7 +113,12 @@ impl VirtioGpu {
     }
 
     /// Submits one chain for each element and waits for all of them.
-    async fn submit(&mut self, pointer: bool, chains: &[[Buffer; 2]], count: usize) -> Result<(), Error> {
+    async fn submit(
+        &mut self,
+        pointer: bool,
+        chains: &[[Buffer; 2]],
+        count: usize,
+    ) -> Result<(), Error> {
         let number = {
             let mut rings = self.shared.rings.borrow_mut();
             let rings = &mut *rings;
@@ -150,7 +155,10 @@ impl VirtioGpu {
                 left -= 1;
                 continue;
             }
-            if timeout(PATIENCE, self.shared.used.notified()).await.is_err() {
+            if timeout(PATIENCE, self.shared.used.notified())
+                .await
+                .is_err()
+            {
                 return Err(Error("the device does not answer"));
             }
         }

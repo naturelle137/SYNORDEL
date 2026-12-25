@@ -19,8 +19,8 @@ mod snap;
 mod surface;
 mod texts;
 
-pub use manage::{from_contract, to_contract};
 pub use compose::PointerImage;
+pub use manage::{from_contract, to_contract};
 pub use picture::{Format, Source};
 pub use snap::{Placement, Snap};
 pub use surface::{Id, Owner};
