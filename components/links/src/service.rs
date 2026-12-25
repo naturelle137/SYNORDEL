@@ -369,8 +369,8 @@ impl links::Server for Client {
             info!("linked for {}", self.component);
             Ok(Some(Target {
                 id: entry.id,
-                name: entry.name,
-                kind: entry.kind,
+                name: shortened(&entry.name),
+                kind: shortened(&entry.kind),
                 recovery: false,
             }))
         }
@@ -408,8 +408,8 @@ impl links::Server for Client {
             {
                 targets.push(Target {
                     id,
-                    name: info.name,
-                    kind: info.kind,
+                    name: shortened(&info.name),
+                    kind: shortened(&info.kind),
                     recovery: info.recovery,
                 });
             }
@@ -461,7 +461,7 @@ impl links::Server for Client {
             references.push(Reference {
                 id: info.id,
                 name: shortened(&info.name),
-                kind: info.kind.to_string(),
+                kind: shortened(&info.kind),
                 sentence: sentence.unwrap_or_default(),
             });
         }

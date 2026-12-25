@@ -321,3 +321,32 @@ fn a_note_shows_what_mentions_it_with_the_sentence() {
         .await;
     });
 }
+
+#[test]
+fn many_objects_with_the_longest_names_fit_into_the_answers() {
+    block_on(async {
+        let (system, service) = system().await;
+        let note = system.store.add("text/note", "Viele", "").await;
+        let mut ids = Vec::new();
+        for n in 0..40 {
+            let name = format!("{n:02}{}", "ü".repeat(511));
+            let target = system.store.add("text/plain", &name, "").await;
+            let relation = Relation {
+                source: note,
+                target,
+                kind: "mentions".into(),
+                origin: Origin::Application,
+                confidence: 100,
+                time: 0,
+            };
+            system.store.client().relate(&relation).await.unwrap();
+            ids.push(target);
+        }
+        let documents = &system.manager.documents;
+        documents.borrow_mut().insert("note".into(), note);
+        let asking = client(&service, "note");
+        let targets = asking.mentions(&ids).await.unwrap();
+        assert_eq!(targets.len(), 32);
+        assert!(targets.iter().all(|t| t.name.chars().count() == 201));
+    });
+}
