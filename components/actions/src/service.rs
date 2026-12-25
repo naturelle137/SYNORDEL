@@ -385,11 +385,9 @@ impl Client {
         let mark = self.hub.export.plan(&checked.call).await?.mark();
         if mark.is_some() {
             checked.descriptor.effect = Effect::Irreversible;
-            let allowed = self.node.allows(
-                &checked.call.action,
-                checked.descriptor.effect,
-                now(),
-            );
+            let allowed = self
+                .node
+                .allows(&checked.call.action, checked.descriptor.effect, now());
             allowed.map_err(|refusal| self.refusal(refusal, &checked.descriptor.label))?;
         }
         let arguments = core::mem::take(&mut checked.call.arguments);

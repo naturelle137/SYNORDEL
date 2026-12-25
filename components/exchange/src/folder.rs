@@ -3,8 +3,8 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use synordel_contracts::exchange::exchange::{Problem, SharedFile};
 use synordel_contracts::exchange::ExchangeError;
+use synordel_contracts::exchange::exchange::{Problem, SharedFile};
 
 use crate::p9::{Client, Error, Wire, errno};
 use crate::write::{PART, Stage};
@@ -162,7 +162,9 @@ impl<W: Wire> Folder<W> {
                 if name.starts_with(PART.as_bytes()) && !self.stage.holds(&name) {
                     let part = name.clone();
                     let removed = self
-                        .at(&parts, async |client| client.remove(WORK, &part, false).await)
+                        .at(&parts, async |client| {
+                            client.remove(WORK, &part, false).await
+                        })
                         .await;
                     if removed == Err(Error::Broken) {
                         return Err(ExchangeError::Device);

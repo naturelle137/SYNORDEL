@@ -17,8 +17,8 @@ use synordel_action_kit::Failure;
 use synordel_contracts::common::{ObjectId, Property, Value};
 use synordel_contracts::content::{fetch, query_all};
 use synordel_contracts::exchange::Exchange;
-use synordel_contracts::exchange::exchange::{self, Problem, SharedFile};
 use synordel_contracts::exchange::ExchangeError;
+use synordel_contracts::exchange::exchange::{self, Problem, SharedFile};
 use synordel_contracts::storage::object_store::{self, Access};
 use synordel_contracts::storage::{ObjectInfo, ObjectStore, Query, Relation, StoreError};
 use synordel_contracts::{CallError, IMPORT_MARK, import_mark};
@@ -324,7 +324,11 @@ impl Import {
             None => None,
             Some(_) => return Err(Failure::arguments(call.texts().exchange_marks())),
         };
-        let sides = all.iter().filter(|file| is_side(&file.path)).cloned().collect();
+        let sides = all
+            .iter()
+            .filter(|file| is_side(&file.path))
+            .cloned()
+            .collect();
         let chosen = !named.is_empty() || marks.is_some();
         let mut gone = Vec::new();
         let mut unmarked = 0;
@@ -425,10 +429,7 @@ impl Import {
             let hash = *blake3::hash(&content).as_bytes();
             let length = content.len() as u64;
             let named = entry.map(|entry| (entry.name.as_str(), kind.as_str()));
-            if let Some(id) = known
-                .find(&store, &call.author, hash, length, named)
-                .await
-            {
+            if let Some(id) = known.find(&store, &call.author, hash, length, named).await {
                 if !there.contains(&id) {
                     there.push(id);
                 }

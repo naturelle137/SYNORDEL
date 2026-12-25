@@ -4,9 +4,9 @@ use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
+use synordel_contracts::exchange::ExchangeError;
 use synordel_contracts::exchange::exchange::Problem;
 use synordel_contracts::exchange::exchange_writer::Found;
-use synordel_contracts::exchange::ExchangeError;
 use synordel_exchange::{Folder, MAX_FILES, PART, Wire, is_plain_name};
 use synordel_rt::exec::block_on;
 
@@ -99,7 +99,9 @@ impl Server {
                 if self.node(&at).is_some() {
                     return Err(17);
                 }
-                self.tree.borrow_mut().insert(at.clone(), Node::File(Vec::new()));
+                self.tree
+                    .borrow_mut()
+                    .insert(at.clone(), Node::File(Vec::new()));
                 self.fids.insert(u32_at(0), at);
                 vec![0; 17]
             }
@@ -540,7 +542,10 @@ fn staged_files_get_their_names_together() {
             "no_links {no_links}"
         );
         assert_eq!(block_on(host.folder.look("Urlaub")), Ok((Found::Folder, 0)));
-        assert_eq!(block_on(host.folder.look("gone/x")), Ok((Found::Nothing, 0)));
+        assert_eq!(
+            block_on(host.folder.look("gone/x")),
+            Ok((Found::Nothing, 0))
+        );
     }
 }
 
@@ -582,7 +587,10 @@ fn what_is_there_is_replaced_only_when_said() {
     stage(&mut host, "dir", b"x", true).unwrap();
     assert_eq!(block_on(host.folder.publish()), Err(ExchangeError::Exists));
     block_on(host.folder.discard());
-    assert_eq!(stage(&mut host, "a/b", b"x", false), Err(ExchangeError::Exists));
+    assert_eq!(
+        stage(&mut host, "a/b", b"x", false),
+        Err(ExchangeError::Exists)
+    );
     for path in [".hidden", "../x", "a//b", "new\nline", "a/b/c/d/e"] {
         assert_eq!(
             stage(&mut host, &path.replace("\\n", "\n"), b"x", false),

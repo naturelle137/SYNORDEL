@@ -51,7 +51,9 @@ fn is_reserved(stem: &str) -> bool {
     if ["CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"].contains(&stem.as_str()) {
         return true;
     }
-    let rest = stem.strip_prefix("COM").or_else(|| stem.strip_prefix("LPT"));
+    let rest = stem
+        .strip_prefix("COM")
+        .or_else(|| stem.strip_prefix("LPT"));
     let mut rest = rest.unwrap_or("").chars();
     matches!(
         (rest.next(), rest.next()),
@@ -272,7 +274,8 @@ fn entry(info: &ObjectInfo, file: String) -> Entry {
 /// Properties programs keep for themselves, and where an import came from.
 fn is_own(name: &str) -> bool {
     const OWN: [&str; 10] = [
-        "tags", "tiles", "views", "order", "active", "draft", "setup", "field", "Herkunft", "Source",
+        "tags", "tiles", "views", "order", "active", "draft", "setup", "field", "Herkunft",
+        "Source",
     ];
     OWN.contains(&name)
 }
@@ -321,7 +324,10 @@ impl Walk<'_> {
         let is_folder = is_container(&info.kind);
         let taken = self.folders.entry(folder.clone()).or_default();
         if !is_folder {
-            let path = joined(&folder, &taken.take(file_name(&info.name, &info.kind, false)));
+            let path = joined(
+                &folder,
+                &taken.take(file_name(&info.name, &info.kind, false)),
+            );
             self.entries.push(entry(&info, path.clone()));
             self.files.push(File {
                 path,
@@ -334,7 +340,10 @@ impl Walk<'_> {
         }
         // Deeper than a folder is looked into, members stay where they are.
         let inside = match depth < DEPTH {
-            true => joined(&folder, &taken.take(file_name(&info.name, &info.kind, true))),
+            true => joined(
+                &folder,
+                &taken.take(file_name(&info.name, &info.kind, true)),
+            ),
             false => folder,
         };
         self.entries.push(entry(&info, inside.clone()));
@@ -533,7 +542,10 @@ impl Export {
         let first = first.unwrap_or_default();
         // A collection carries its side file, anything else has it beside.
         let (base, side) = match &only {
-            Some(_) => (first.clone(), alloc::format!("{first}/{first}{}", side::ENDING)),
+            Some(_) => (
+                first.clone(),
+                alloc::format!("{first}/{first}{}", side::ENDING),
+            ),
             None => (String::new(), alloc::format!("{first}{}", side::ENDING)),
         };
         let (mut files, text) = walk.side(&base).await?;
@@ -695,7 +707,10 @@ impl Export {
             staged.map_err(|error| self.refused(call, error))?;
             written.push(file);
         }
-        let objects = plan.files.iter().filter(|f| matches!(f.source, Source::Object(_)));
+        let objects = plan
+            .files
+            .iter()
+            .filter(|f| matches!(f.source, Source::Object(_)));
         if !unread.is_empty() && unread.len() == objects.count() {
             return Err(Failure::failed(texts.problem_damaged()));
         }

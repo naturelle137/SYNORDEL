@@ -437,12 +437,12 @@ impl Runner<'_> {
         }
         // Measurements need the computer for themselves, and the import of a
         // thousand files would leave the others none.
-        let (alone, together): (Vec<Script>, Vec<Script>) = jobs
-            .into_iter()
-            .partition(|script| matches!(
+        let (alone, together): (Vec<Script>, Vec<Script>) = jobs.into_iter().partition(|script| {
+            matches!(
                 script.name.as_str(),
                 "export" | "import" | "speed" | "sound-load"
-            ));
+            )
+        });
         self.scripts(together, self.machines());
         self.scripts(alone, 1);
         Ok(())

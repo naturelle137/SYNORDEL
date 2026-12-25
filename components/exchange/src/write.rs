@@ -58,9 +58,8 @@ fn convert(error: Error) -> ExchangeError {
 /// The names of a path that can be written: what the listing would show.
 fn names(path: &str) -> Result<Vec<String>, ExchangeError> {
     let names: Vec<String> = path.split('/').map(String::from).collect();
-    let fine = |name: &String| {
-        is_plain_name(name) && !name.starts_with('.') && name.len() <= MAX_NAME
-    };
+    let fine =
+        |name: &String| is_plain_name(name) && !name.starts_with('.') && name.len() <= MAX_NAME;
     match names.len() <= MAX_DEPTH && names.iter().all(fine) {
         true => Ok(names),
         false => Err(ExchangeError::BadPath),
@@ -246,9 +245,7 @@ impl<W: Wire> Folder<W> {
                     return Ok(());
                 }
                 // Hosts without links: `publish` has just looked.
-                Err(Error::Server(
-                    errno::EPERM | errno::EOPNOTSUPP | errno::ENOSYS,
-                )) => {}
+                Err(Error::Server(errno::EPERM | errno::EOPNOTSUPP | errno::ENOSYS)) => {}
                 Err(error) => return Err(convert(error)),
             }
         }

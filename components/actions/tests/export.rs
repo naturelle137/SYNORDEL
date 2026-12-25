@@ -133,7 +133,11 @@ fn a_collection_comes_back_as_it_left() {
         let all: Vec<ObjectId> = before.iter().map(|info| info.id).collect();
         run(&user, "object.discard", &[("object", list(&all))]).await;
         let done = run(&user, IMPORT, &[]).await;
-        assert!(done.summary.contains("2 Sammlungen angelegt."), "{}", done.summary);
+        assert!(
+            done.summary.contains("2 Sammlungen angelegt."),
+            "{}",
+            done.summary
+        );
 
         let after = present(&system).await;
         let row = |info: &ObjectInfo| {
@@ -180,7 +184,10 @@ fn names_are_readable_and_valid_on_linux_and_windows() {
         }
         export(&user, &all).await;
         let paths = system.folder.paths();
-        let files: Vec<&String> = paths.iter().filter(|p| !p.ends_with(".synordel.toml")).collect();
+        let files: Vec<&String> = paths
+            .iter()
+            .filter(|p| !p.ends_with(".synordel.toml"))
+            .collect();
         for expected in [
             "a-b- c-.md",
             "CON_.md",
@@ -190,9 +197,14 @@ fn names_are_readable_and_valid_on_linux_and_windows() {
             "x-synordel-toml.md",
             "readme.MD",
         ] {
-            assert!(files.iter().any(|p| *p == expected), "{expected} in {files:?}");
+            assert!(
+                files.iter().any(|p| *p == expected),
+                "{expected} in {files:?}"
+            );
         }
-        let same = files.iter().filter(|p| p.to_lowercase().starts_with("gleich"));
+        let same = files
+            .iter()
+            .filter(|p| p.to_lowercase().starts_with("gleich"));
         let same: Vec<_> = same.map(|p| p.to_lowercase()).collect();
         assert_eq!(same.len(), 2, "{same:?}");
         assert_ne!(same[0], same[1]);
@@ -209,7 +221,10 @@ fn nothing_is_replaced_without_a_question_that_names_the_file() {
         let id = note(&user, "Liste", "meine").await;
         system.folder.put("Liste.md", b"theirs");
         let call = arguments(&[("object", Value::Object(id))]);
-        assert_eq!(user.effect(EXPORT, &call).await.unwrap(), Effect::Irreversible);
+        assert_eq!(
+            user.effect(EXPORT, &call).await.unwrap(),
+            Effect::Irreversible
+        );
         let question = user.preview(EXPORT, &call).await.unwrap();
         assert_eq!(question, "„Liste.md“ in Synordel-Austausch überschreiben.");
 
@@ -223,11 +238,16 @@ fn nothing_is_replaced_without_a_question_that_names_the_file() {
         assert_eq!(system.folder.paths(), ["Liste.md"]);
 
         let token = system.consent().grant(EXPORT, &call).await.unwrap();
-        user.invoke_with_consent(EXPORT, &call, token).await.unwrap();
+        user.invoke_with_consent(EXPORT, &call, token)
+            .await
+            .unwrap();
         assert_eq!(system.folder.text("Liste.md"), "meine");
 
         // Now it is its own file: nothing to ask.
-        assert_eq!(user.effect(EXPORT, &call).await.unwrap(), Effect::Reversible);
+        assert_eq!(
+            user.effect(EXPORT, &call).await.unwrap(),
+            Effect::Reversible
+        );
     });
 }
 

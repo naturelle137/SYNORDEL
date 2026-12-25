@@ -24,6 +24,9 @@ use synordel_rt::{Channel, Memory, exec};
 use synordel_teststore::TestStore;
 
 /// Answers like the component manager and remembers what was asked.
+/// Path, content and whether it replaces a file.
+type Staged = (String, Vec<u8>, bool);
+
 #[derive(Clone, Default)]
 pub struct Manager {
     pub calls: Rc<RefCell<Vec<String>>>,
@@ -162,7 +165,7 @@ pub struct Shared {
 pub struct Folder {
     pub files: Rc<RefCell<BTreeMap<String, Shared>>>,
     /// Staged and not yet published: path, content, replace.
-    staged: Rc<RefCell<Vec<(String, Vec<u8>, bool)>>>,
+    staged: Rc<RefCell<Vec<Staged>>>,
     /// Bytes that still fit.
     pub room: Rc<std::cell::Cell<Option<u64>>>,
     pub read_only: Rc<std::cell::Cell<bool>>,

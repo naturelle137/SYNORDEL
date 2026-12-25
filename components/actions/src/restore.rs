@@ -51,11 +51,7 @@ impl Sides {
 
     /// The collections that come with these objects: those that hold one of
     /// them, also through others, and empty ones whose side file is wanted.
-    pub fn wanted(
-        &self,
-        taken: &BTreeSet<ObjectId>,
-        chosen: impl Fn(&str) -> bool,
-    ) -> Vec<&Entry> {
+    pub fn wanted(&self, taken: &BTreeSet<ObjectId>, chosen: impl Fn(&str) -> bool) -> Vec<&Entry> {
         let members = |id: ObjectId| {
             let links = self.links.iter();
             links.filter(move |link| link.from == id && link.kind == CONTAINS)

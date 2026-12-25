@@ -299,11 +299,7 @@ impl<W: Wire> Client<W> {
     /// open for writing. `EEXIST`: there is something with this name.
     pub async fn create(&mut self, fid: u32, name: &[u8]) -> Result<()> {
         self.call(TLCREATE, |m| {
-            m.u32(fid)
-                .string(name)
-                .u32(CREATE_FLAGS)
-                .u32(0o644)
-                .u32(0)
+            m.u32(fid).string(name).u32(CREATE_FLAGS).u32(0o644).u32(0)
         })
         .await
         .map(drop)

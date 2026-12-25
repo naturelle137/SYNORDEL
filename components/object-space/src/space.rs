@@ -467,7 +467,10 @@ impl ObjectSpace {
 
     /// Files of the folder were dragged onto a place of the sidebar.
     fn import_onto(&mut self, target: u64) -> Task<Message> {
-        let files = self.outside.chosen().filter(|f| exchange::can_be_imported(f));
+        let files = self
+            .outside
+            .chosen()
+            .filter(|f| exchange::can_be_imported(f));
         let paths: Vec<String> = files.map(|file| file.path.clone()).collect();
         if paths.is_empty() || target == RECOVERY_TARGET || target == EXPORT_TARGET {
             return Task::none();
