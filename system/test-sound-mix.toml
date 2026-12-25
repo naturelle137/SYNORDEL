@@ -1,0 +1,44 @@
+# Added to system.toml for `tests/system/sound-mix.steps`: two components that
+# play a tone at full scale at the same time.
+
+[[component]]
+id = "test-tone-low"
+program = "component/testsuite"
+label = { de = "Prüfton tief", en = "Low test tone" }
+memory = "64 MiB"
+autostart = true
+
+[[component.grant]]
+name = "loudness"
+kind = "service"
+provider = "audio"
+contract = "synordel.media.AudioControl"
+
+[[component.grant]]
+name = "audio"
+kind = "service"
+provider = "audio"
+contract = "synordel.media.Audio"
+
+[[component.grant]]
+name = "log"
+kind = "authority"
+rights = ["log"]
+
+[[component]]
+id = "test-tone-high"
+program = "component/testsuite"
+label = { de = "Prüfton hoch", en = "High test tone" }
+memory = "64 MiB"
+autostart = true
+
+[[component.grant]]
+name = "audio"
+kind = "service"
+provider = "audio"
+contract = "synordel.media.Audio"
+
+[[component.grant]]
+name = "log"
+kind = "authority"
+rights = ["log"]

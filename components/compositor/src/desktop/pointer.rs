@@ -207,6 +207,10 @@ impl Desktop {
         let metrics = &self.metrics;
         for id in self.stack().into_iter().rev() {
             let surface = &self.surfaces[&id];
+            // The pointer reaches what lies below.
+            if surface.is_layer(Layer::Display) {
+                continue;
+            }
             let Kind::Window(window) = &surface.kind else {
                 if self.content(id).is_some_and(|rect| rect.contains(x, y)) {
                     return Hit::Surface(id);

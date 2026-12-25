@@ -1,0 +1,20 @@
+# Added to system.toml for `tests/system/sound-load.steps`: one component that
+# plays a tone of a minute while it keeps all processors busy.
+
+[[component]]
+id = "test-tone"
+program = "component/testsuite"
+label = { de = "Prüfton", en = "Test tone" }
+memory = "64 MiB"
+autostart = true
+
+[[component.grant]]
+name = "audio"
+kind = "service"
+provider = "audio"
+contract = "synordel.media.Audio"
+
+[[component.grant]]
+name = "log"
+kind = "authority"
+rights = ["log"]

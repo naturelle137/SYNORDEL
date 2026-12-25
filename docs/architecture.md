@@ -30,8 +30,10 @@ Binding technical decisions. Source of the vision: `docs/concept/`
 ```text
 applications   object-space · note · console · monitor · settings · …
 desktop        shell (bars, intent overlay) · compositor (windows, input, cursor)
-system         actions · intent · settings · storage · network · time
-drivers        pci · nvme · xhci (keyboard, pointer) · display · e1000e · exchange (virtio-9p)
+system         actions · intent · settings · storage · network · time ·
+               audio (mixer)
+drivers        pci · nvme · xhci (keyboard, pointer) · hda (sound) · display ·
+               e1000e · exchange (virtio-9p)
 init           component manager: manifest → domains, grants, supervision
 Synordel Core  objects · capabilities · memory · scheduling · IPC · interrupts
 loader         UEFI: verifies the bundle, picks the generation, enters Core

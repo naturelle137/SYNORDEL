@@ -10,6 +10,8 @@ use alloc::vec::Vec;
 use synordel_appkit::contracts::common::{ObjectId, Rect};
 use synordel_appkit::values::{object_id, parse_object_id};
 
+use crate::arrange::{LARGEST, SMALLEST};
+
 /// First line of both values.
 const VERSION: &str = "1";
 /// Places kept, those of the tiles moved last; properties of an object have
@@ -19,12 +21,31 @@ const VIEWS: usize = 64;
 /// Positions beyond any display.
 const FAR: i32 = 1 << 15;
 
-/// Place of an object on the plane, logical pixels.
+/// Place and size of an object on the plane, logical pixels.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Tile {
     pub object: ObjectId,
     pub x: i32,
     pub y: i32,
+    pub width: i32,
+    pub height: i32,
+}
+
+impl Tile {
+    /// A tile of the usual, smallest size.
+    pub fn small(object: ObjectId, (x, y): (i32, i32)) -> Tile {
+        Tile {
+            object,
+            x,
+            y,
+            width: SMALLEST.0,
+            height: SMALLEST.1,
+        }
+    }
+
+    pub fn size(&self) -> (i32, i32) {
+        (self.width, self.height)
+    }
 }
 
 /// A view that was open, from the bottom to the top.
@@ -49,12 +70,15 @@ pub fn read_tiles(value: &[u8]) -> Vec<Tile> {
     let tile = |line: &str| {
         let mut words = line.split(' ');
         let object = parse_object_id(words.next()?)?;
-        let mut place = || Some(words.next()?.parse::<i32>().ok()?.clamp(-FAR, FAR));
-        Some(Tile {
-            object,
-            x: place()?,
-            y: place()?,
-        })
+        let mut number = || words.next()?.parse::<i32>().ok();
+        let (x, y) = (number()?.clamp(-FAR, FAR), number()?.clamp(-FAR, FAR));
+        let mut tile = Tile::small(object, (x, y));
+        // Without a size, or with half of one, it is the usual one.
+        if let (Some(width), Some(height)) = (number(), number()) {
+            tile.width = width.clamp(SMALLEST.0, LARGEST.0);
+            tile.height = height.clamp(SMALLEST.1, LARGEST.1);
+        }
+        Some(tile)
     };
     let mut tiles: Vec<Tile> = Vec::new();
     for tile in lines(value).take(TILES).filter_map(tile) {
@@ -70,6 +94,10 @@ pub fn write_tiles(tiles: &[Tile]) -> Vec<u8> {
     for tile in &tiles[tiles.len().saturating_sub(TILES)..] {
         let id = object_id(&tile.object);
         out.push_str(&format!("\n{id} {} {}", tile.x, tile.y));
+        // Older versions read the place and ignore what follows it.
+        if tile.size() != SMALLEST {
+            out.push_str(&format!(" {} {}", tile.width, tile.height));
+        }
     }
     out.into_bytes()
 }
@@ -138,12 +166,13 @@ mod tests {
 
     #[test]
     fn both_survive_the_store() {
-        let tile = |n, x, y| Tile {
-            object: id(n),
-            x,
-            y,
+        let tile = |n, x, y| Tile::small(id(n), (x, y));
+        let large = Tile {
+            width: 480,
+            height: 360,
+            ..tile(3, 8, 8)
         };
-        let tiles = vec![tile(1, 32, -8), tile(200, 1024, 640)];
+        let tiles = vec![tile(1, 32, -8), tile(200, 1024, 640), large];
         assert_eq!(read_tiles(&write_tiles(&tiles)), tiles);
         let view = |object, minimized, maximized| View {
             component: "note".into(),
@@ -165,6 +194,52 @@ mod tests {
         ];
         assert_eq!(read_views(&write_views(&views)), views);
         assert!(read_tiles(&write_tiles(&[])).is_empty());
+    }
+
+    /// What version 0.1.0 wrote is read, and written back byte for byte.
+    #[test]
+    fn places_without_sizes_stay_as_they_are() {
+        let old =
+            b"1\n01010101010101010101010101010101 32 32\n02020202020202020202020202020202 296 -8";
+        let tiles = read_tiles(old);
+        assert!(tiles.iter().all(|tile| tile.size() == SMALLEST));
+        assert_eq!(write_tiles(&tiles), old);
+    }
+
+    #[test]
+    fn sizes_are_kept_within_limits() {
+        let good = "01010101010101010101010101010101";
+        let size = |rest: &str| read_tiles(format!("1\n{good} 5 6 {rest}").as_bytes())[0].size();
+        assert_eq!(size("480 360"), (480, 360));
+        assert_eq!(size("1 -1"), SMALLEST);
+        assert_eq!(size("999999 999999"), LARGEST);
+        for half in [
+            "480",
+            "480 x",
+            "x 360",
+            "99999999999999999999 8",
+            "480 360 more",
+        ] {
+            let found = size(half);
+            assert!(
+                found == SMALLEST || half == "480 360 more",
+                "{half} {found:?}"
+            );
+        }
+    }
+
+    /// The largest value leaves room for the other properties.
+    #[test]
+    fn the_fullest_arrangement_fits() {
+        let tile = Tile {
+            object: id(255),
+            x: -FAR,
+            y: -FAR,
+            width: LARGEST.0,
+            height: LARGEST.1,
+        };
+        let value = write_tiles(&vec![tile; TILES]);
+        assert!(value.len() <= 24 << 10, "{}", value.len());
     }
 
     #[test]

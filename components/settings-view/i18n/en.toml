@@ -6,6 +6,7 @@ close = "Close"
 reset = "Back to default: {value}"
 
 [page]
+sound = "Sound"
 general = "General"
 appearance = "Appearance"
 input = "Input"
@@ -16,6 +17,7 @@ history = "History"
 about = "About this system"
 
 [hint]
+sound = "How loud Synordel is and which sounds it plays."
 general = "Everything you change here takes effect at once."
 appearance = "Everything you change here takes effect at once in the whole system."
 input = "Keyboard and typing."
@@ -23,6 +25,9 @@ intelligence = "What thinks along with you in this system, and what it may do."
 system = "Clock and calendar."
 network = "This computer's connection to the network."
 history = "Every change of the configuration is a version. Choose one to see what would change."
+
+[percent]
+value = "{percent}%"
 
 [value]
 on = "On"
@@ -104,6 +109,18 @@ read_only = "{disk}: read only, changes are not saved"
 [licence]
 own = "Synordel is free software under the EUPL-1.2. You may use, study, change and share it."
 read = "Read the licence"
+
+[sound]
+all = "Overall"
+mute = "Mute"
+programs = "Programs"
+system = "System sounds"
+notice = "Notice"
+refusal = "Refusal"
+done = "Finished"
+is_muted = "Sound is muted."
+none = "No sound device"
+none_text = "Synordel finds no device that could put out sound."
 
 [link]
 missing = "No network adapter that Synordel can use"

@@ -39,9 +39,9 @@ impl Document {
             let parsed = line.split_once('=').and_then(|(key, value)| {
                 let key = key.trim();
                 let good = !key.is_empty()
-                    && key
-                        .bytes()
-                        .all(|b| b.is_ascii_lowercase() || b == b'.' || b == b'_');
+                    && key.bytes().all(|b| {
+                        b.is_ascii_lowercase() || b.is_ascii_digit() || b"._-".contains(&b)
+                    });
                 Some((good.then_some(key)?, parse_value(value.trim())?))
             });
             match parsed {

@@ -50,6 +50,7 @@ pub fn import_mark(path: &str) -> [u8; IMPORT_MARK] {
 
 contracts! {
     actions "actions.sidl",
+    audio "audio.sidl",
     block "block.sidl",
     common "common.sidl",
     components "components.sidl",

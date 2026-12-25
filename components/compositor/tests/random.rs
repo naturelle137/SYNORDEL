@@ -19,11 +19,12 @@ const EDGES: [Edge; 6] = [
     Edge::Fill,
     Edge::Center,
 ];
-const LAYERS: [Layer; 4] = [
+const LAYERS: [Layer; 5] = [
     Layer::Background,
     Layer::Panel,
     Layer::Overlay,
     Layer::Notice,
+    Layer::Display,
 ];
 
 fn pick<T: Copy>(random: &mut Random, from: &[T]) -> Option<T> {

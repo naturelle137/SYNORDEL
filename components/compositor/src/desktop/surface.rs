@@ -205,4 +205,10 @@ impl Surface {
     pub fn is_layer(&self, layer: Layer) -> bool {
         self.layer().is_some_and(|own| own.layer == layer)
     }
+
+    /// A layer that lies over others and appears with a fade.
+    pub fn floats(&self) -> bool {
+        self.layer()
+            .is_some_and(|own| matches!(own.layer, Layer::Overlay | Layer::Notice | Layer::Display))
+    }
 }

@@ -127,12 +127,18 @@ impl Desktop {
         };
         let mut items = Vec::new();
         let mut below = true;
+        let mut leaving = true;
         for id in self.stack() {
             let surface = &self.surfaces[&id];
             let is_low = surface.window().is_some() || surface.is_layer(Layer::Background);
             if below && !is_low {
                 below = false;
                 items.extend(ghosts(false));
+            }
+            // What fades out does not cover a display.
+            if leaving && surface.is_layer(Layer::Display) {
+                leaving = false;
+                items.extend(ghosts(true));
             }
             if let Some((window, rect)) = preview
                 && window == id
@@ -171,7 +177,9 @@ impl Desktop {
         if below {
             items.extend(ghosts(false));
         }
-        items.extend(ghosts(true));
+        if leaving {
+            items.extend(ghosts(true));
+        }
         if let Some((shape, rect)) = self.cursor.filter(|_| cursor) {
             items.push(Layered {
                 item: Item::Cursor(shape),
@@ -278,7 +286,7 @@ impl Desktop {
             Kind::Layer(layer) => match layer.layer {
                 Layer::Background => Some(Tone::Canvas),
                 Layer::Panel => Some(Tone::Plane),
-                Layer::Overlay | Layer::Notice => None,
+                Layer::Overlay | Layer::Notice | Layer::Display => None,
             },
             Kind::Popup(_) => None,
         };

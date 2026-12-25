@@ -60,19 +60,29 @@ antialiasing, kerning on, tabular figures in tables and the clock.
   centre: title of the focused view, or "What would you like to do?"; a click
   opens the intent overlay · right: running tasks and waiting requests with the
   log of actions, network (only with an adapter; address and time source on
-  hover and press), keyboard layout, clock with calendar.
+  hover and press), keyboard layout, volume (card with level, mute and the way
+  to Configuration; says so without a sound device), clock with calendar.
 - **Rail (left, 56):** Object Space, applications for objects, then those for
   the system; Configuration and power at the bottom. A bar at the edge marks
   what runs: long and blue = focused, short and blue = in this context, short
   and grey = elsewhere. A press starts, focuses, goes through several views,
   minimises the only one. Label beside it on hover.
 - **Desktop plane = object field of the context:** the objects of the current
-  context as tiles (240 x 56: type glyph, or for images a small picture; name;
-  relative time) on an 8 px grid over a sparse point raster. Open with a double
-  click, move by dragging. Relations of the selected objects are lines with
-  their name, which go around other tiles. What is created on the desktop
-  appears here. An empty context
-  says in one sentence what to do and shows the intent shortcut.
+  context as tiles on an 8 px grid over a sparse point raster. Open with a
+  double click, move by dragging. Relations of the selected objects are lines
+  with their name, which go around other tiles. What is created on the desktop
+  appears here. An empty context says in one sentence what to do and shows the
+  intent shortcut.
+- **Tiles** are resized at edges and corners (cursor shows which), with
+  Ctrl+Shift+arrows, or from the menu (Klein, Mittel 320 x 208, Groß
+  480 x 360), in steps of the grid between 240 x 56 and 960 x 720; taken back
+  with Ctrl+Z like a movement. The smallest is one line: type glyph, or for
+  images a small picture; name; relative time. From 88 px height the line stays
+  on top and the content follows: a note its text as formatted in the editor,
+  with tasks "n of m done" and the open ones; a picture, whole; a collection the
+  names of its first objects; "no preview" if it cannot be read. Text ends
+  between two lines, never through one. New tiles and "Aufräumen" leave no tile
+  on another.
 - **Beside the bars** things open with a gap of 4, one at a time; a press
   elsewhere or Esc closes them.
 - **Windows** are views of objects: title bar with type icon, object name,
@@ -100,6 +110,10 @@ antialiasing, kerning on, tabular figures in tables and the clock.
 - **Overview (mark, Super, Ctrl+Tab held):** a lane for each context with live
   pictures of its views; arrows choose, Enter shows. After Ctrl+Tab letting go
   of Ctrl shows the chosen one.
+- **Volume keys** (louder, quieter, mute) show the level in the middle of the
+  screen for 1.6 s, above whatever is open. Louder and quieter end the silence.
+- **System sounds** (notice, refusal, finished task): short, soft sine tones,
+  off until the user switches them on; each can be heard in Configuration.
 - **Consent:** somebody else wants something irreversible: a dialog with who and
   what; the first button, Enter and Esc refuse, a click beside it puts it off. Agreed, it happens at once; an
   application does not ask a second time.

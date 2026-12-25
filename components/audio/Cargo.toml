@@ -1,0 +1,18 @@
+[package]
+name = "synordel-audio"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The mixer: all sound of the system, its volume and the system sounds"
+
+[package.metadata.synordel]
+name = "audio"
+
+[dependencies]
+libm = "0.2"
+synordel-contracts.workspace = true
+synordel-rt.workspace = true
+
+[lints.clippy]
+await_holding_refcell_ref = "deny"
+undocumented_unsafe_blocks = "deny"

@@ -181,6 +181,7 @@ impl Stage {
             Opening::Activity(at) => self.popover(Kind::Activity(None), at),
             Opening::Keymap(at) => self.popover(Kind::Keymap, at),
             Opening::Network(at) => self.popover(Kind::Network, at),
+            Opening::Sound(at) => self.popover(Kind::Sound, at),
             Opening::Prompt(action, object) => {
                 let prompt = ActionPrompt::new(&action, object.as_deref());
                 let task = self.ask_for_objects(&prompt);

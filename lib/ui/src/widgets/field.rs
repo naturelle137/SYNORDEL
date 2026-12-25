@@ -6,8 +6,10 @@ use crate::input::{Button, Cursor, Key, KeyEvent};
 use crate::theme::{TextRole, Tone, size};
 use crate::{Event, EventCx, LayoutCx, PaintCx, UpdateCx};
 use alloc::boxed::Box;
+use alloc::collections::BinaryHeap;
 use alloc::string::String;
 use alloc::vec::Vec;
+use core::cmp::Reverse;
 use synordel_gfx::text::LayoutOptions;
 use synordel_gfx::{Chamfer, Color, Point, Rect};
 
@@ -17,6 +19,10 @@ const GRID: i32 = 8;
 const RASTER: i32 = 24;
 /// Movement after which a click becomes dragging.
 const SLACK: i32 = 4;
+
+/// How far into a tile its edges and corners can be taken hold of, logical.
+const HANDLE: i32 = 6;
+const CORNER: i32 = 12;
 
 /// One thing in a [`field`].
 pub struct Tile<M> {
@@ -138,7 +144,17 @@ struct Plane<M> {
     on_select: Option<Box<dyn Fn(Vec<u64>) -> M>>,
     on_move: Option<Box<dyn Fn(Vec<(u64, i32, i32)>) -> M>>,
     on_activate: Option<Box<dyn Fn(u64) -> M>>,
+    on_resize: Option<Box<dyn Fn(Vec<Bounds>) -> M>>,
+    on_view: Option<Box<dyn Fn((i32, i32)) -> M>>,
+    /// Smallest and largest size of a tile that is resized.
+    sizes: ((i32, i32), (i32, i32)),
 }
+
+/// Identity, corner and size of a tile, logical pixels.
+pub type Bounds = (u64, i32, i32, i32, i32);
+
+/// Which edges are dragged: -1 the left or upper one, 1 the right or lower.
+type Edges = (i32, i32);
 
 pub struct Field<M> {
     plane: Plane<M>,
@@ -172,6 +188,9 @@ pub fn field<M: Clone + 'static>(tiles: impl IntoIterator<Item = Tile<M>>) -> Fi
             on_select: None,
             on_move: None,
             on_activate: None,
+            on_resize: None,
+            on_view: None,
+            sizes: ((1, 1), (i32::MAX, i32::MAX)),
         },
         contents,
     }
@@ -220,6 +239,27 @@ impl<M> Field<M> {
         self.plane.on_activate = Some(Box::new(message));
         self
     }
+
+    /// Lets tiles be resized at their edges and corners, and with Ctrl+Shift
+    /// and the arrow keys, between these sizes on the grid. The message has
+    /// the new bounds of all resized tiles.
+    pub fn on_resize(
+        mut self,
+        smallest: (i32, i32),
+        largest: (i32, i32),
+        message: impl Fn(Vec<Bounds>) -> M + 'static,
+    ) -> Self {
+        self.plane.sizes = (smallest, largest);
+        self.plane.on_resize = Some(Box::new(message));
+        self
+    }
+
+    /// How far the plane has been moved, logical pixels: a tile at `(x, y)`
+    /// is shown at `(x, y)` plus this.
+    pub fn on_view(mut self, message: impl Fn((i32, i32)) -> M + 'static) -> Self {
+        self.plane.on_view = Some(Box::new(message));
+        self
+    }
 }
 
 impl<M: Clone + 'static> From<Field<M>> for Element<M> {
@@ -239,6 +279,8 @@ pub struct FieldState {
     current: Option<u64>,
     /// Of the last layout.
     scale: synordel_gfx::Scale,
+    /// The pan the application was told last, logical.
+    told: (i32, i32),
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -249,6 +291,13 @@ enum Action {
     Pressed { x: i32, y: i32, only: Option<u64> },
     /// Moving the selected tiles since a point.
     Moving { x: i32, y: i32 },
+    /// Dragging edges of one tile since a point.
+    Resizing {
+        id: u64,
+        edges: Edges,
+        x: i32,
+        y: i32,
+    },
     /// Drawing a frame from a point.
     Framing { x: i32, y: i32 },
     /// Moving the plane.
@@ -372,7 +421,172 @@ fn way(a: Rect, b: Rect, others: &[Rect], m: Measures) -> Way {
         false => [Side::Right, Side::Left, Side::Below, Side::Above],
     };
     let mut around = sides.iter().map(|side| around(a, b, others, *side, m));
-    around.find(is_free).unwrap_or(direct)
+    let found = around.find(is_free);
+    found.or_else(|| routed(a, b, others, m)).unwrap_or(direct)
+}
+
+/// Points of the grid the search of [`routed`] looks at, at most.
+const NODES: usize = 40_000;
+/// What a turn costs compared with a pixel.
+const TURN: u32 = 48;
+
+/// The cheapest way in horizontal and vertical pieces that goes past every
+/// tile, through the gaps between them, with its corners cut at 45°. `None`
+/// if there is none.
+fn routed(a: Rect, b: Rect, others: &[Rect], m: Measures) -> Option<Way> {
+    let clear = m.margin / 2;
+    let near = a.union(&b).inset(-12 * m.margin);
+    let (mut xs, mut ys) = (Vec::new(), Vec::new());
+    for r in others
+        .iter()
+        .filter(|r| r.intersects(&near))
+        .chain([&a, &b])
+    {
+        xs.extend([r.x - clear, r.right() + clear]);
+        ys.extend([r.y - clear, r.bottom() + clear]);
+    }
+    // Where a line leaves or reaches a side: from the tile to the grid.
+    let sides = |r: Rect, gap: i32| {
+        let (x, y) = (r.x + r.w / 2, r.y + r.h / 2);
+        [
+            ((r.right() + gap, y), (r.right() + clear, y)),
+            ((r.x - gap, y), (r.x - clear, y)),
+            ((x, r.bottom() + gap), (x, r.bottom() + clear)),
+            ((x, r.y - gap), (x, r.y - clear)),
+        ]
+    };
+    let (from, to) = (sides(a, 0), sides(b, m.mark));
+    for (_, (x, y)) in from.iter().chain(&to) {
+        xs.push(*x);
+        ys.push(*y);
+    }
+    for axis in [&mut xs, &mut ys] {
+        axis.sort_unstable();
+        axis.dedup();
+    }
+    let (columns, rows) = (xs.len(), ys.len());
+    if columns * rows > NODES {
+        return None;
+    }
+    let walls: Vec<Rect> = others
+        .iter()
+        .chain([&a, &b])
+        .map(|r| r.inset(1 - clear))
+        .collect();
+    let open = |p: (i32, i32), q: (i32, i32)| {
+        !walls.iter().any(|r| {
+            p.0.max(q.0) > r.x
+                && p.0.min(q.0) < r.right()
+                && p.1.max(q.1) > r.y
+                && p.1.min(q.1) < r.bottom()
+        })
+    };
+    let node = |p: (i32, i32)| {
+        let column = xs.binary_search(&p.0).ok()?;
+        Some((column, ys.binary_search(&p.1).ok()?))
+    };
+    // A state is a point and whether the line arrived there horizontally.
+    let index = |column: usize, row: usize, flat: usize| 2 * (row * columns + column) + flat;
+    let mut cost = alloc::vec![u32::MAX; 2 * columns * rows];
+    let mut before = alloc::vec![usize::MAX; 2 * columns * rows];
+    let mut next = BinaryHeap::new();
+    for (side, (border, start)) in from.iter().enumerate() {
+        if open(*start, *start) {
+            let (column, row) = node(*start)?;
+            let at = index(column, row, usize::from(side < 2));
+            cost[at] = border.0.abs_diff(start.0) + border.1.abs_diff(start.1);
+            next.push(Reverse((cost[at], at)));
+        }
+    }
+    let goals: Vec<(usize, usize)> = to.iter().filter_map(|(_, p)| node(*p)).collect();
+    let found = loop {
+        let Reverse((so_far, at)) = next.pop()?;
+        if so_far > cost[at] {
+            continue;
+        }
+        let (column, row, flat) = ((at / 2) % columns, (at / 2) / columns, at % 2);
+        let reached = goals.iter().position(|goal| *goal == (column, row));
+        if let Some(side) = reached {
+            break (at, to[side].0);
+        }
+        let steps = [
+            (column.checked_sub(1), Some(row), 1),
+            (Some(column + 1).filter(|c| *c < columns), Some(row), 1),
+            (Some(column), row.checked_sub(1), 0),
+            (Some(column), Some(row + 1).filter(|r| *r < rows), 0),
+        ];
+        for (c, r, heading) in steps {
+            let (Some(c), Some(r)) = (c, r) else {
+                continue;
+            };
+            let (p, q) = ((xs[column], ys[row]), (xs[c], ys[r]));
+            if !open(p, q) {
+                continue;
+            }
+            let turn = if heading == flat { 0 } else { TURN };
+            let sum = so_far + p.0.abs_diff(q.0) + p.1.abs_diff(q.1) + turn;
+            let reached = index(c, r, heading);
+            if sum < cost[reached] {
+                (cost[reached], before[reached]) = (sum, at);
+                next.push(Reverse((sum, reached)));
+            }
+        }
+    };
+    let (mut at, end) = found;
+    let mut path = alloc::vec![end];
+    loop {
+        path.push((xs[(at / 2) % columns], ys[(at / 2) / columns]));
+        if before[at] == usize::MAX {
+            break;
+        }
+        at = before[at];
+    }
+    // The side it left from.
+    let first = path[path.len() - 1];
+    path.push(from.iter().find(|(_, start)| *start == first)?.0);
+    path.reverse();
+    Some(cut_corners(path, end, m))
+}
+
+/// Keeps only the corners of a path and cuts them.
+fn cut_corners(mut path: Vec<(i32, i32)>, end: (i32, i32), m: Measures) -> Way {
+    path.dedup();
+    let mut at = 1;
+    while at + 1 < path.len() {
+        let (p, q, r) = (path[at - 1], path[at], path[at + 1]);
+        if (p.0 == q.0 && q.0 == r.0) || (p.1 == q.1 && q.1 == r.1) {
+            path.remove(at);
+        } else {
+            at += 1;
+        }
+    }
+    let length = |p: (i32, i32), q: (i32, i32)| (p.0 - q.0).abs() + (p.1 - q.1).abs();
+    let longest = path.windows(2).max_by_key(|pair| length(pair[0], pair[1]));
+    let label = longest.map_or(end, |pair| {
+        ((pair[0].0 + pair[1].0) / 2, (pair[0].1 + pair[1].1) / 2)
+    });
+    let toward = |p: (i32, i32), q: (i32, i32), by: i32| {
+        (
+            p.0 + (q.0 - p.0).signum() * by,
+            p.1 + (q.1 - p.1).signum() * by,
+        )
+    };
+    let mut points = alloc::vec![path[0]];
+    for corner in path.windows(3) {
+        let (p, q, r) = (corner[0], corner[1], corner[2]);
+        let cut = (m.margin / 2).min(length(p, q) / 2).min(length(q, r) / 2);
+        points.extend([toward(q, p, cut), toward(q, r, cut)]);
+    }
+    points.push(path[path.len() - 1]);
+    points.dedup();
+    Way {
+        points: points
+            .into_iter()
+            .map(|(x, y)| (x as f32, y as f32))
+            .collect(),
+        end,
+        label: Label::On(label.0, label.1),
+    }
 }
 
 /// Leaves `a` and reaches `b` on the same side, with corners cut at 45°.
@@ -467,8 +681,75 @@ impl<M: Clone + 'static> Plane<M> {
         let Action::Moving { x, y } = state.action else {
             return (0, 0);
         };
+        Self::dragged(state, x, y, scale)
+    }
+
+    /// Distance the pointer has been dragged from a point, in logical pixels
+    /// on the grid.
+    fn dragged(state: &FieldState, x: i32, y: i32, scale: synordel_gfx::Scale) -> (i32, i32) {
         let snap = |v: i32| (scale.logical(v) + GRID / 2).div_euclid(GRID) * GRID;
         (snap(state.pointer.0 - x), snap(state.pointer.1 - y))
+    }
+
+    /// Bounds of a tile whose edges are moved by logical pixels.
+    fn resized(&self, place: &Place, edges: Edges, (dx, dy): (i32, i32)) -> Bounds {
+        let (smallest, largest) = self.sizes;
+        let axis = |from: i32, length: i32, side: i32, by: i32, least: i32, most: i32| {
+            if side == 0 {
+                return (from, length);
+            }
+            // A tile that is outside of the limits keeps its size until it
+            // is dragged towards them.
+            let new = (length + side * by).clamp(least.min(length), most.max(length));
+            (if side < 0 { from + length - new } else { from }, new)
+        };
+        let (w, h) = place.size;
+        let (x, w) = axis(place.x, w, edges.0, dx, smallest.0, largest.0);
+        let (y, h) = axis(place.y, h, edges.1, dy, smallest.1, largest.1);
+        (place.id, x, y, w, h)
+    }
+
+    /// The edges of a tile at a point of the widget.
+    fn edges_at(&self, rect: Rect, x: i32, y: i32, scale: synordel_gfx::Scale) -> Option<Edges> {
+        self.on_resize.as_ref()?;
+        let (near, corner) = (scale.px(HANDLE), scale.px(CORNER));
+        let side = |at: i32, from: i32, to: i32, reach: i32| match () {
+            () if at < from + reach => -1,
+            () if at >= to - reach => 1,
+            () => 0,
+        };
+        let edges = (
+            side(x, rect.x, rect.right(), near),
+            side(y, rect.y, rect.bottom(), near),
+        );
+        if edges == (0, 0) {
+            return None;
+        }
+        // At a corner the other edge is meant, too.
+        Some((
+            side(x, rect.x, rect.right(), corner),
+            side(y, rect.y, rect.bottom(), corner),
+        ))
+    }
+
+    fn cursor(edges: Edges) -> Cursor {
+        match edges {
+            (_, 0) => Cursor::ResizeHorizontal,
+            (0, _) => Cursor::ResizeVertical,
+            (a, b) if a == b => Cursor::ResizeDiagonalDown,
+            _ => Cursor::ResizeDiagonalUp,
+        }
+    }
+
+    fn emit_resize(&self, bounds: Vec<Bounds>, cx: &mut EventCx<'_, M>) {
+        let changed = |b: &Bounds| {
+            let place = self.places.iter().find(|p| p.id == b.0);
+            place.is_some_and(|p| (p.x, p.y, p.size.0, p.size.1) != (b.1, b.2, b.3, b.4))
+        };
+        let bounds: Vec<Bounds> = bounds.into_iter().filter(changed).collect();
+        if let Some(on_resize) = self.on_resize.as_ref().filter(|_| !bounds.is_empty()) {
+            cx.emit(on_resize(bounds));
+        }
     }
 
     /// Box of a tile in the widget.
@@ -478,7 +759,14 @@ impl<M: Clone + 'static> Plane<M> {
         } else {
             (0, 0)
         };
-        let logical = Rect::new(place.x + dx, place.y + dy, place.size.0, place.size.1);
+        let mut logical = Rect::new(place.x + dx, place.y + dy, place.size.0, place.size.1);
+        if let Action::Resizing { id, edges, x, y } = state.action
+            && id == place.id
+        {
+            let by = Self::dragged(state, x, y, scale);
+            let (_, x, y, w, h) = self.resized(place, edges, by);
+            logical = Rect::new(x, y, w, h);
+        }
         scale.rect(logical).translate(state.pan.0, state.pan.1)
     }
 
@@ -566,6 +854,13 @@ impl<M: Clone + 'static> Plane<M> {
             .filter(known)
             .or_else(|| self.selected.first().copied().filter(known));
         match (arrow, key.key()) {
+            (Some((dx, dy)), _)
+                if key.modifiers.control && key.modifiers.shift && self.on_resize.is_some() =>
+            {
+                let selected = self.places.iter().filter(|p| self.is_selected(p.id));
+                let grown = |p| self.resized(p, (1, 1), (dx * GRID, dy * GRID));
+                self.emit_resize(selected.map(grown).collect(), cx);
+            }
             (Some((dx, dy)), _) if key.modifiers.control => {
                 self.move_tiles(&self.selected, dx * GRID, dy * GRID, cx);
             }
@@ -739,8 +1034,11 @@ impl<M: Clone + 'static> Widget<M> for Plane<M> {
         // Moved tiles are in front of the others.
         for front in [false, true] {
             for (child, place) in children.iter().zip(&self.places) {
-                let moving =
-                    matches!(state.action, Action::Moving { .. }) && self.is_selected(place.id);
+                let moving = match state.action {
+                    Action::Moving { .. } => self.is_selected(place.id),
+                    Action::Resizing { id, .. } => id == place.id,
+                    _ => false,
+                };
                 if moving != front {
                     continue;
                 }
@@ -805,7 +1103,19 @@ impl<M: Clone + 'static> Widget<M> for Plane<M> {
                             state.hovered = over;
                             cx.repaint();
                         }
+                        if state.action == Action::None
+                            && let Some(place) = self.places.iter().find(|p| Some(p.id) == over)
+                        {
+                            let rect = self.rect(place, state, scale);
+                            if let Some(edges) = self.edges_at(rect, p.x, p.y, scale) {
+                                cx.set_cursor(Self::cursor(edges));
+                            }
+                        }
                         match state.action {
+                            Action::Resizing { edges, .. } => {
+                                cx.set_cursor(Self::cursor(edges));
+                                cx.relayout();
+                            }
                             Action::Pressed { x, y, .. } => {
                                 let far = (p.x - x).abs().max((p.y - y).abs()) > cx.px(SLACK);
                                 if far && self.on_move.is_some() {
@@ -857,6 +1167,14 @@ impl<M: Clone + 'static> Widget<M> for Plane<M> {
                                 },
                                 None => Action::Framing { x: p.x, y: p.y },
                             };
+                            let held = self.places.iter().find(|p| Some(p.id) == over);
+                            if let Some(place) = held.filter(|_| !several) {
+                                let rect = self.rect(place, state, scale);
+                                if let Some(edges) = self.edges_at(rect, p.x, p.y, scale) {
+                                    let (id, x, y) = (place.id, p.x, p.y);
+                                    state.action = Action::Resizing { id, edges, x, y };
+                                }
+                            }
                             if clicks == 2
                                 && let (Some(id), Some(on_activate)) = (over, &self.on_activate)
                             {
@@ -874,6 +1192,15 @@ impl<M: Clone + 'static> Widget<M> for Plane<M> {
                             Action::Moving { .. } => {
                                 let (dx, dy) = self.shift(state, scale);
                                 self.move_tiles(&self.selected, dx, dy, cx);
+                            }
+                            Action::Resizing { id, edges, x, y } => {
+                                let place = self.places.iter().find(|p| p.id == id);
+                                if let Some(place) = place {
+                                    let by = Self::dragged(state, x, y, scale);
+                                    let bounds = self.resized(place, edges, by);
+                                    self.emit_resize(alloc::vec![bounds], cx);
+                                }
+                                cx.relayout();
                             }
                             Action::Framing { x, y } => {
                                 let frame = frame((x, y), (p.x, p.y));
@@ -907,6 +1234,13 @@ impl<M: Clone + 'static> Widget<M> for Plane<M> {
                 }
             }
             _ => {}
+        }
+        let pan = (scale.logical(state.pan.0), scale.logical(state.pan.1));
+        if pan != state.told
+            && let Some(on_view) = &self.on_view
+        {
+            state.told = pan;
+            cx.emit(on_view(pan));
         }
     }
 
@@ -1004,6 +1338,49 @@ mod tests {
             measures,
         );
         assert_eq!(way.end, (296, 20));
+    }
+
+    /// Large tiles that fill the way: the line finds the gaps.
+    #[test]
+    fn lines_find_a_way_between_large_tiles() {
+        let measures = Measures {
+            mark: 4,
+            stub: 12,
+            margin: 14,
+            corner: 10,
+            enough: 48,
+        };
+        let tile = |x, y| Rect::new(x, y, 240, 56);
+        // Walls beside, above and below, each with a gap elsewhere.
+        let others = [
+            Rect::new(264, -300, 300, 500),
+            Rect::new(264, 224, 300, 500),
+            Rect::new(-600, -300, 840, 260),
+            Rect::new(-600, 100, 840, 260),
+            Rect::new(600, -40, 260, 120),
+        ];
+        let (a, b) = (tile(0, 0), tile(600, 400));
+        let way = super::way(a, b, &others, measures);
+        for pair in way.points.windows(2) {
+            let (dx, dy) = ((pair[1].0 - pair[0].0).abs(), (pair[1].1 - pair[0].1).abs());
+            assert!(dx == 0.0 || dy == 0.0 || dx == dy, "{way:?}");
+            for other in others {
+                assert!(!cuts(pair[0], pair[1], other), "{way:?} {other:?}");
+            }
+        }
+        // Many places for the other end, at random but apart.
+        for (x, y) in (-4..5).flat_map(|x| (-4..5).map(move |y| (x * 270, y * 190))) {
+            let b = tile(x, y);
+            let free = |r: &&Rect| !r.intersects(&b.inset(-8));
+            if b.intersects(&a.inset(-8)) || !others.iter().all(|r| free(&r)) {
+                continue;
+            }
+            let way = super::way(a, b, &others, measures);
+            for pair in way.points.windows(2) {
+                let hit = others.iter().any(|r| cuts(pair[0], pair[1], *r));
+                assert!(!hit, "{x} {y} {way:?}");
+            }
+        }
     }
 
     #[test]

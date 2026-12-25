@@ -9,7 +9,7 @@ use core::pin::pin;
 use core::time::Duration;
 
 use synordel_contracts::startup::host::HostError;
-use synordel_contracts::{actions, components, compositor, intent, settings, storage};
+use synordel_contracts::{actions, audio, components, compositor, intent, settings, storage};
 use synordel_i18n::Locale;
 use synordel_idl::{CallError, Contract};
 use synordel_rt::exec::{Either, select};
@@ -169,6 +169,7 @@ fn sentence(contract: &str, presence: Presence, locale: Locale) -> String {
         actions::Actions::NAME => t.service_actions(),
         intent::Intent::NAME => t.service_intent(),
         settings::Settings::NAME => t.service_settings(),
+        audio::Audio::NAME | audio::AudioControl::NAME => t.service_sound(),
         components::Components::NAME => t.service_components(),
         compositor::Compositor::NAME | compositor::ShellControl::NAME => t.service_compositor(),
         _ => t.service_other(),

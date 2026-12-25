@@ -1,7 +1,8 @@
 # USB input
 
 Driver for one xHCI controller and the keyboards, mice and tablets at its root
-ports. Client of `synordel.input.Sink`. No hubs, no other device classes.
+ports. Client of `synordel.input.Sink`. No hubs, no other device classes. Of a
+consumer control collection only mute and the volume keys are read.
 
 - `hid`, `usb`: descriptors and reports, pure functions, tested on the host with
   descriptors of real devices and random damage. A device is known only by its

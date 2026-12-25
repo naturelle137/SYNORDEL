@@ -16,7 +16,7 @@ use synordel_rt::exec::select;
 use synordel_rt::time::{sleep, timeout, unix_time};
 use synordel_rt::{info, warn};
 
-use crate::arrange::{arrange, next_free_place};
+use crate::arrange::{SMALLEST, arrange, next_free_place, overlaps};
 use crate::layout::{TILES as TILES_KEPT, Tile, read_tiles, read_views, write_tiles};
 use crate::shell::Shell;
 use crate::state::{Context, Opening};
@@ -174,18 +174,21 @@ impl Shell {
             let mut place = 0;
             // The oldest first, so that later ones follow below.
             for (index, object) in missing.into_iter().rev().enumerate() {
-                let (x, y) = next_free_place(&mut place, &own.tiles, height);
+                let found = next_free_place(&mut place, &own.tiles, height, SMALLEST);
                 let at = if index < room { own.tiles.len() } else { 0 };
-                own.tiles.insert(at, Tile { object, x, y });
+                own.tiles.insert(at, Tile::small(object, found));
             }
             if room > 0 {
                 self.queue(own.id, TILES, Value::Bytes(write_tiles(&own.tiles)));
             }
         }
+        // What a collection holds may have changed with nothing else.
+        self.changes.set(self.changes.get() + 1);
         let before = {
             let state = self.state.borrow();
             if state.contexts == contexts && state.current.is_some() {
-                return;
+                drop(state);
+                return self.load_previews();
             }
             state.current
         };
@@ -220,7 +223,18 @@ impl Shell {
             self.change(|state| state.greeting = true);
         }
         self.take(contexts);
+        self.log_larger();
         Ok(())
+    }
+
+    /// Says what was taken over from the store, for whoever watches a start.
+    fn log_larger(&self) {
+        let state = self.state.borrow();
+        let tiles = state.contexts.iter().flat_map(|context| &context.tiles);
+        let larger: Vec<_> = tiles.filter(|tile| tile.size() != SMALLEST).collect();
+        for tile in larger {
+            info!("a tile is {} x {}", tile.width, tile.height);
+        }
     }
 
     /// The collections of a new store become contexts; a store without any
@@ -265,7 +279,8 @@ impl Shell {
                 // The next step from here, last and without lines.
                 objects.extend(collections.iter().skip(1).map(|other| other.id));
             }
-            let tiles = arrange(&objects, &links, height);
+            let sized: Vec<_> = objects.iter().map(|id| (*id, SMALLEST)).collect();
+            let tiles = arrange(&sized, &links, height);
             let properties = first_properties(index, now, &tiles);
             let name = short_name(&collection.name);
             let context = transaction.create(KIND, &name, &[], &properties).await?;
@@ -291,6 +306,7 @@ impl Shell {
                 let shell = self.clone();
                 async move {
                     let mut events = store.events();
+                    shell.retry_previews();
                     if let Ok(medium) = store.medium().await {
                         shell.change(|state| state.medium = Some(medium));
                         shell.warn_medium();
@@ -485,45 +501,50 @@ impl Shell {
 
     // ---- objects on the plane -----------------------------------------------
 
-    /// New places of tiles in the current context.
-    pub fn place(&self, moved: &[(ObjectId, i32, i32)]) {
+    /// New places and sizes of tiles in the current context.
+    pub fn place(self: &Rc<Self>, moved: &[Tile]) {
         let written = self.change(|state| {
             let current = state.current?;
             let context = state.contexts.iter_mut().find(|c| c.id == current)?;
             let context = Rc::make_mut(context);
-            for (object, x, y) in moved {
-                let tile = Tile {
-                    object: *object,
-                    x: *x,
-                    y: *y,
-                };
+            for tile in moved {
                 // The one that was moved last is in front.
-                context.tiles.retain(|other| other.object != *object);
-                context.tiles.push(tile);
+                context.tiles.retain(|other| other.object != tile.object);
+                context.tiles.push(*tile);
             }
             Some((current, write_tiles(&context.tiles)))
         });
         if let Some((context, tiles)) = written {
             self.queue(context, TILES, Value::Bytes(tiles));
+            for tile in moved.iter().filter(|tile| tile.size() != SMALLEST) {
+                info!("a tile is {} x {}", tile.width, tile.height);
+            }
         }
+        self.load_previews();
     }
 
     /// Orders all tiles of the current context by their relations.
     pub fn arrange(self: &Rc<Self>) {
-        let objects: Option<Vec<ObjectId>> = {
+        let objects: Option<Vec<(ObjectId, (i32, i32))>> = {
             let state = self.state.borrow();
             let context = state.current();
-            context.map(|c| c.members.iter().rev().map(|m| m.id).collect())
+            context.map(|c| {
+                let size = |id| c.tiles.iter().find(|t| t.object == id).map(Tile::size);
+                let members = c.members.iter().rev();
+                members
+                    .map(|m| (m.id, size(m.id).unwrap_or(SMALLEST)))
+                    .collect()
+            })
         };
         let Some(objects) = objects else { return };
         self.spawn(|shell| async move {
             let Some(store) = shell.links.storage.client().await else {
                 return;
             };
-            let links = links_between(&store, &objects).await.unwrap_or_default();
+            let ids: Vec<ObjectId> = objects.iter().map(|(id, _)| *id).collect();
+            let links = links_between(&store, &ids).await.unwrap_or_default();
             let tiles = arrange(&objects, &links, shell.plane_height());
-            let moved: Vec<_> = tiles.iter().map(|t| (t.object, t.x, t.y)).collect();
-            shell.place(&moved);
+            shell.place(&tiles);
         });
     }
 
@@ -553,15 +574,20 @@ impl Shell {
         let height = self.plane_height();
         let mut place = 0;
         for (index, object) in new.iter().enumerate() {
-            let (x, y) = match at {
-                Some((x, y)) if index == 0 => (x.div_euclid(8) * 8, y.div_euclid(8) * 8),
-                _ => next_free_place(&mut place, &tiles, height),
-            };
-            tiles.push(Tile {
-                object: *object,
-                x,
-                y,
+            // Where it was dropped, unless a larger tile is there.
+            let dropped = at.filter(|_| index == 0).map(|(x, y)| {
+                let at = (x.div_euclid(8) * 8, y.div_euclid(8) * 8);
+                Tile::small(*object, at)
             });
+            let covers = |new: &Tile| {
+                let mut large = tiles.iter().filter(|t| t.size() != SMALLEST);
+                large.any(|tile| overlaps(tile, new))
+            };
+            let tile = dropped.filter(|new| !covers(new)).unwrap_or_else(|| {
+                let found = next_free_place(&mut place, &tiles, height, SMALLEST);
+                Tile::small(*object, found)
+            });
+            tiles.push(tile);
         }
         // Before the relation, or the reading would choose the place.
         self.queue(context, TILES, Value::Bytes(write_tiles(&tiles)));

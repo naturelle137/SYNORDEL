@@ -10,6 +10,7 @@ all of them show one `State` and are told when it changes.
 | panel top, left | `Bar`, `Rail` |
 | background | `Plane`: tiles of the current context |
 | notice | `Notices`: reports, 8 s each; only as large as they are |
+| display, centre | `Volume`: the level after a volume key |
 | overlay, whole screen | `Stage`: the one thing that is open (goal, overview, menu, question, greeting). A press beside it closes it |
 
 ## Contexts
@@ -20,7 +21,7 @@ Its properties are written by this component only:
 | Property | Content |
 |---|---|
 | `order` (Int), `active` (Time) | place among the tabs, last use |
-| `tiles` (Bytes) | first line `1`, then `<object id> <x> <y>` in logical pixels, the one in front last; at most 400, further objects lie where there is room |
+| `tiles` (Bytes) | first line `1`, then `<object id> <x> <y> [<width> <height>]` in logical pixels, the one in front last; without a size it is 240 x 56; readers ignore further words; at most 400, further objects lie where there is room |
 | `views` (Bytes) | first line `1`, then `<component> <object id or -> <x> <y> <width> <height> <-, m, M>`, from the bottom to the top |
 
 - The number of a context for the compositor is made from its identity, so
@@ -30,6 +31,15 @@ Its properties are written by this component only:
   the setting.
 - Closing a context moves it to Recovery; its views close and come back with it.
 - An object created through the desktop appears in the current context.
+
+## What tiles show
+
+`src/previews.rs`: read for tiles in view only, one object after the other,
+each with a time limit, so that a damaged, huge or hostile object costs its own
+tile. Text: 32 KiB and 48 lines; tasks of a longer note are not counted; the
+property `draft` is applied if it belongs to the head. Pictures: decoded at the
+size shown by `decoder-png`, 12 Mpx for all. Members of a collection: asked
+again after every change of the store.
 
 ## The menu of the plane
 

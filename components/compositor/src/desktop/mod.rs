@@ -292,7 +292,7 @@ impl Desktop {
     fn layer_size(&self, layer: Layer, edge: Edge, size: Size) -> Option<(i32, i32)> {
         let limit = |length: u32| length.min(1 << 16) as i32;
         let (width, height) = (limit(size.width), limit(size.height));
-        let floating = matches!(layer, Layer::Overlay | Layer::Notice);
+        let floating = matches!(layer, Layer::Overlay | Layer::Notice | Layer::Display);
         let valid = match edge {
             Edge::Fill => true,
             Edge::Center => width > 0 && height > 0,
@@ -536,7 +536,7 @@ impl Desktop {
         } else if surface.is_layer(Layer::Background) {
             self.background_since.get_or_insert(now);
             self.update_focus();
-        } else if surface.is_layer(Layer::Overlay) || surface.is_layer(Layer::Notice) {
+        } else if surface.floats() {
             surface.appear(now, motion);
         }
         self.pointer.moved = true;
@@ -618,6 +618,7 @@ impl Desktop {
             stack.push(*overlay);
             stack.extend(self.popups.iter().filter(|id| self.root(**id) == *overlay));
         }
+        stack.extend(layer(Layer::Display));
         stack.retain(|id| self.is_shown(*id));
         stack
     }
