@@ -224,14 +224,14 @@ icon = "storage"
 memory = "16 MiB"
 restart = "always"
 autostart = true
-provides = ["synordel.exchange.Exchange"]
+provides = ["synordel.exchange.Exchange", "synordel.exchange.ExchangeWriter"]
 # virtio-9p: the transitional and the modern device
 pci = { vendor = 0x1af4, device = [0x1009, 0x1049] }
 
 [[component.grant]]
 name = "device"
 kind = "device"
-description = { de = "Den Austauschordner des PCs lesen", en = "Read the exchange folder of the PC" }
+description = { de = "Den Austauschordner des PCs lesen und beschreiben", en = "Read and write the exchange folder of the PC" }
 
 [[component.grant]]
 name = "log"
@@ -439,6 +439,13 @@ kind = "service"
 provider = "exchange"
 contract = "synordel.exchange.Exchange"
 description = { de = "Dateien aus dem Austauschordner importieren", en = "Import files from the exchange folder" }
+
+[[component.grant]]
+name = "exchange-write"
+kind = "service"
+provider = "exchange"
+contract = "synordel.exchange.ExchangeWriter"
+description = { de = "Dateien in den Austauschordner exportieren", en = "Export files to the exchange folder" }
 
 [[component.grant]]
 name = "log"

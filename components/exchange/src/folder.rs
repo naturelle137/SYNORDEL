@@ -3,9 +3,11 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use synordel_contracts::exchange::exchange::{ExchangeError, Problem, SharedFile};
+use synordel_contracts::exchange::exchange::{Problem, SharedFile};
+use synordel_contracts::exchange::ExchangeError;
 
 use crate::p9::{Client, Error, Wire, errno};
+use crate::write::{PART, Stage};
 
 /// Files of a listing. Beyond that the listing says that there are more.
 pub const MAX_FILES: usize = 2000;
@@ -17,13 +19,13 @@ const MAX_NAMES: usize = 4 * MAX_FILES;
 /// its answer does not keep the driver for ever.
 const MAX_PARTS: usize = 1000;
 
-const TYPE: u32 = 0o170000;
-const FOLDER: u32 = 0o040000;
-const FILE: u32 = 0o100000;
+pub(crate) const TYPE: u32 = 0o170000;
+pub(crate) const FOLDER: u32 = 0o040000;
+pub(crate) const FILE: u32 = 0o100000;
 const LINK: u32 = 0o120000;
 
 /// The fid for whatever is being looked at; requests come one at a time.
-const WORK: u32 = 1;
+pub(crate) const WORK: u32 = 1;
 
 /// Characters that change how other text is read or cannot be seen.
 fn is_hidden(c: char) -> bool {
@@ -64,9 +66,11 @@ fn convert(error: Error) -> ExchangeError {
 }
 
 pub struct Folder<W> {
-    client: Client<W>,
+    pub(crate) client: Client<W>,
     /// A reply was lost: the server may still hold the work fid.
     stale: bool,
+    /// What waits for its name.
+    pub(crate) stage: Stage,
 }
 
 struct Listing {
@@ -81,11 +85,12 @@ impl<W: Wire> Folder<W> {
         Ok(Folder {
             client,
             stale: false,
+            stage: Stage::default(),
         })
     }
 
     /// Runs `use_it` with the work fid at `path` and gives the fid back.
-    async fn at<T>(
+    pub(crate) async fn at<T>(
         &mut self,
         path: &[&[u8]],
         use_it: impl AsyncFnOnce(&mut Client<W>) -> Result<T, Error>,
@@ -153,6 +158,16 @@ impl<W: Wire> Folder<W> {
             listing.truncated |= more;
             names.sort();
             for name in names {
+                // Left by a machine that was switched off while writing.
+                if name.starts_with(PART.as_bytes()) && !self.stage.holds(&name) {
+                    let part = name.clone();
+                    let removed = self
+                        .at(&parts, async |client| client.remove(WORK, &part, false).await)
+                        .await;
+                    if removed == Err(Error::Broken) {
+                        return Err(ExchangeError::Device);
+                    }
+                }
                 // Hidden files, such as half finished downloads.
                 if name.first() == Some(&b'.') {
                     continue;
