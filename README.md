@@ -21,10 +21,15 @@ Synordel ist ein Desktop-Betriebssystem, das von Grund auf neu entsteht: mit eig
 - **Rechte durch Handeln.** Ein Programm bekommt genau das, was du ihm gibst. Wählst du ein Objekt aus, darf es dieses eine Objekt sehen und sonst nichts.
 - **Sagen, was du willst.** Du beschreibst ein Ziel, siehst den Plan, bevor er läuft, und kannst rückgängig machen, was sich umkehren lässt.
 - **Fehler bleiben, wo sie passieren.** Treiber und Dienste laufen getrennt voneinander und starten nach einem Absturz neu.
+- **Netz nur, wohin es darf.** Ein Programm erreicht nur die Server, die für es eingetragen sind, und du kannst das Netzwerk ganz ausschalten.
 - **KI ist Zusatz, nicht Voraussetzung.** Sie darf vorschlagen, aber sich selbst keine Rechte geben. Das System funktioniert vollständig ohne sie.
 
 ![Ein Kontext mit verknüpften Objekten](docs/screenshots/context.png)
 ![Ein Ziel in eigenen Worten wird zum Plan](docs/screenshots/goal.png)
+
+## Was wird gesendet?
+
+Mit eingeschaltetem Netzwerk: die Anfrage nach einer Adresse an das eigene Netz (DHCP), die Anfrage nach dem Namen `ptbtime1.ptb.de` an dessen Nameserver und die Frage nach der Uhrzeit an diesen Zeitserver der Physikalisch-Technischen Bundesanstalt, beim Start und dann stündlich. Sonst nichts. Ausgeschaltet (Konfiguration › Netzwerk) verlässt kein Datenpaket den Rechner.
 
 ## Ausprobieren
 
@@ -56,9 +61,14 @@ Synordel is a desktop operating system written from scratch, with its own kernel
 - **Permission by action.** A program gets exactly what you hand it. Choose an object, and it may see that one object and nothing else.
 - **Say what you want.** You describe a goal, see the plan before it runs, and can undo whatever is reversible.
 - **Failures stay where they happen.** Drivers and services run isolated from each other and restart after a crash.
+- **Network only where allowed.** A program reaches only the servers named for it, and you can switch the network off altogether.
 - **AI is an addition, not a requirement.** It may suggest, but never grant itself permissions. The system works completely without it.
 
 ![A goal in your own words becomes a plan](docs/screenshots/goal.png)
+
+## What is sent?
+
+With the network switched on: the request for an address to your own network (DHCP), the lookup of the name `ptbtime1.ptb.de` at that network's name server, and the question for the time to this time server of Germany's national metrology institute (PTB), at the start and then hourly. Nothing else. Switched off (Configuration › Network), no packet leaves the machine.
 
 ## Try it
 

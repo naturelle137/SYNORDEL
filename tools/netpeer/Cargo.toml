@@ -1,0 +1,9 @@
+[package]
+name = "synordel-netpeer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The other end of the wire for tests: addresses, names, time and echoes"
+
+[dependencies]
+smoltcp.workspace = true

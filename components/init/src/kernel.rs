@@ -140,9 +140,12 @@ impl Platform for Kernel {
                     ("pcie_last_bus", boot.pcie_last_bus.into()),
                 ]),
             }),
-            GrantKind::Service | GrantKind::Device | GrantKind::Document => Err(
-                StartError::Permanent(format!("{} is not a resource of the machine", grant.name)),
-            ),
+            GrantKind::Service | GrantKind::Network | GrantKind::Device | GrantKind::Document => {
+                Err(StartError::Permanent(format!(
+                    "{} is not a resource of the machine",
+                    grant.name
+                )))
+            }
         }
     }
 

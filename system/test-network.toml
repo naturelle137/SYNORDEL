@@ -1,0 +1,30 @@
+# Added to system.toml for `tests/system/network.steps`: a component whose
+# grant names hosts of the simulated network (components/testsuite/src/reach.rs).
+
+[[component]]
+id = "test-reach"
+program = "component/testsuite"
+label = { de = "Netzprobe", en = "Network probe" }
+memory = "64 MiB"
+autostart = true
+
+[[component.grant]]
+name = "hosts"
+kind = "network"
+provider = "network"
+hosts = [
+    "allowed.test:7/tcp",
+    "allowed.test:7/udp",
+    "local.test:7/tcp",
+]
+
+[[component.grant]]
+name = "components"
+kind = "service"
+provider = "init"
+contract = "synordel.system.Components"
+
+[[component.grant]]
+name = "log"
+kind = "authority"
+rights = ["log"]

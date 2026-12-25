@@ -56,7 +56,7 @@ fn sentence(grant: &GrantSpec, language: Language) -> String {
 /// The component behind a grant.
 fn provider<'a>(specs: &'a [ComponentSpec], grant: &'a GrantSpec) -> Option<&'a str> {
     match grant.kind {
-        GrantKind::Service => Some(&grant.provider),
+        GrantKind::Service | GrantKind::Network => Some(&grant.provider),
         // A chosen object is opened in the object store.
         GrantKind::Document => {
             let store = specs.iter().find(|spec| {
@@ -81,7 +81,7 @@ const PCI_BUS: &str = <synordel_appkit::contracts::pci::PciBus as Contract>::NAM
 
 fn means(kind: GrantKind) -> Means {
     match kind {
-        GrantKind::Service => Means::Service,
+        GrantKind::Service | GrantKind::Network => Means::Service,
         GrantKind::Authority => Means::Authority,
         GrantKind::Device | GrantKind::Framebuffer => Means::Device,
         GrantKind::Document => Means::Document,
@@ -145,6 +145,7 @@ mod tests {
             mask: 0,
             description_de: german.into(),
             description_en: String::new(),
+            hosts: Vec::new(),
         }
     }
 

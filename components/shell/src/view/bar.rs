@@ -6,6 +6,8 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::time::Duration;
 
+use synordel_appkit::contracts::network::network_status::{Link, State as NetworkState};
+use synordel_appkit::contracts::network::time_sync::{Source, State as TimeState};
 use synordel_appkit::ui::gfx::{Rect, brand};
 use synordel_appkit::ui::*;
 use synordel_i18n::{Language, Locale};
@@ -33,6 +35,7 @@ pub enum Message {
     Calendar(Rect),
     Keymap(Rect),
     Activity(Rect),
+    Network(Rect),
     Hint(String, Option<Rect>),
 }
 
@@ -114,9 +117,24 @@ impl Bar {
         ];
         let clock = spot(clock.gap(8).padding_xy(10, 0).height(28), t.bar_calendar())
             .on_press(Message::Calendar);
+        // Without an adapter there is no connection to speak of.
+        let network = state.network.as_ref().filter(|n| n.link != Link::Missing);
+        let network = network.map(|network| {
+            let tone = match network.link {
+                Link::Online => Tone::Text,
+                Link::Off => Tone::TextDisabled,
+                _ => Tone::Warning,
+            };
+            let hint = network_line(network, state.time.as_ref(), t);
+            let label = hint.clone();
+            spot(small_icon("network", tone), label)
+                .on_press(Message::Network)
+                .on_hover(move |at| Message::Hint(hint.clone(), at))
+        });
         row![]
             .push_some(warning)
             .push_some(away)
+            .push_some(network)
             .push(activity)
             .push(keymap)
             .push(clock)
@@ -162,6 +180,37 @@ impl Bar {
             TabEvent::More => shell.open(Opening::Overview),
         }
     }
+}
+
+/// What the connection does, in words.
+pub(super) fn link_word(link: Link, t: &Texts) -> &'static str {
+    match link {
+        Link::Missing => t.network_missing(),
+        Link::Off => t.network_off(),
+        Link::Down => t.network_down(),
+        Link::Configuring => t.network_configuring(),
+        Link::Online => t.network_online(),
+    }
+}
+
+/// Where the time of the clock comes from.
+pub(super) fn time_word(time: Option<&TimeState>, t: &Texts) -> &'static str {
+    match time.map(|time| time.source) {
+        Some(Source::Network) => t.network_time_network(),
+        _ => t.network_time_machine(),
+    }
+}
+
+/// State, address and time source in one line.
+fn network_line(network: &NetworkState, time: Option<&TimeState>, t: &Texts) -> String {
+    let mut line = String::from(link_word(network.link, t));
+    if !network.address.is_empty() {
+        line.push_str(" · ");
+        line.push_str(&network.address);
+    }
+    line.push_str(" · ");
+    line.push_str(time_word(time, t));
+    line
 }
 
 fn small_icon<M: 'static>(name: &str, tone: Tone) -> Element<M> {
@@ -249,6 +298,7 @@ impl App for Bar {
             Message::Calendar(r) => shell.open(Opening::Calendar(Anchor::Below(r))),
             Message::Keymap(r) => shell.open(Opening::Keymap(Anchor::Below(r))),
             Message::Activity(r) => shell.open(Opening::Activity(Anchor::Below(r))),
+            Message::Network(r) => shell.open(Opening::Network(Anchor::Below(r))),
             Message::Hint(text, at) => shell.hint(text, at, false),
         }
         Task::none()

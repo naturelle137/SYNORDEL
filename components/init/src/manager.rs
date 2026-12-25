@@ -533,7 +533,7 @@ impl Manager {
         let provides = |contract: &str| other.spec.provides.iter().any(|name| name == contract);
         component.is_driver() && provides(PciBus::NAME)
             || component.spec.grants.iter().any(|grant| match grant.kind {
-                GrantKind::Service => grant.provider == other.spec.id,
+                GrantKind::Service | GrantKind::Network => grant.provider == other.spec.id,
                 GrantKind::Document => provides(ObjectStore::NAME),
                 _ => false,
             })

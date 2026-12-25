@@ -15,6 +15,7 @@ use synordel_appkit::contracts::components::Components;
 use synordel_appkit::contracts::compositor::ShellControl;
 use synordel_appkit::contracts::image::ImageDecoder;
 use synordel_appkit::contracts::intent::Intent;
+use synordel_appkit::contracts::network::{NetworkStatus, TimeSync};
 use synordel_appkit::contracts::settings::Settings;
 use synordel_appkit::contracts::storage::ObjectStore;
 use synordel_appkit::{Connections, Explain, Kit, Link};
@@ -37,6 +38,8 @@ pub struct Links {
     pub consent: Link<Consent>,
     pub intent: Link<Intent>,
     pub decoder: Link<ImageDecoder>,
+    pub network: Link<NetworkStatus>,
+    pub time: Link<TimeSync>,
 }
 
 impl Links {
@@ -50,6 +53,8 @@ impl Links {
             consent: kit.link("consent"),
             intent: kit.link("intent"),
             decoder: kit.link("decoder"),
+            network: kit.link("network"),
+            time: kit.link("time"),
         }
     }
 }

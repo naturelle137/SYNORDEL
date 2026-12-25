@@ -1,0 +1,113 @@
+/// The network: the adapter as its driver offers it, connections to named
+/// hosts, the state for the desktop, and the clock that is set from it.
+
+/// One network adapter, provided by its driver. Ethernet frames without their
+/// checksum, at most `mtu` + 14 bytes. Only the network stack is granted this.
+contract synordel.device.Nic version 1 {
+    struct Info { mac: [u8; 6], mtu: u32, link: bool }
+    error NicError {
+        /// The driver does not know this adapter.
+        Unsupported,
+        /// The adapter is switched off or has no link.
+        Down,
+        /// Too short or too long for a frame.
+        BadFrame,
+        Device,
+    }
+
+    method info() -> Info ! NicError;
+    /// A driver starts switched off. Off, the adapter neither sends nor
+    /// receives anything.
+    method set_enabled(enabled: bool) ! NicError;
+    /// Answers when the frame is queued for sending. A full queue drops it, as
+    /// networks do.
+    method send(frame: bytes) ! NicError;
+
+    /// Frames that arrive while the client does not keep up are lost.
+    event received(frame: bytes);
+    event link(up: bool);
+}
+
+enum Protocol { Tcp, Udp }
+
+error NetworkError {
+    /// The manifest does not name this host, port and protocol for the caller.
+    NotGranted,
+    /// Switched off, without adapter, link or address.
+    Offline,
+    /// The name server knows no address for the name.
+    Unresolved,
+    /// The name stands for an address of this machine or its own network.
+    LocalAddress,
+    Refused,
+    TimedOut,
+    Closed,
+    /// Too many connections at once.
+    Busy,
+    /// More than fits into one datagram.
+    TooLarge,
+}
+
+/// Grant of kind `network`: connections to the hosts the manifest names for
+/// this component, by exactly these names. There are no sockets and no
+/// addresses.
+contract synordel.network.Network version 1 {
+    method connect(host: string, port: u16, protocol: Protocol) -> client<Connection> ! NetworkError;
+}
+
+/// One connection, from `Network.connect` until the channel is closed.
+contract synordel.network.Connection version 1 {
+    /// TCP: appends to the stream and answers with the number of bytes taken,
+    /// waiting while there is no room. UDP: one datagram of at most 1472
+    /// bytes.
+    method send(data: bytes) -> u32 ! NetworkError;
+    /// Waits for data: at most `max` bytes of the stream, or the next
+    /// datagram, cut to `max`. Empty: the host has finished (TCP).
+    method receive(max: u32) -> bytes ! NetworkError;
+}
+
+/// What the desktop shows. Switching the network on and off is the setting
+/// `network.enabled`.
+contract synordel.network.NetworkStatus version 1 {
+    enum Link {
+        /// There is no adapter this system can use.
+        Missing,
+        /// Switched off by the user: nothing is sent.
+        Off,
+        /// No cable, or the driver is being started.
+        Down,
+        /// Waiting for an address.
+        Configuring,
+        Online,
+    }
+    struct State {
+        link: Link,
+        /// Dotted decimal, empty unless online.
+        address: string, gateway: string, name_server: string,
+    }
+
+    method state() -> State;
+
+    event changed(state: State);
+}
+
+/// Where the time comes from.
+contract synordel.system.TimeSync version 1 {
+    enum Source {
+        /// The clock of the machine, as at the start.
+        Machine,
+        /// Set from the time server.
+        Network,
+    }
+    struct State {
+        source: Source,
+        server: string,
+        /// When the clock was last set or confirmed, nanoseconds since 1970;
+        /// 0 before the first time.
+        synced: i64,
+    }
+
+    method state() -> State;
+
+    event changed(state: State);
+}

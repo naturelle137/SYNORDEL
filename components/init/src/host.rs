@@ -31,7 +31,12 @@ impl Line {
             .grants
             .iter()
             .find(|grant| grant.name == name)
-            .filter(|grant| matches!(grant.kind, GrantKind::Service | GrantKind::Document));
+            .filter(|grant| {
+                matches!(
+                    grant.kind,
+                    GrantKind::Service | GrantKind::Document | GrantKind::Network
+                )
+            });
         grant.ok_or_else(|| {
             warn!("{} asks for {name}, which it was not granted", spec.id);
             HostError::NotGranted

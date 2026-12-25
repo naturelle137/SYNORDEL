@@ -52,6 +52,7 @@ minimize_description = "Nimmt das vorderste Fenster aus dem Weg. Es bleibt offen
 minimize_sentence = "Fenster minimieren"
 
 [bar]
+network = "Netzwerk"
 ask = "Was möchtest du tun?"
 goal = "Sagen, was du tun möchtest"
 overview = "Übersicht"
@@ -245,3 +246,16 @@ read_only = "Der Datenträger lässt sich nicht beschreiben. Deine Objekte sind 
 [problem]
 gone = "Der Dienst wurde unterbrochen. Versuche es noch einmal."
 setting = "Die Einstellung konnte nicht gespeichert werden."
+
+[network]
+online = "Verbunden"
+off = "Netzwerk aus"
+down = "Keine Verbindung"
+configuring = "Wird verbunden"
+missing = "Keine Netzwerkkarte"
+time_network = "Uhrzeit aus dem Netz"
+time_machine = "Uhr des Rechners"
+state = "Zustand"
+address = "Adresse"
+time = "Uhr"
+open = "Netzwerk einstellen"

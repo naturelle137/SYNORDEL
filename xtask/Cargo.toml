@@ -10,6 +10,7 @@ synordel-abi.workspace = true
 synordel-boot = { path = "../boot" }
 synordel-contracts.workspace = true
 synordel-idl.workspace = true
+synordel-netpeer.workspace = true
 synordel-store.workspace = true
 anyhow = "1"
 blake3 = { version = "1.8", features = ["pure"] }
