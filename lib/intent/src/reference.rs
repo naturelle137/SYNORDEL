@@ -1,6 +1,7 @@
 //! From words to objects: `die letzte Notiz`, `alle Notizen von heute`,
 //! `Einkauf`, `diese`, `alles über Tragflächen`.
 
+use alloc::boxed::Box;
 use alloc::collections::BTreeSet;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -10,6 +11,7 @@ use synordel_contracts::common::ObjectId;
 
 use crate::index::{CERTAIN, COLLECTION, Entry, Index, inflected};
 use crate::moments::{Clock, Range, number, parse};
+use crate::sets::{self, Without};
 use crate::words::{Kind, Token, key};
 
 /// Objects one reference may stand for.
@@ -19,7 +21,7 @@ const MAX_MEANINGS: usize = 4;
 /// Name of a collection that may differ from what was said, if nothing is
 /// changed, and if something is: joined or inflected, but no typing error.
 const SIMILAR: u32 = 84;
-const SAME: u32 = 95;
+pub(crate) const SAME: u32 = 95;
 
 /// What an earlier part of the goal was about: `erstelle … und lege sie …`.
 #[derive(Clone, Debug, PartialEq)]
@@ -42,6 +44,8 @@ pub struct Scope<'a> {
     /// What is found will be changed. A description then takes only what it
     /// surely means: a sentence about many objects does not name them all.
     pub changes: bool,
+    /// Only what is in this collection is described: `A und B aus Y`.
+    pub inside: Option<ObjectId>,
 }
 
 /// What the parameter accepts.
@@ -61,6 +65,10 @@ pub struct Found {
     pub set: bool,
     /// Found by content, which says little about what it is about.
     pub guess: bool,
+    /// The description the objects were found by.
+    pub filter: Option<Box<Filter>>,
+    /// The descriptions in a list of several.
+    pub parts: Vec<Filter>,
 }
 
 impl Found {
@@ -70,6 +78,8 @@ impl Found {
             score,
             set: false,
             guess: false,
+            filter: None,
+            parts: Vec::new(),
         }
     }
 }
@@ -94,6 +104,8 @@ pub enum Missing {
     TooMany,
     /// The words do not refer to an object.
     NotOne,
+    /// A condition of which this part is not understood.
+    Condition(String),
 }
 
 /// Word for a kind of object.
@@ -251,6 +263,7 @@ const ALL: &[&str] = &[
     "each",
     "any",
 ];
+const EVERYTHING: &[&str] = &["alles", "everything"];
 const NEWEST: &[&str] = &[
     "letzte",
     "letzten",
@@ -300,7 +313,7 @@ const CREATED: &[&str] = &[
     "geschriebenen",
     "written",
 ];
-const CHANGED: &[&str] = &[
+pub(crate) const CHANGED: &[&str] = &[
     "geaendert",
     "geaenderte",
     "geaenderten",
@@ -328,6 +341,30 @@ const DELETED: &[&str] = &[
 const NEGATIONS: &[&str] = &[
     "nicht", "nie", "niemals", "kein", "keine", "keinen", "keines", "not", "don't", "never",
     "dont", "no", "ausser", "except",
+];
+pub(crate) const COLLECTION_WORDS: &[&str] = &[
+    "sammlung",
+    "sammlungen",
+    "collection",
+    "collections",
+    "ordner",
+    "folder",
+    "folders",
+];
+const LARGEST: &[&str] = &[
+    "groesste",
+    "groessten",
+    "groesstes",
+    "groesster",
+    "largest",
+    "biggest",
+];
+const SMALLEST: &[&str] = &[
+    "kleinste",
+    "kleinsten",
+    "kleinstes",
+    "kleinster",
+    "smallest",
 ];
 const RECOVERY: &[&str] = &[
     "wiederherstellung",
@@ -366,6 +403,21 @@ fn any(token: Option<&Token>, words: &[&str]) -> bool {
     token.is_some_and(|token| token.is_any(words))
 }
 
+/// Which of the objects a number takes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Order {
+    Newest,
+    Oldest,
+    Largest,
+    Smallest,
+}
+
+impl Order {
+    pub fn by_size(self) -> bool {
+        matches!(self, Order::Largest | Order::Smallest)
+    }
+}
+
 /// Description of a set, as `alle Notizen von heute aus Arbeit`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Filter {
@@ -387,20 +439,59 @@ pub struct Filter {
     pub text: Option<String>,
     pub name: Option<String>,
     pub tag: Option<String>,
-    /// How many, and whether the newest or the oldest.
-    pub count: Option<(usize, bool)>,
+    /// How many, and which of them.
+    pub count: Option<(usize, Order)>,
+    /// Changed, and so created, before this.
+    pub older: Option<i64>,
+    /// Created at this time or later.
+    pub newer: Option<i64>,
+    /// Without any tag.
+    pub untagged: bool,
+    pub without_tags: Vec<String>,
+    /// `außer`, `nicht`: what is taken away.
+    pub without: Vec<Without>,
+    /// A list of exceptions, `außer …`: what follows `und` could be one more.
+    pub listed: bool,
     /// `alle`, or a plural.
     pub all: bool,
     /// `die Notiz von gestern`: one of them is meant.
     pub one: bool,
+    /// `alle` or `all` without a noun: an exception may bring it.
+    pub bare: bool,
 }
 
 impl Filter {
-    fn is_empty(&self) -> bool {
+    /// Whether an object search cannot say it.
+    pub fn is_more_than_a_search(&self) -> bool {
+        self.older.is_some()
+            || self.newer.is_some()
+            || self.untagged
+            || !self.without_tags.is_empty()
+            || !self.without.is_empty()
+            || self.loose
+            // One object is opened, not searched for.
+            || self.count.is_some_and(|(count, order)| count > 1 && order != Order::Newest)
+    }
+
+    /// The same set, before anything is taken out of it or counted.
+    pub(crate) fn of_those(&self) -> Filter {
+        Filter {
+            count: None,
+            without: Vec::new(),
+            listed: false,
+            all: true,
+            one: false,
+            bare: false,
+            ..self.clone()
+        }
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
         Filter {
             kind: None,
             all: false,
             one: false,
+            bare: false,
             ..self.clone()
         } == Filter::default()
     }
@@ -460,7 +551,20 @@ impl Filter {
         {
             return false;
         }
-        true
+        // What is changed later is not old, whenever it was made.
+        !(self.older.is_some_and(|time| entry.modified >= time)
+            || self.newer.is_some_and(|time| entry.created < time)
+            || self.untagged && !entry.tags.is_empty()
+            || self.without_tags.iter().any(|tag| entry.tags.contains(tag)))
+    }
+
+    /// Whether content was looked into.
+    fn searches(&self) -> bool {
+        self.text.is_some()
+            || self.without.iter().any(|without| match without {
+                Without::Filter(filter) => filter.searches(),
+                Without::Objects(_) => false,
+            })
     }
 
     /// The collections the objects have to be in one of.
@@ -478,6 +582,9 @@ impl Filter {
             .iter()
             .filter(|entry| self.fits(entry, scope, want))
             .collect();
+        if let Some(place) = scope.inside {
+            fitting.retain(|entry| scope.index.contains(place, entry.id));
+        }
         if let Some(text) = &self.text {
             let found = (scope.search)(text).ok_or_else(|| text.clone())?;
             let text = key(text);
@@ -495,14 +602,38 @@ impl Filter {
                     || !text.is_empty() && words.iter().all(|word| has(entry.key(), word))
             });
         }
+        if !self.without.is_empty() {
+            // Generously: what may be meant to stay, stays.
+            let generous = Scope {
+                changes: false,
+                ..*scope
+            };
+            let mut gone = BTreeSet::new();
+            for without in &self.without {
+                match without {
+                    Without::Objects(all) => gone.extend(all.iter().copied()),
+                    Without::Filter(filter) => gone.extend(filter.objects(&generous, want)?),
+                }
+            }
+            fitting.retain(|entry| !gone.contains(&entry.id));
+        }
         let time = |entry: &Entry| match self.created {
             Some(true) => entry.created,
             _ => entry.modified,
         };
         fitting.sort_by(|a, b| time(b).cmp(&time(a)).then(a.id.cmp(&b.id)));
-        if let Some((count, newest)) = self.count {
-            if !newest {
-                fitting.reverse();
+        if let Some((count, order)) = self.count {
+            match order {
+                Order::Newest => {}
+                Order::Oldest => fitting.reverse(),
+                Order::Largest | Order::Smallest => {
+                    // A collection has no size of its own.
+                    fitting.retain(|entry| !entry.is_collection());
+                    fitting.sort_by_key(|entry| entry.size);
+                    if order == Order::Largest {
+                        fitting.sort_by_key(|entry| core::cmp::Reverse(entry.size));
+                    }
+                }
             }
             fitting.truncate(count);
         }
@@ -529,6 +660,14 @@ fn accepts(kinds: &[String], kind: &str) -> bool {
 
 /// Text of tokens as the user wrote it, without quotation marks around it.
 pub fn raw(text: &str, tokens: &[Token]) -> String {
+    // Words that were put in another order stand for themselves.
+    if tokens.windows(2).any(|pair| pair[1].start < pair[0].end) {
+        let words: Vec<&str> = tokens
+            .iter()
+            .map(|token| &text[token.start..token.end])
+            .collect();
+        return words.join(" ");
+    }
     match tokens {
         [] => String::new(),
         [one] => text[one.start..one.end].trim().into(),
@@ -583,6 +722,9 @@ pub fn resolve(
     scope: &Scope<'_>,
 ) -> Result<Vec<Found>, Trouble> {
     let tokens = trim(tokens);
+    if sets::first_marker(tokens).is_some() {
+        return conditional(text, tokens, want, scope);
+    }
     if tokens.is_empty() || tokens.iter().any(|token| token.is_any(NEGATIONS)) {
         return Err(Missing::NotOne.into());
     }
@@ -598,6 +740,189 @@ pub fn resolve(
         return whole;
     }
     list(text, tokens, want, scope).unwrap_or(whole)
+}
+
+/// Words with a condition: the name of an object, or a description that is
+/// understood to its last word, or several of these with `und`. Nothing
+/// similar.
+fn conditional(
+    text: &str,
+    tokens: &[Token],
+    want: &Want<'_>,
+    scope: &Scope<'_>,
+) -> Result<Vec<Found>, Trouble> {
+    let whole = condition_part(text, tokens, want, scope);
+    let none = matches!(
+        whole,
+        Err(Trouble::Missing(
+            Missing::Condition(_) | Missing::Collection(_)
+        ))
+    );
+    match none {
+        true => joined(text, tokens, want, scope).unwrap_or(whole),
+        false => whole,
+    }
+}
+
+/// One name or one description of words with a condition.
+fn condition_part(
+    text: &str,
+    tokens: &[Token],
+    want: &Want<'_>,
+    scope: &Scope<'_>,
+) -> Result<Vec<Found>, Trouble> {
+    let mut name = tokens;
+    while let [first, rest @ ..] = name
+        && !rest.is_empty()
+        && (first.is_any(ARTICLES) || kind_word(first).is_some_and(|k| !k.1))
+    {
+        name = rest;
+    }
+    for name in [tokens, name] {
+        // `Ohne Titel` can be what something is called.
+        let exact = scope
+            .index
+            .exact(&raw(text, name), |entry| usable(entry, None, want));
+        if !exact.is_empty() {
+            return Ok(ambiguous(&exact, scope));
+        }
+    }
+    match describe(text, tokens, scope) {
+        Ok(filter) if filter.all || !filter.is_empty() => described(filter, want, scope),
+        Err(Some(missing)) => Err(Missing::Collection(missing).into()),
+        _ => Err(Missing::Condition(not_understood(text, tokens, scope)).into()),
+    }
+}
+
+/// Places where one part of a list can end and the next one begin.
+const BETWEEN: &[&str] = &["und", "and", ",", "sowie", "&"];
+
+/// `die drei größten Objekte und die Notizen ohne Schlagwort`: parts that are
+/// each understood to their last word, the longest first. A part that fits
+/// nothing adds nothing. `None` if the words are not such a list; after a list
+/// of exceptions nothing is a part of its own, as it could be one more of them.
+fn joined(
+    text: &str,
+    tokens: &[Token],
+    want: &Want<'_>,
+    scope: &Scope<'_>,
+) -> Option<Result<Vec<Found>, Trouble>> {
+    let parts = match split(text, tokens, want, scope, 0, &mut BTreeSet::new())? {
+        Ok(parts) => parts,
+        Err(trouble) => return Some(Err(trouble)),
+    };
+    let count = parts.len();
+    let found: Vec<Part<'_>> = parts.into_iter().filter(|p| !p.1.is_empty()).collect();
+    if count < 2 {
+        return None;
+    }
+    if found.is_empty() {
+        return Some(Err(Missing::Nothing.into()));
+    }
+    let described: Vec<Filter> = found
+        .iter()
+        .flat_map(|(_, own)| {
+            own.iter()
+                .filter_map(|found| found.filter.as_deref().cloned())
+        })
+        .collect();
+    let together = together(text, found, scope)?;
+    Some(together.map(|mut meanings| {
+        for meaning in &mut meanings {
+            meaning.set = true;
+            meaning.parts = described.clone();
+        }
+        meanings
+    }))
+}
+
+/// The parts from token `from` on. `failed` holds where no split was found.
+fn split<'t>(
+    text: &str,
+    tokens: &'t [Token],
+    want: &Want<'_>,
+    scope: &Scope<'_>,
+    from: usize,
+    failed: &mut BTreeSet<usize>,
+) -> Option<Result<Vec<Part<'t>>, Trouble>> {
+    if failed.contains(&from) || failed.len() > MAX_PARTS {
+        return None;
+    }
+    let ends = |end: usize| end == tokens.len() || tokens[end].is_any(BETWEEN);
+    for end in (from + 1..=tokens.len()).rev().filter(|&end| ends(end)) {
+        let part = trim(&tokens[from..end]);
+        if part.is_empty() {
+            continue;
+        }
+        let found = match sets::first_marker(part) {
+            Some(_) => condition_part(text, part, want, scope),
+            None => single(text, part, want, scope),
+        };
+        let found = match found {
+            Ok(found) => found,
+            // A topic or a name that fits nothing may be words that were
+            // not understood.
+            Err(Trouble::Missing(Missing::Nothing))
+                if describe(text, part, scope)
+                    .is_ok_and(|filter| filter.text.is_none() && filter.name.is_none()) =>
+            {
+                Vec::new()
+            }
+            Err(search @ Trouble::Search(_)) => return Some(Err(search)),
+            Err(_) => continue,
+        };
+        let listed = found
+            .iter()
+            .any(|found| found.filter.as_ref().is_some_and(|filter| filter.listed));
+        let mut next = end;
+        while next < tokens.len() && tokens[next].is_any(BETWEEN) {
+            next += 1;
+        }
+        if next >= tokens.len() {
+            return Some(Ok(alloc::vec![(part, found)]));
+        }
+        if listed {
+            continue;
+        }
+        match split(text, tokens, want, scope, next, failed) {
+            Some(Ok(mut rest)) => {
+                rest.insert(0, (part, found));
+                return Some(Ok(rest));
+            }
+            Some(trouble) => return Some(trouble),
+            None => {}
+        }
+    }
+    failed.insert(from);
+    None
+}
+
+/// The parts of a list of descriptions and names, as their words.
+pub fn parts<'t>(
+    text: &str,
+    tokens: &'t [Token],
+    want: &Want<'_>,
+    scope: &Scope<'_>,
+) -> Option<Vec<&'t [Token]>> {
+    let parts = split(text, trim(tokens), want, scope, 0, &mut BTreeSet::new())?.ok()?;
+    let any_described = parts
+        .iter()
+        .any(|(part, _)| is_choice(text, part, scope) || sets::first_marker(part).is_some());
+    (parts.len() > 1 && any_described).then(|| parts.into_iter().map(|part| part.0).collect())
+}
+
+/// The part of a description that stands behind what is understood of it.
+pub fn not_understood(text: &str, tokens: &[Token], scope: &Scope<'_>) -> String {
+    let marker = sets::first_marker(tokens).unwrap_or(0);
+    let understood = (1..tokens.len()).rev().find(|&end| {
+        let filter = describe(text, &tokens[..end], scope);
+        filter.is_ok_and(|filter| filter.all || !filter.is_empty())
+    });
+    let mut from = understood.unwrap_or(marker);
+    while from + 1 < tokens.len() && tokens[from].is_any(&[",", "und", "and"]) {
+        from += 1;
+    }
+    raw(text, &tokens[from..])
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -701,17 +1026,34 @@ fn list(
         .split(is_and)
         .filter(|part| !part.is_empty())
         .collect();
-    if parts.len() < 2 || parts.len() > 50 {
+    if parts.len() < 2 || parts.len() > MAX_PARTS {
         return None;
     }
+    let mut found = Vec::new();
+    for part in parts {
+        match single(text, part, want, scope) {
+            Ok(own) => found.push((part, own)),
+            Err(trouble) => return Some(Err(trouble)),
+        }
+    }
+    together(text, found, scope)
+}
+
+/// Parts of a list that may be named.
+const MAX_PARTS: usize = 50;
+
+type Part<'t> = (&'t [Token], Vec<Found>);
+
+/// The objects of all parts, one meaning for each combination of names.
+fn together(
+    text: &str,
+    parts: Vec<Part<'_>>,
+    scope: &Scope<'_>,
+) -> Option<Result<Vec<Found>, Trouble>> {
     let mut meanings = alloc::vec![Found::new(Vec::new(), 100)];
     // A part said `in …`, `aus …`: what follows is easily meant as one more.
     let mut scoped = false;
-    for part in parts {
-        let found = match single(text, part, want, scope) {
-            Ok(found) => found,
-            Err(trouble) => return Some(Err(trouble)),
-        };
+    for (part, found) in parts {
         if found.is_empty() {
             return None;
         }
@@ -726,7 +1068,8 @@ fn list(
             .iter()
             .any(|token| kind_word(token).is_some_and(|k| k.0 == COLLECTION));
         // `aus A und Resien` with a typing error is not the collection `Reisen`.
-        if scoped && !called && scope.changes && found.iter().any(collection) {
+        let described = found.iter().any(|found| found.filter.is_some());
+        if scoped && !called && !described && scope.changes && found.iter().any(collection) {
             return Some(Err(Missing::Collection(raw(text, part)).into()));
         }
         let mut more: Vec<Found> = Vec::new();
@@ -883,7 +1226,7 @@ fn described(
     } else {
         filter.fit.min(96)
     };
-    let guess = scope.changes && filter.text.is_some();
+    let guess = scope.changes && filter.searches();
     let mut out: Vec<Found> = Vec::new();
     for twin in core::iter::once(None).chain(twins.into_iter().map(Some)) {
         filter.collection = twin.or(filter.collection);
@@ -901,6 +1244,7 @@ fn described(
             _ => out.push(Found {
                 set: filter.count.is_none_or(|(count, _)| count > 1),
                 guess,
+                filter: Some(Box::new(filter.clone())),
                 ..Found::new(objects, score)
             }),
         }
@@ -961,6 +1305,24 @@ fn ambiguous(found: &[crate::index::Match], scope: &Scope<'_>) -> Vec<Found> {
 /// Reads a description of objects from its first to its last word. `Err(None)`
 /// if it is none; the error names a collection if only that is missing.
 pub fn describe(text: &str, tokens: &[Token], scope: &Scope<'_>) -> Result<Filter, Option<String>> {
+    describe_joined(text, tokens, scope, true)
+}
+
+/// A description in a list of exceptions: `und` begins the next one.
+pub(crate) fn describe_item(
+    text: &str,
+    tokens: &[Token],
+    scope: &Scope<'_>,
+) -> Result<Filter, Option<String>> {
+    describe_joined(text, tokens, scope, false)
+}
+
+fn describe_joined(
+    text: &str,
+    tokens: &[Token],
+    scope: &Scope<'_>,
+    join: bool,
+) -> Result<Filter, Option<String>> {
     let mut filter = Filter::default();
     let mut at = 0;
     while any(tokens.get(at), ARTICLES) {
@@ -968,6 +1330,8 @@ pub fn describe(text: &str, tokens: &[Token], scope: &Scope<'_>) -> Result<Filte
     }
     if any(tokens.get(at), ALL) {
         filter.all = true;
+        // `alles` and `everything` say it all themselves.
+        filter.bare = !any(tokens.get(at), EVERYTHING);
         at += 1;
         while any(tokens.get(at), ARTICLES)
             || any(tokens.get(at), &["of", "von"]) && any(tokens.get(at + 1), ARTICLES)
@@ -994,13 +1358,22 @@ pub fn describe(text: &str, tokens: &[Token], scope: &Scope<'_>) -> Result<Filte
             filter.range = Some(range);
             at += length;
         } else if any(token, NEWEST) {
-            order = Some(true);
+            order = Some(Order::Newest);
             at += 1;
         } else if any(token, OLDEST) {
-            order = Some(false);
+            order = Some(Order::Oldest);
+            at += 1;
+        } else if any(token, LARGEST) {
+            order = Some(Order::Largest);
+            at += 1;
+        } else if any(token, SMALLEST) {
+            order = Some(Order::Smallest);
+            at += 1;
+        } else if any(token, sets::UNTAGGED) {
+            filter.untagged = true;
             at += 1;
         } else if any(token, &["zuletzt", "most", "recently", "kuerzlich"]) {
-            order = Some(true);
+            order = Some(Order::Newest);
             at += 1;
         } else if any(token, CREATED) {
             filter.created = Some(true);
@@ -1016,9 +1389,12 @@ pub fn describe(text: &str, tokens: &[Token], scope: &Scope<'_>) -> Result<Filte
             at += 1;
         } else if let Some(n) = token.and_then(number)
             && (order.is_some()
-                || tokens
-                    .get(at + 1)
-                    .is_some_and(|t| t.is_any(NEWEST) || t.is_any(OLDEST) || t.is("zuletzt")))
+                || tokens.get(at + 1).is_some_and(|t| {
+                    t.is("zuletzt")
+                        || [NEWEST, OLDEST, LARGEST, SMALLEST]
+                            .iter()
+                            .any(|words| t.is_any(words))
+                }))
         {
             count = Some(n.clamp(0, MAX_OBJECTS as i64) as usize);
             at += 1;
@@ -1029,6 +1405,7 @@ pub fn describe(text: &str, tokens: &[Token], scope: &Scope<'_>) -> Result<Filte
     let mut plural = false;
     if let Some((pattern, many)) = tokens.get(at).and_then(kind_word) {
         filter.kind = Some(pattern).filter(|pattern| *pattern != "*");
+        filter.bare = false;
         plural = many;
         at += 1;
         // `Notizen` alone is a set, `Notiz Einkauf` is not.
@@ -1047,15 +1424,19 @@ pub fn describe(text: &str, tokens: &[Token], scope: &Scope<'_>) -> Result<Filte
             return Err(None);
         }
     }
-    if let Some(newest) = order {
+    if let Some(order) = order {
+        // `die größten Objekte` says not how many.
+        if order.by_size() && plural && count.is_none() {
+            return Err(None);
+        }
         let one = if plural && count.is_none() {
             MAX_OBJECTS
         } else {
             1
         };
-        filter.count = Some((count.unwrap_or(one), newest));
+        filter.count = Some((count.unwrap_or(one), order));
     }
-    let read = qualifiers(text, &tokens[at..], &mut filter, scope);
+    let read = qualify(text, &tokens[at..], &mut filter, scope, join);
     // `die Notiz in Rot` can still be a name.
     let is_set = filter.all || filter.count.is_some();
     read.map_err(|collection| collection.filter(|_| is_set))?;
@@ -1090,7 +1471,7 @@ const LINKS: &[&str] = &[
     "von", "vom", "seit", "of", "since", "am", "vor", "before", "after", "nach", "bis", "until",
     "die", "which", "that",
 ];
-const IN: &[&str] = &["in", "im", "aus", "from", "inside", "innerhalb"];
+pub(crate) const IN: &[&str] = &["in", "im", "aus", "from", "inside", "innerhalb"];
 
 /// `Einkauf aus Reisen`: whether or not the place is one, a name after it is
 /// easily meant as another.
@@ -1154,7 +1535,28 @@ fn qualifiers(
     filter: &mut Filter,
     scope: &Scope<'_>,
 ) -> Result<(), Option<String>> {
+    qualify(text, tokens, filter, scope, true)
+}
+
+/// [`qualifiers`] of an exception: `und` does not go on with it.
+pub(crate) fn relative_qualifiers(
+    text: &str,
+    tokens: &[Token],
+    filter: &mut Filter,
+    scope: &Scope<'_>,
+) -> Result<(), Option<String>> {
+    qualify(text, tokens, filter, scope, false)
+}
+
+fn qualify(
+    text: &str,
+    tokens: &[Token],
+    filter: &mut Filter,
+    scope: &Scope<'_>,
+    join: bool,
+) -> Result<(), Option<String>> {
     let mut rest = trim(tokens);
+    let marked = sets::first_marker(rest).is_some();
     // `die Tragflächen enthalten`: the verb at the end only closes the clause.
     if let [more @ .., last] = rest
         && last.is_any(CLAUSE_VERBS)
@@ -1184,13 +1586,29 @@ fn qualifiers(
         rest = more;
     }
     while let [first, more @ ..] = rest {
+        // `…, aber nicht die in Archiv`
+        let but = first.is(",") && more.first().is_some_and(|t| t.is_any(&["aber", "but"]));
         let skip = first.is(",")
             || first.is_any(&[
                 "die", "das", "der", "which", "that", "ich", "i", "wurden", "were", "sind", "are",
-            ]) && !more.is_empty();
-        if skip {
+            ]) && !more.is_empty()
+            // `und nicht in Archiv`, `was älter ist`.
+            || marked
+                && (join && first.is_any(&["und", "and"]) && sets::goes_on(more)
+                    || first.is_any(&["was"]) && !more.is_empty()
+                    || first.is_any(CLAUSE_VERBS)
+                    || first.is_any(&["have", "has", "hat"]));
+        if skip || but {
             rest = more;
             continue;
+        }
+        match sets::condition(text, rest, filter, scope) {
+            Some(Ok(used)) => {
+                rest = &rest[used..];
+                continue;
+            }
+            Some(Err(missing)) => return Err(missing),
+            None => {}
         }
         if first.is_any(CREATED) {
             filter.created = Some(true);
@@ -1214,14 +1632,9 @@ fn qualifiers(
             rest = &rest[length..];
             continue;
         }
-        if first.is_any(&["ohne", "without"])
-            && matches!(more, [.., noun] if kind_word(noun).is_some_and(|k| k.0 == COLLECTION))
-        {
-            filter.loose = true;
-            return Ok(());
-        }
         // Name and tag: `mit dem Namen X`, `mit dem Tag X`, `namens X`.
-        let mut inner = more;
+        let end = sets::topic_end(more);
+        let (mut inner, after) = more.split_at(end);
         while any(
             inner.first(),
             &["dem", "der", "the", "a", "im", "in", "thema"],
@@ -1235,7 +1648,8 @@ fn qualifiers(
                 true => filter.tag = value,
                 false => filter.name = value,
             }
-            return Ok(());
+            rest = after;
+            continue;
         }
         if first.is_any(&["mit", "with"])
             && let [what, name @ ..] = inner
@@ -1243,20 +1657,33 @@ fn qualifiers(
         {
             if what.is_any(&["namen", "titel", "name", "title"]) {
                 filter.name = Some(key(&raw(text, name)));
-                return Ok(());
+                rest = after;
+                continue;
             }
             if what.is_any(&["tag", "schlagwort", "label"]) {
                 filter.tag = Some(key(&raw(text, name)));
-                return Ok(());
+                rest = after;
+                continue;
             }
             if let [.., im, title] = inner
                 && im.is_any(&["im", "in"])
                 && title.is_any(&["namen", "titel", "name", "title"])
             {
                 filter.name = Some(key(&raw(text, &inner[..inner.len() - 2])));
-                return Ok(());
+                rest = after;
+                continue;
             }
         }
+        // A place may be followed by a condition: that is not part of it.
+        let inner = if first.is_any(IN) {
+            let mut inner = more;
+            while any(inner.first(), &["dem", "der", "the", "a"]) && inner.len() > 1 {
+                inner = &inner[1..];
+            }
+            inner
+        } else {
+            inner
+        };
         if first.is_any(IN) && !inner.is_empty() {
             if inner.len() == 1 && inner[0].is_any(RECOVERY) {
                 filter.recovery = Some(true);
@@ -1326,16 +1753,19 @@ fn qualifiers(
                     continue;
                 }
                 if complete
-                    || qualifiers(text, &inner[length..], &mut tail, scope).is_ok()
+                    || qualify(text, &inner[length..], &mut tail, scope, join).is_ok()
                         && tail != *filter
                 {
                     *filter = tail;
                     filter.text = Some(raw(text, topic));
-                    return Ok(());
+                    break;
                 }
             }
-            filter.text = Some(raw(text, trim(inner)));
-            return Ok(());
+            if filter.text.is_none() {
+                filter.text = Some(raw(text, trim(inner)));
+            }
+            rest = after;
+            continue;
         }
         return Err(None);
     }

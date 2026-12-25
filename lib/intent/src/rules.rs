@@ -1,9 +1,11 @@
 //! The rules: goals to plans, without any model. Every decision can be traced
 //! to a phrase of an action and a name in the store.
 
+use alloc::boxed::Box;
+use alloc::collections::BTreeSet;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
-use core::cell::RefCell;
+use core::cell::{Cell, RefCell};
 
 use synordel_action_kit::{Alike, MAX_LINES, Names, fill, further, quote, remark};
 use synordel_contracts::actions::{ActionDescriptor, Effect, Parameter};
@@ -15,14 +17,22 @@ use crate::catalogue::Catalogue;
 use crate::index::{COLLECTION, CONTEXT, Entry, Index};
 use crate::moments::{Clock, number, parse};
 use crate::phrase::{Alignment, Bind, Mode, Pattern};
-use crate::reference::{Found, Missing, Scope, Target, Trouble, Want, describe, raw, resolve};
+use crate::reference::{
+    Filter, Found, Missing, Order, Scope, Target, Trouble, Want, describe, not_understood, raw,
+    resolve,
+};
+use crate::sets::{self, Without};
 use crate::words::{FILLERS, Kind, SPOKEN, Token, fold, key, tokens, tolerance, typos};
 use crate::{Goal, Misunderstanding, Proposal, Search, Texts, World, calc, result_of, step_of};
 
 /// Steps a plan may have.
-pub const MAX_STEPS: usize = 24;
+pub const MAX_STEPS: usize = 128;
+/// Steps of all plans of one goal: they have to fit into one message.
+const MAX_ALL_STEPS: usize = 200;
 /// An action that takes one object is repeated for at most this many.
-const MAX_REPEATS: usize = 8;
+const MAX_REPEATS: usize = 100;
+/// Objects the sentence about a step names; of more it says how many and why.
+pub const NAMED: usize = 8;
 /// Places where a goal can be split.
 const MAX_JOINTS: usize = 6;
 /// Readings of one part that are followed further.
@@ -56,6 +66,17 @@ struct Draft {
     others: u32,
     /// A collection was named to say where the objects are.
     scoped: bool,
+    /// Sets that were described, with their descriptions.
+    sets: Vec<(Vec<ObjectId>, Box<Filter>)>,
+    /// Sets that were put together with `und`.
+    unions: Vec<Vec<ObjectId>>,
+    /// A slot had a condition; something was left out of a set.
+    conditional: bool,
+    excluding: bool,
+    /// A free text that has a word of a condition.
+    swallowed: Option<String>,
+    /// A free text that only says which objects: `die Bilder`.
+    described: bool,
 }
 
 impl Draft {
@@ -68,6 +89,12 @@ impl Draft {
             made: Vec::new(),
             others: 0,
             scoped: false,
+            sets: Vec::new(),
+            unions: Vec::new(),
+            conditional: false,
+            excluding: false,
+            swallowed: None,
+            described: false,
         }
     }
 
@@ -96,6 +123,8 @@ struct Rules<'a> {
     /// The best guess of what is wrong, with how far it got.
     trouble: RefCell<(u32, Misunderstanding)>,
     search: RefCell<Option<Search>>,
+    /// The collection the objects being read are taken from.
+    inside: Cell<Option<ObjectId>>,
 }
 
 /// Openings that say nothing about the goal. Longer ones first.
@@ -226,6 +255,25 @@ fn without_fillers(text: &str, tokens: &[Token]) -> Vec<Token> {
         if small && !dictated && token.is_any(FILLERS) && tokens.len() > 1 {
             continue;
         }
+        // `und auch die …`, `and also all …` say no more than `und`. Left in,
+        // the part behind would not belong to the list, and the one before
+        // would be read on its own. Before a bare name the word stays: it may
+        // be a second collection to take something from.
+        let described = tokens.get(index + 1).is_some_and(|next| {
+            next.is_any(crate::reference::ARTICLES)
+                || next.is_any(&["alle", "alles", "all", "everything"])
+                || crate::reference::kind_word(next).is_some()
+        });
+        let after = out.last().filter(|before| before.is_any(JOINTS));
+        let sentence = after.is_some_and(|before| before.is_any(&[".", ";"]));
+        if (small || sentence)
+            && !dictated
+            && after.is_some()
+            && token.is_any(&["auch", "also"])
+            && described
+        {
+            continue;
+        }
         let mut token = token.clone();
         let spoken = SPOKEN.iter().find(|(spoken, _)| token.is(spoken));
         if let Some((_, written)) = spoken.filter(|_| small && !dictated && index > 0) {
@@ -283,6 +331,7 @@ fn start(goal: &Goal<'_>, world: &World<'_>, words: &[Token]) -> Reading {
         joints,
         trouble: RefCell::new((0, Misunderstanding::Unknown)),
         search: RefCell::new(None),
+        inside: Cell::new(None),
     };
     let mut drafts = rules.follow(0, &Draft::start());
     if let Some(wanted) = rules.search.take() {
@@ -302,6 +351,10 @@ fn start(goal: &Goal<'_>, world: &World<'_>, words: &[Token]) -> Reading {
     }
     if plans.is_empty() {
         return Reading::Not(rules.trouble.into_inner().1);
+    }
+    let steps = plans.iter().map(|plan| plan.steps.len()).sum::<usize>();
+    if steps > MAX_ALL_STEPS {
+        return Reading::Not(Misunderstanding::TooMany(steps));
     }
     Reading::Plans(plans)
 }
@@ -329,13 +382,14 @@ fn calculation(goal: &Goal<'_>, catalogue: &Catalogue) -> Option<Proposal> {
 
 /// Writes the sentences.
 fn finish(mut draft: Draft, goal: &Goal<'_>, world: &World<'_>) -> Proposal {
-    describe_steps(&mut draft.steps, goal, world);
+    describe_with(&mut draft.steps, &draft.sets, goal, world);
     let texts = Texts::new(goal.locale);
     let mut understanding = String::new();
-    let count = draft.steps.len();
-    for (index, step) in draft.steps.iter().enumerate() {
+    let sentences = sentences(&draft, goal, world);
+    let count = sentences.len();
+    for (index, sentence) in sentences.iter().enumerate() {
         if index == 0 {
-            understanding.push_str(&step.description);
+            understanding.push_str(sentence);
             continue;
         }
         understanding.push_str(if index + 1 == count {
@@ -344,7 +398,7 @@ fn finish(mut draft: Draft, goal: &Goal<'_>, world: &World<'_>) -> Proposal {
             ", "
         });
         // `Create …, rename …`: a small letter where the language wants it.
-        let mut chars = step.description.chars();
+        let mut chars = sentence.chars();
         if goal.locale.language == synordel_i18n::Language::English
             && let Some(first) = chars.next()
         {
@@ -360,10 +414,50 @@ fn finish(mut draft: Draft, goal: &Goal<'_>, world: &World<'_>) -> Proposal {
     }
 }
 
-/// Fills in `description` with the names of objects and of what earlier steps
-/// make.
-pub fn describe_steps(steps: &mut [Step], goal: &Goal<'_>, world: &World<'_>) {
-    let made: Vec<Option<String>> = steps
+/// One sentence per step, but one for all steps that only repeat an action for
+/// more objects than are named.
+fn sentences(draft: &Draft, goal: &Goal<'_>, world: &World<'_>) -> Vec<String> {
+    let mut out = Vec::new();
+    for run in draft.steps.chunk_by(|a, b| a.action == b.action) {
+        let action = world.catalogue.find(&run[0].action);
+        let Some(action) = action.filter(|_| run.len() > NAMED) else {
+            out.extend(run.iter().map(|step| step.description.clone()));
+            continue;
+        };
+        let mut arguments = run[0].arguments.clone();
+        for argument in &mut arguments {
+            let mut values: Vec<Value> = Vec::new();
+            for step in run {
+                let own = step.arguments.iter().find(|a| a.name == argument.name);
+                let items = match own.map(|own| &own.value) {
+                    Some(Value::List(items)) => items.clone(),
+                    Some(value) => alloc::vec![value.clone()],
+                    None => Vec::new(),
+                };
+                for item in items {
+                    if !values.contains(&item) {
+                        values.push(item);
+                    }
+                }
+            }
+            if values.len() > 1 {
+                argument.value = Value::List(values);
+            }
+        }
+        let names = Known {
+            made: made(&draft.steps),
+            sets: &draft.sets,
+            goal,
+            world,
+        };
+        out.push(fill(action, &arguments, &names, goal.locale, goal.now));
+    }
+    out
+}
+
+/// What each step makes, as far as it has a name.
+fn made(steps: &[Step]) -> Vec<Option<String>> {
+    steps
         .iter()
         .map(|step| {
             step.arguments
@@ -373,8 +467,27 @@ pub fn describe_steps(steps: &mut [Step], goal: &Goal<'_>, world: &World<'_>) {
                     _ => None,
                 })
         })
-        .collect();
-    let names = Known { made, goal, world };
+        .collect()
+}
+
+/// Fills in `description` with the names of objects and of what earlier steps
+/// make.
+pub fn describe_steps(steps: &mut [Step], goal: &Goal<'_>, world: &World<'_>) {
+    describe_with(steps, &[], goal, world);
+}
+
+fn describe_with(
+    steps: &mut [Step],
+    sets: &[(Vec<ObjectId>, Box<Filter>)],
+    goal: &Goal<'_>,
+    world: &World<'_>,
+) {
+    let names = Known {
+        made: made(steps),
+        sets,
+        goal,
+        world,
+    };
     for step in steps {
         if let Some(action) = world.catalogue.find(&step.action) {
             step.description = fill(action, &step.arguments, &names, goal.locale, goal.now);
@@ -386,6 +499,7 @@ pub fn describe_steps(steps: &mut [Step], goal: &Goal<'_>, world: &World<'_>) {
 struct Known<'a> {
     /// What each step makes.
     made: Vec<Option<String>>,
+    sets: &'a [(Vec<ObjectId>, Box<Filter>)],
     goal: &'a Goal<'a>,
     world: &'a World<'a>,
 }
@@ -403,6 +517,162 @@ impl Names for Known<'_> {
         let index = self.world.index;
         let entry = index.get(id).filter(|entry| index.has_twin(entry))?;
         Some(tell_apart(entry, index, self.goal.locale))
+    }
+
+    fn most(&self) -> usize {
+        NAMED
+    }
+
+    /// `12 Notizen (zuletzt geändert vor dem …)`.
+    fn group(&self, items: &[Value]) -> Option<String> {
+        let mut all = Vec::new();
+        items.iter().for_each(|item| objects_in(item, &mut all));
+        if all.len() != items.len() {
+            return None;
+        }
+        let set = self
+            .sets
+            .iter()
+            .find(|(set, _)| all.iter().all(|id| set.contains(id)));
+        let filter = set.map(|(_, filter)| filter.as_ref());
+        let texts = Texts::new(self.goal.locale);
+        let count = self.goal.locale.number(all.len() as i64);
+        let noun = noun(filter.and_then(|filter| filter.kind), &texts);
+        let mut out = alloc::format!("{count} {noun}");
+        let told = filter.map_or_else(Vec::new, |filter| self.told(filter));
+        if !told.is_empty() {
+            out = alloc::format!("{out} ({})", told.join(", "));
+        }
+        Some(out)
+    }
+}
+
+fn noun(kind: Option<&str>, texts: &Texts) -> String {
+    let noun = match kind {
+        Some("text/note") => texts.many_notes(),
+        Some(COLLECTION) => texts.many_collections(),
+        Some("image/*") => texts.many_images(),
+        Some("text/*") => texts.many_texts(),
+        Some("audio/*") => texts.many_audio(),
+        Some("video/*") => texts.many_videos(),
+        _ => texts.many_objects(),
+    };
+    noun.into()
+}
+
+/// `die neuesten 3 Notizen`, `das größte Bild`.
+fn counted(count: usize, order: Order, kind: Option<&str>, locale: Locale) -> String {
+    let texts = Texts::new(locale);
+    let which: String = match order {
+        Order::Newest => texts.which_newest(),
+        Order::Oldest => texts.which_oldest(),
+        Order::Largest => texts.which_largest(),
+        Order::Smallest => texts.which_smallest(),
+    }
+    .into();
+    if count != 1 {
+        let count = locale.number(count as i64);
+        return texts.counted_many(which, count, noun(kind, &texts));
+    }
+    match kind {
+        Some("text/note") => texts.one_note(which),
+        Some(COLLECTION) => texts.one_collection(which),
+        Some("image/*") => texts.one_image(which),
+        Some("text/*") => texts.one_text(which),
+        Some("audio/*") => texts.one_audio(which),
+        Some("video/*") => texts.one_video(which),
+        _ => texts.one_object(which),
+    }
+}
+
+impl Known<'_> {
+    /// The conditions of a set, one by one.
+    fn told(&self, filter: &Filter) -> Vec<String> {
+        let (locale, index) = (self.goal.locale, self.world.index);
+        let texts = Texts::new(locale);
+        let name = |id: ObjectId| index.get(id).map(|entry| quote(&entry.name, locale));
+        let mut out: Vec<String> = Vec::new();
+        let places: Vec<String> = filter.places().filter_map(name).collect();
+        if !places.is_empty() {
+            out.push(texts.cond_in(places.join(texts.and())));
+        }
+        if let Some(range) = filter.range {
+            out.push(match (range.from, range.to) {
+                (Some(from), Some(to)) => {
+                    texts.cond_between(locale.date_time(from), locale.date_time(to))
+                }
+                (Some(from), None) => texts.cond_since(locale.date_time(from)),
+                (None, to) => texts.cond_before(locale.date_time(to.unwrap_or(self.goal.now))),
+            });
+        }
+        if let Some(time) = filter.older {
+            out.push(texts.cond_older(locale.date_time(time)));
+        }
+        if let Some(time) = filter.newer {
+            out.push(texts.cond_newer(locale.date_time(time)));
+        }
+        if let Some(text) = &filter.text {
+            out.push(texts.cond_about(quote(text, locale)));
+        }
+        if let Some(name) = &filter.name {
+            out.push(texts.cond_named(quote(name, locale)));
+        }
+        if let Some(tag) = &filter.tag {
+            out.push(texts.cond_tag(quote(tag, locale)));
+        }
+        if filter.untagged {
+            out.push(texts.cond_untagged().into());
+        }
+        for tag in &filter.without_tags {
+            out.push(texts.cond_without_tag(quote(tag, locale)));
+        }
+        if filter.loose {
+            out.push(texts.cond_loose().into());
+        }
+        if filter.recovery == Some(true) {
+            out.push(texts.cond_recovery().into());
+        }
+        if let Some((count, order)) = filter.count {
+            let count = locale.number(count as i64);
+            out.push(match order {
+                Order::Newest => texts.cond_newest(count),
+                Order::Oldest => texts.cond_oldest(count),
+                Order::Largest => texts.cond_largest(count),
+                Order::Smallest => texts.cond_smallest(count),
+            });
+        }
+        for without in &filter.without {
+            // `ohne die neuesten 3 Notizen`: a number needs its noun.
+            if let Without::Filter(inner) = without
+                && let Some((count, order)) = inner.count
+            {
+                let kind = inner.kind.or(filter.kind);
+                let mut rest = Filter::clone(inner);
+                rest.count = None;
+                let mut told = self.told(&rest);
+                told.insert(0, counted(count, order, kind, locale));
+                out.push(texts.cond_but(told.join(" ")));
+                continue;
+            }
+            let what = match without {
+                Without::Objects(all) => {
+                    let in_one = |id: &ObjectId| all.iter().any(|of| index.contains(*of, *id));
+                    let said = all.iter().copied().filter(|id| !in_one(id));
+                    let names: Vec<String> = said.take(NAMED).filter_map(name).collect();
+                    names.join(", ")
+                }
+                Without::Filter(inner) => {
+                    let mut told = self.told(inner);
+                    // Of the same kind, it goes without saying.
+                    if inner.kind.is_some() && inner.kind != filter.kind {
+                        told.insert(0, noun(inner.kind, &texts));
+                    }
+                    told.join(" ")
+                }
+            };
+            out.push(texts.cond_except(what));
+        }
+        out
     }
 }
 
@@ -424,6 +694,43 @@ fn tell_apart(entry: &Entry, index: &Index, locale: Locale) -> String {
     remark(&alike(entry, index), others, locale)
 }
 
+/// Lines of [`objects`] at once: they have to fit into one message.
+pub const PAGE: usize = 200;
+
+/// The objects these steps change, one line each, from line `from` on: what a
+/// count in a sentence stands for. A place they go to is none of them, unless
+/// it differs from step to step.
+pub fn objects(steps: &[Step], index: &Index, locale: Locale, from: usize) -> Vec<String> {
+    let mut all = Vec::new();
+    let mut seen = BTreeSet::new();
+    for run in steps.chunk_by(|a, b| a.action == b.action) {
+        for step in run {
+            for argument in &step.arguments {
+                let differs = || {
+                    let same = |other: &Step| other.arguments.contains(argument);
+                    !run.iter().all(same)
+                };
+                if matches!(argument.value, Value::List(_)) || run.len() == 1 || differs() {
+                    let mut own = Vec::new();
+                    objects_in(&argument.value, &mut own);
+                    all.extend(own.into_iter().filter(|id| seen.insert(*id)));
+                }
+            }
+        }
+    }
+    all.into_iter()
+        .filter_map(|id| index.get(id))
+        .skip(from)
+        .take(PAGE)
+        .map(|entry| line(entry, index, locale))
+        .collect()
+}
+
+fn line(entry: &Entry, index: &Index, locale: Locale) -> String {
+    let name = quote(&entry.name, locale);
+    alloc::format!("{name} ({})", tell_apart(entry, index, locale))
+}
+
 /// The objects of a step, one line each: what `und 5 weitere` stands for.
 pub fn items(step: &Step, index: &Index, locale: Locale) -> Vec<String> {
     let mut all = Vec::new();
@@ -436,10 +743,7 @@ pub fn items(step: &Step, index: &Index, locale: Locale) -> Vec<String> {
         .iter()
         .take(MAX_LINES)
         .filter_map(|id| index.get(*id))
-        .map(|entry| {
-            let name = quote(&entry.name, locale);
-            alloc::format!("{name} ({})", tell_apart(entry, index, locale))
-        })
+        .map(|entry| line(entry, index, locale))
         .collect();
     if all.len() > MAX_LINES {
         lines.push(further(all.len() - MAX_LINES, locale));
@@ -448,7 +752,11 @@ pub fn items(step: &Step, index: &Index, locale: Locale) -> Vec<String> {
 }
 
 impl Rules<'_> {
-    fn note(&self, progress: u32, trouble: Misunderstanding) {
+    fn note(&self, mut progress: u32, trouble: Misunderstanding) {
+        // What was not understood of a condition is the thing to say.
+        if matches!(trouble, Misunderstanding::Object(Missing::Condition(_))) {
+            progress += 1000;
+        }
         let mut best = self.trouble.borrow_mut();
         if progress > best.0 {
             *best = (progress, trouble);
@@ -508,7 +816,51 @@ impl Rules<'_> {
         if out.is_empty() && from > 0 {
             let mut longer = alloc::vec![self.tokens[0].clone()];
             longer.extend(words);
-            out = self.match_all(&longer, before, false, true);
+            // `außer Einkauf und Ideen`, `Notizen und Bilder ohne Schlagwort`:
+            // what follows a condition, or has one, is easily part of it.
+            let begins = longer.get(1).is_some_and(|t| {
+                t.is_any(crate::reference::ARTICLES) || t.is_any(&["alle", "all"])
+            });
+            let marked = sets::first_marker(&longer[1..]).is_some();
+            // `die Bilder in Urlaub und die Notizen nach Archiv`: what was
+            // `in` somewhere is where it is, not where it goes, if the next
+            // part goes elsewhere.
+            let place =
+                |token: &&Token| token.is_any(&["in", "im", "into", "nach", "zu", "zur", "to"]);
+            let inside = |token: &Token| token.is_any(&["in", "im"]);
+            let earlier = self.tokens[..from].iter().rfind(place);
+            let elsewhere = !before.sets.is_empty()
+                && earlier.is_some_and(inside)
+                && longer
+                    .iter()
+                    .rfind(place)
+                    .is_some_and(|later| !inside(later));
+            // `Add the pictures in Urlaub and …`: read as writing “the
+            // pictures” down, the verb does not mean objects for what follows.
+            let unclear = before.excluding
+                || before.described
+                || elsewhere
+                || (before.conditional || marked) && !begins;
+            if !unclear {
+                out = self.match_all(&longer, before, false, true);
+            } else {
+                // Said only if nothing else is.
+                let condition = Missing::Condition(raw(self.goal.text, &longer[1..]));
+                let mut best = self.trouble.borrow_mut();
+                if best.0 == 0 {
+                    *best = (1, Misunderstanding::Object(condition));
+                }
+            }
+            // `Entferne A und B aus Y` takes both out of Y; it never deletes
+            // the first of them.
+            let deleted = before
+                .steps
+                .last()
+                .is_some_and(|step| step.action == "object.discard");
+            out.retain(|draft| {
+                let steps = &draft.steps[before.steps.len()..];
+                !deleted || !steps.iter().any(|step| step.action == "collection.remove")
+            });
             // `Lösche alle Notizen in A und B`: whatever B is, the collection
             // itself only goes if it is called one.
             let called = longer
@@ -559,12 +911,20 @@ impl Rules<'_> {
     ) -> Vec<Draft> {
         let reading = self.world.catalogue.vocabulary.read(words);
         let mut out: Vec<Draft> = Vec::new();
+        // The words can mean taking something out of a collection.
+        let mut taking = false;
         for pattern in &self.world.catalogue.patterns {
             if pattern.is_bare() && !alone {
                 continue;
             }
             let action = &self.world.catalogue.actions[pattern.action];
             for alignment in pattern.align(words, &reading) {
+                taking |= action.id == "collection.remove"
+                    && alignment.binds.iter().any(|bind| {
+                        let parameter = bind.parameter.map(|index| &action.parameters[index]);
+                        parameter.is_some_and(|p| !p.many)
+                            && self.collection(&words[bind.from..bind.to]).is_ok()
+                    });
                 let free = alignment.binds.iter().any(|bind| {
                     let parameter = bind.parameter.map(|index| &action.parameters[index]);
                     parameter.is_none_or(|p| p.r#type != ValueType::Object && p.choices.is_empty())
@@ -581,6 +941,13 @@ impl Rules<'_> {
                     }
                 }
             }
+        }
+        // `entferne X aus Y` deletes nothing, also where nothing of X is in Y.
+        if taking {
+            out.retain(|draft| {
+                let mut steps = draft.steps[before.steps.len()..].iter();
+                !steps.any(|step| step.action == "object.discard")
+            });
         }
         out.sort_by_key(|draft| core::cmp::Reverse(draft.rank));
         out.truncate(KEPT);
@@ -616,32 +983,59 @@ impl Rules<'_> {
                 partial = self.query(partial, pattern, slot, bind.mode == Mode::Strict);
                 continue;
             };
+            // `füge der Sammlung X die Bilder hinzu`: X is one collection,
+            // never `alles außer …`.
+            let recipient = !parameter.many
+                && parameter.kinds.iter().any(|kind| kind == COLLECTION)
+                && alignment.binds.iter().any(|next| next.from == bind.to);
+            if recipient && sets::first_marker(slot).is_some() {
+                return Vec::new();
+            }
             let mut next = Vec::new();
             let source = within.clone().filter(|within| within.slot == bind.from);
             for (draft, arguments) in partial {
                 // `alle Notizen` aus `Arbeit`: those in Arbeit are meant.
                 // `aus X`, `out of X`.
-                let link = match words.get(bind.to) {
+                // `…, die alt sind, aus Arbeit`: the comma was skipped.
+                let at = bind.to + usize::from(words.get(bind.to).is_some_and(|w| w.is(",")));
+                let link = match words.get(at) {
                     Some(word) if word.is("out") => 2,
                     _ => 1,
                 };
-                let following = alignment
-                    .binds
-                    .iter()
-                    .find(|next| next.from == bind.to + link);
+                let following = alignment.binds.iter().find(|next| next.from == at + link);
                 let wider = following.filter(|next| {
                     let of = next.parameter.map(|index| &action.parameters[index]);
-                    words[bind.to].is_any(&["aus", "von", "from", "out"])
+                    words[at].is_any(&["aus", "von", "from", "out"])
                         && of.is_some_and(|of| of.kinds.iter().any(|kind| kind == COLLECTION))
                 });
                 let own = || self.fill_slot(&draft, action, bind, slot, words, pattern.is_bare());
                 let result = match wider {
+                    // `A und B aus Y`: each of them in Y. `die Bilder in X aus
+                    // Y`: those in both.
+                    Some(next) if parameter.many && self.each(slot).is_some() => {
+                        let each = self.each(slot).unwrap_or_default();
+                        let place = &words[next.from..next.to];
+                        self.collection(place).and_then(|place| {
+                            self.inside.set(Some(place));
+                            let found = self.each_of(&draft, &each, |draft, part| {
+                                self.fill_slot(draft, action, bind, part, words, false)
+                            });
+                            self.inside.set(None);
+                            found
+                        })
+                    }
                     Some(next) if parameter.many => {
                         let mut whole = words[bind.from..next.to].to_vec();
                         if link == 2 {
-                            whole[bind.to - bind.from].norm = "from".into();
-                            whole.remove(bind.to - bind.from + 1);
+                            whole[at - bind.from].norm = "from".into();
+                            whole.remove(at - bind.from + 1);
                         }
+                        // `alle Notizen außer X aus Y`: those in Y, but not X.
+                        let cut = sets::behind_noun(slot);
+                        if cut < slot.len() {
+                            whole[cut..].rotate_left(slot.len() - cut);
+                        }
+                        let linked = cut.min(at - bind.from);
                         let whole = &whole[..];
                         // Without the collection it would be about all objects,
                         // whether none, one or many are in it.
@@ -654,12 +1048,12 @@ impl Rules<'_> {
                         let mut filled = fill(whole);
                         // `alle Notizen von Arbeit`, unlike those `von gestern`.
                         if choice
-                            && words[bind.to].is("von")
+                            && words[at].is("von")
                             && let Err(Some(Misunderstanding::Object(Missing::Name { .. }))) =
                                 filled
                         {
                             let mut whole = whole.to_vec();
-                            whole[bind.to - bind.from].norm = "aus".into();
+                            whole[linked].norm = "aus".into();
                             filled = fill(&whole);
                         }
                         if let Some(source) = next.parameter
@@ -707,7 +1101,16 @@ impl Rules<'_> {
                     }
                     // `mach das Licht aus` is no name that is not there.
                     Err(Some(_)) if pattern.is_bare() && words.len() > 3 => {}
-                    Err(Some(trouble)) => self.note(progress, trouble),
+                    Err(Some(trouble)) => {
+                        // All of the condition was understood: that nothing
+                        // fits it says more than what another reading missed.
+                        // Not in a phrase that lacks what else the action needs:
+                        // there `zu Archiv` was read as part of the description.
+                        let fits_none = trouble == Misunderstanding::Object(Missing::Nothing)
+                            && sets::first_marker(slot).is_some()
+                            && complete(action, pattern, alignment);
+                        self.note(progress + if fits_none { 2000 } else { 0 }, trouble);
+                    }
                     Err(None) => {}
                 }
             }
@@ -803,6 +1206,43 @@ impl Rules<'_> {
                 name: parameter.name.clone(),
                 value: value_of(&target),
             });
+        }
+        // `alle Notizen mit alt außer Einkauf` tags no text `alt außer Einkauf`.
+        if let Some(part) = &draft.swallowed
+            && !draft.sets.is_empty()
+        {
+            let condition = Missing::Condition(part.clone());
+            self.note(progress + 4, Misunderstanding::Object(condition));
+            return None;
+        }
+        // `alles außer den Bildern nach Archiv`: the place a set goes to is
+        // not part of it.
+        let places: Vec<ObjectId> = action
+            .parameters
+            .iter()
+            .filter(|p| !p.many && p.kinds.iter().any(|kind| kind == COLLECTION))
+            .filter_map(|p| arguments.iter().find(|a| a.name == p.name))
+            .filter_map(|argument| match argument.value {
+                Value::Object(id) => Some(id),
+                _ => None,
+            })
+            .collect();
+        for argument in &mut arguments {
+            if !matches!(argument.value, Value::List(_)) {
+                continue;
+            }
+            let mut objects = Vec::new();
+            objects_in(&argument.value, &mut objects);
+            let within = |set: &Vec<ObjectId>| objects.iter().all(|id| set.contains(id));
+            let described =
+                draft.sets.iter().any(|(set, _)| within(set)) || draft.unions.iter().any(within);
+            if described && objects.iter().any(|id| places.contains(id)) {
+                objects.retain(|id| !places.contains(id));
+                if objects.is_empty() {
+                    return None;
+                }
+                argument.value = value_of(&Target::Objects(objects));
+            }
         }
         // A thing is not put into itself.
         let mut seen = Vec::new();
@@ -958,6 +1398,98 @@ impl Rules<'_> {
         })
     }
 
+    /// The parts of `die Bilder und die drei größten Notizen`, if the words
+    /// are such a list and not one description.
+    fn parts<'t>(&self, slot: &'t [Token]) -> Option<Vec<&'t [Token]>> {
+        if self.is_choice(slot) {
+            return None;
+        }
+        let scope = self.scope(None, &|_| None, true);
+        let want = Want {
+            kinds: &[],
+            recovery: Some(false),
+        };
+        crate::reference::parts(self.goal.text, slot, &want, &scope)
+    }
+
+    /// What has to be read on its own where a collection is said behind it.
+    fn each<'t>(&self, slot: &'t [Token]) -> Option<Vec<&'t [Token]>> {
+        let scope = self.scope(None, &|_| None, true);
+        let placed = crate::reference::describe(self.goal.text, trimmed(slot), &scope)
+            .is_ok_and(|filter| filter.places().next().is_some());
+        match placed {
+            true => Some(alloc::vec![slot]),
+            false => self.parts(slot),
+        }
+    }
+
+    /// The one collection these words name.
+    fn collection(&self, words: &[Token]) -> Result<ObjectId, Option<Misunderstanding>> {
+        let kinds = [COLLECTION.to_string()];
+        let want = Want {
+            kinds: &kinds,
+            recovery: Some(false),
+        };
+        let scope = self.scope(None, &|_| None, true);
+        let found = resolve(self.goal.text, words, &want, &scope);
+        match found.as_deref() {
+            Ok(
+                [
+                    Found {
+                        target: Target::Objects(all),
+                        score: 95..,
+                        ..
+                    },
+                ],
+            ) if all.len() == 1 => Ok(all[0]),
+            _ => {
+                let name = raw(self.goal.text, words);
+                let missing = Missing::Collection(name);
+                Err(Some(Misunderstanding::Object(missing)))
+            }
+        }
+    }
+
+    /// The objects of all parts. A part that fits nothing adds nothing.
+    fn each_of(
+        &self,
+        draft: &Draft,
+        parts: &[&[Token]],
+        fill: impl Fn(&Draft, &[Token]) -> Result<Vec<(Draft, Value)>, Option<Misunderstanding>>,
+    ) -> Result<Vec<(Draft, Value)>, Option<Misunderstanding>> {
+        let nothing = Misunderstanding::Object(Missing::Nothing);
+        let mut draft = draft.clone();
+        // Several parts are no more doubtful than the worst of them, as one
+        // description of them all is.
+        let (rank, mut worst) = (draft.rank, 0);
+        let mut all = Vec::new();
+        for part in parts {
+            match fill(&draft, part) {
+                Ok(found) => {
+                    // Several meanings of one part: nobody knows which.
+                    let Ok([(next, value)]) = <[_; 1]>::try_from(found) else {
+                        let part = raw(self.goal.text, part);
+                        return Err(Some(Misunderstanding::Object(Missing::Several(part))));
+                    };
+                    worst = worst.max(draft.rank - next.rank);
+                    draft = next;
+                    let mut own = Vec::new();
+                    objects_in(&value, &mut own);
+                    own.retain(|id| !all.contains(id));
+                    all.extend(own);
+                }
+                Err(Some(trouble)) if trouble == nothing => {}
+                Err(trouble) => return Err(trouble),
+            }
+        }
+        if all.is_empty() {
+            return Err(Some(nothing));
+        }
+        draft.rank = rank - worst;
+        draft.unions.push(all.clone());
+        Ok(alloc::vec![(draft, value_of(&Target::Objects(all)))])
+    }
+
     fn members(&self, value: &Value, collection: ObjectId) -> Value {
         let mut all = Vec::new();
         objects_in(value, &mut all);
@@ -995,6 +1527,7 @@ impl Rules<'_> {
             last,
             search,
             changes,
+            inside: self.inside.get(),
         }
     }
 
@@ -1006,6 +1539,7 @@ impl Rules<'_> {
             last: None,
             search: &|_| None,
             changes: true,
+            inside: None,
         };
         crate::reference::is_choice(self.goal.text, slot, &scope)
     }
@@ -1082,6 +1616,14 @@ impl Rules<'_> {
                         }
                     }
                     draft.rank -= cost;
+                }
+                if !(quoted && slot.len() == 1) && sets::first_marker(slot).is_some() {
+                    draft.swallowed = Some(raw(self.goal.text, slot));
+                }
+                if let [first, .., last] = slot {
+                    let article = first.is_any(crate::reference::ARTICLES);
+                    draft.described |= (article || first.is_any(&["alle", "all"]))
+                        && crate::reference::kind_word(last).is_some();
                 }
                 one(draft, Value::Text(raw(self.goal.text, slot)))
             }
@@ -1171,6 +1713,7 @@ impl Rules<'_> {
             last: draft.last.as_ref(),
             search: &search,
             changes,
+            inside: self.inside.get(),
         };
         let found = resolve(self.goal.text, slot, &want, &scope);
         let placed = |words: &[Token]| {
@@ -1183,8 +1726,10 @@ impl Rules<'_> {
             || slot
                 .split(|token| token.is_any(JOINTS))
                 .any(|item| !item.is_empty() && placed(item));
+        let marked = sets::first_marker(slot).is_some();
+        // A condition that is not understood is never the name of a new thing.
         let creator = Some(parameter.creator.as_str())
-            .filter(|creator| !creator.is_empty() && mode != Mode::Existing);
+            .filter(|creator| !creator.is_empty() && mode != Mode::Existing && !marked);
         let mut out = Vec::new();
         let mut trouble = None;
         match found {
@@ -1195,6 +1740,8 @@ impl Rules<'_> {
                     score,
                     set,
                     guess,
+                    filter,
+                    parts,
                 } in found
                 {
                     if bare && (score < 84 || set) {
@@ -1212,6 +1759,15 @@ impl Rules<'_> {
                     }
                     if set && !parameter.many {
                         draft.rank -= 25;
+                    }
+                    draft.conditional |= marked;
+                    if let (Target::Objects(all), Some(filter)) = (&target, filter) {
+                        draft.excluding |= !filter.without.is_empty();
+                        draft.sets.push((all.clone(), filter));
+                    }
+                    if let (Target::Objects(all), false) = (&target, parts.is_empty()) {
+                        draft.excluding |= parts.iter().any(|part| !part.without.is_empty());
+                        draft.unions.push(all.clone());
                     }
                     out.push((draft, value_of(&target)));
                 }
@@ -1297,6 +1853,34 @@ impl Rules<'_> {
         Some(draft)
     }
 
+    /// The objects of a description that a search cannot say; `None` if the
+    /// contents have to be looked at first.
+    fn found_for(&self, filter: &Filter) -> Option<Vec<ObjectId>> {
+        let search = |text: &str| {
+            let wanted = Search {
+                text: text.into(),
+                whole: false,
+            };
+            self.world.searches.get(&wanted).cloned()
+        };
+        let scope = self.scope(None, &search, false);
+        let want = Want {
+            kinds: &[],
+            recovery: Some(filter.recovery == Some(true)),
+        };
+        match filter.objects(&scope, &want) {
+            Ok(mut all) => {
+                all.truncate(crate::reference::MAX_OBJECTS);
+                Some(all)
+            }
+            Err(text) => {
+                let wanted = Search { text, whole: false };
+                self.search.replace(Some(wanted));
+                None
+            }
+        }
+    }
+
     /// Spreads a description over the parameters of a search.
     fn query(
         &self,
@@ -1316,6 +1900,7 @@ impl Rules<'_> {
                 last: draft.last.as_ref(),
                 search: &search,
                 changes: false,
+                inside: None,
             };
             let slot = trimmed(slot);
             let mut add = |name: &str, value: Value| {
@@ -1328,6 +1913,7 @@ impl Rules<'_> {
                 }
                 known
             };
+            let marked = sets::first_marker(slot).is_some();
             let mut filter = describe(self.goal.text, slot, &scope).ok();
             // `gestern` alone says enough where nothing else can be meant.
             if strict
@@ -1341,6 +1927,21 @@ impl Rules<'_> {
                 });
             }
             let good = match filter {
+                Some(filter) if filter.is_more_than_a_search() => {
+                    draft.conditional = true;
+                    match self.found_for(&filter) {
+                        Some(all) if !all.is_empty() => {
+                            draft.sets.push((all.clone(), Box::new(filter)));
+                            add("object", value_of(&Target::Objects(all)))
+                        }
+                        Some(_) => {
+                            let nothing = Misunderstanding::Object(Missing::Nothing);
+                            self.note(2000, nothing);
+                            false
+                        }
+                        None => false,
+                    }
+                }
                 Some(filter) => {
                     let mut good = !filter.loose;
                     if let Some(kind) = filter.kind {
@@ -1369,8 +1970,8 @@ impl Rules<'_> {
                     if filter.recovery == Some(true) {
                         good &= add("recovery", Value::Bool(true));
                     }
-                    if let Some((count, newest)) = filter.count {
-                        good &= newest;
+                    if let Some((count, order)) = filter.count {
+                        good &= order == Order::Newest;
                         // `die neueste Notiz` is an object, no search.
                         if count == 1 {
                             draft.rank -= 10;
@@ -1382,7 +1983,13 @@ impl Rules<'_> {
                     good
                 }
                 None => {
-                    if strict {
+                    if marked && !pattern.is_bare() {
+                        let part = not_understood(self.goal.text, slot, &scope);
+                        let condition = Missing::Condition(part);
+                        self.note(1, Misunderstanding::Object(condition));
+                        continue;
+                    }
+                    if strict || marked {
                         continue;
                     }
                     // `wo ist die Skizze`
@@ -1406,6 +2013,25 @@ impl Rules<'_> {
         }
         out
     }
+}
+
+/// Whether the phrase has a place for everything the action needs, but for
+/// objects, which may be implied.
+fn complete(action: &ActionDescriptor, pattern: &Pattern, alignment: &Alignment) -> bool {
+    action
+        .parameters
+        .iter()
+        .enumerate()
+        .all(|(index, parameter)| {
+            !parameter.required
+                || parameter.r#type == ValueType::Object
+                    && !parameter.kinds.iter().any(|k| k == COLLECTION)
+                || alignment
+                    .binds
+                    .iter()
+                    .any(|bind| bind.parameter == Some(index))
+                || pattern.constants.iter().any(|(own, _)| *own == index)
+        })
 }
 
 fn trimmed(mut slot: &[Token]) -> &[Token] {

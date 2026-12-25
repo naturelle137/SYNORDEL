@@ -49,6 +49,8 @@ use crate::undo::{Obstacle, Undo};
 
 /// Objects of a question whose names are told apart.
 const MAX_NAMED: usize = 20;
+/// Steps whose undoing is told one by one.
+const MAX_TOLD: usize = 8;
 /// Entries one request can get; they have to fit into a message.
 const MAX_AUDIT: usize = 100;
 /// Delegations of one client that are not revoked.
@@ -725,7 +727,10 @@ impl Client {
             })?;
         }
         let summaries: Vec<String> = all.iter().rev().map(|e| e.summary.clone()).collect();
-        let summary = texts.undo_done(summaries.join(" "));
+        let summary = match summaries.len() > MAX_TOLD {
+            true => texts.undo_many(summaries.len() as i64),
+            false => texts.undo_done(summaries.join(" ")),
+        };
         let entry = self.entry("system.undo", &summary, true, None);
         self.hub.audit.add(entry);
         Ok(Done::new(summary))

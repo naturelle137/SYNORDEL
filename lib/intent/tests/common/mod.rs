@@ -157,6 +157,21 @@ const ROWS: &[Row] = &[
     ),
 ];
 
+/// Bytes of the content: the text of notes, and pictures of some size.
+fn size(name: &str, kind: &str, text: &str) -> u64 {
+    match name {
+        "Strand" => 900_000,
+        "Meer" => 800_000,
+        "Berg" => 700_000,
+        "Logo" => 9_000,
+        "Apfelkuchen Rezept" => 400,
+        "Einkauf" => 1,
+        "Ideen" => 2,
+        _ if kind == COLLECTION => 0,
+        _ => 10 + text.len() as u64,
+    }
+}
+
 pub fn id(number: usize) -> ObjectId {
     let mut bytes = [0xA5; 16];
     bytes[..8].copy_from_slice(&(number as u64 + 1).to_be_bytes());
@@ -196,6 +211,7 @@ impl Fixture {
             let ago = |days: f64| NOW - (days * DAY as f64) as i64;
             let mut object = info(number, name, kind, ago(created), ago(changed));
             object.recovery = deleted || (16..19).contains(&number);
+            object.size = size(name, kind, text);
             if !tag.is_empty() {
                 object.properties.push(Property {
                     name: "tags".into(),
@@ -213,6 +229,10 @@ impl Fixture {
             if !collection.is_empty() {
                 members.entry(collection).or_default().insert(object.id);
             }
+        }
+        // In two collections at once.
+        if let Some(&mountain) = ids.get("Berg") {
+            members.entry("Archiv").or_default().insert(mountain);
         }
         for (name, members) in members {
             index.set_members(ids[name], members);
