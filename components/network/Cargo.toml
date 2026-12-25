@@ -1,0 +1,22 @@
+[package]
+name = "synordel-network"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "IP stack: address, names, connections to granted hosts"
+
+[package.metadata.synordel]
+name = "network"
+
+[dependencies]
+synordel-contracts.workspace = true
+synordel-idl.workspace = true
+synordel-rt.workspace = true
+smoltcp.workspace = true
+
+[dev-dependencies]
+synordel-netpeer.workspace = true
+
+[lints.clippy]
+await_holding_refcell_ref = "deny"
+undocumented_unsafe_blocks = "deny"

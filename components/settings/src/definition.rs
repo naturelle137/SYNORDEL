@@ -164,6 +164,14 @@ pub const ALL: &[Definition] = &[
         ]),
         default: Initial::Text("Europe/Berlin"),
     },
+    Definition {
+        key: "network.enabled",
+        group: Group::Network,
+        label: |t| t.network_label(),
+        description: |t| t.network_description(),
+        kind: Kind::Switch,
+        default: Initial::Switch(true),
+    },
 ];
 
 pub fn find(key: &str) -> Option<&'static Definition> {

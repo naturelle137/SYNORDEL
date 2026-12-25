@@ -186,6 +186,7 @@ fn specs() -> Vec<ComponentSpec> {
                 mask: 0,
                 description_de: (*sentence).into(),
                 description_en: (*sentence).into(),
+                hosts: Vec::new(),
             })
             .collect(),
         ..Default::default()

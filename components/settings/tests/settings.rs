@@ -211,7 +211,7 @@ fn texts_follow_the_language() {
             assert!(!setting.description.is_empty());
             setting.label
         };
-        assert_eq!(client.all().await.unwrap().len(), 11);
+        assert_eq!(client.all().await.unwrap().len(), 12);
         assert_eq!(label(&client, "input.keymap").await, "Tastaturbelegung");
         client.set("general.locale", &text("en-US")).await.unwrap();
         assert_eq!(label(&client, "input.keymap").await, "Keyboard layout");

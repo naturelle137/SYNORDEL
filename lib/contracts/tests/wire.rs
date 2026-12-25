@@ -134,6 +134,7 @@ impl Random {
                 mask: random.next() as u32,
                 description_de: random.text(),
                 description_en: random.text(),
+                hosts: random.list(3, Random::text),
             }),
             pci: self.option(|random| PciMatch {
                 class: random.next() as u8,

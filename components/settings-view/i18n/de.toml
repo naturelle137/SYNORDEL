@@ -11,6 +11,7 @@ appearance = "Darstellung"
 input = "Eingabe"
 intelligence = "Intelligenz"
 system = "Zeit"
+network = "Netzwerk"
 history = "Verlauf"
 about = "Über dieses System"
 
@@ -20,6 +21,7 @@ appearance = "Alles, was du hier änderst, gilt sofort im ganzen System."
 input = "Tastatur und Schreiben."
 intelligence = "Was in diesem System für dich mitdenkt und was es darf."
 system = "Uhr und Kalender."
+network = "Die Verbindung dieses Rechners ins Netz."
 history = "Jede Änderung der Konfiguration ist eine Version. Wähle eine aus, um zu sehen, was sich ändern würde."
 
 [value]
@@ -38,6 +40,11 @@ hint = "Tippe hier, um Belegung und Wiederholung zu prüfen. Der Text wird nicht
 place = "z und y, ä ö ü ß, eine Taste gedrückt halten"
 
 [fact]
+state = "Zustand"
+address = "Adresse"
+gateway = "Gateway"
+name_server = "Nameserver"
+clock = "Uhrzeit aus"
 date = "Datum"
 time = "Uhrzeit"
 generation = "Generation"
@@ -53,8 +60,8 @@ objects = "Objekte"
 versions = { one = "{count} Objekt mit {versions:number} Versionen", other = "{count} Objekte mit {versions:number} Versionen" }
 rules = "Feste Regeln statt Sprachmodell"
 rules_text = "In dieser Version gibt es kein Sprachmodell. Was du nach Strg+Leertaste schreibst, deuten Regeln für Deutsch und Englisch. Sie verstehen vieles, aber nicht alles, und raten nicht heimlich: Unsicheres siehst du als Plan, bevor etwas geschieht."
-local = "Alles bleibt auf diesem Gerät"
-local_text = "Diese Version hat keine Netzwerkverbindung. Weder deine Objekte noch deine Eingaben verlassen den Rechner."
+local = "Deine Objekte bleiben hier"
+local_text = "Objekte und Eingaben verlassen den Rechner nicht. Ins Netz geht nur die Frage nach der Uhrzeit; unter Netzwerk kannst du es ganz abschalten."
 rights = "Verstehen gibt keine Rechte"
 rights_text = "Wer für dich handelt, bekommt einen Auftrag mit festen Grenzen. Der Aktionsdienst prüft jeden einzelnen Schritt daran."
 undo = "Umkehrbar oder mit Zustimmung"
@@ -97,3 +104,18 @@ read_only = "{disk}: nur lesbar, Änderungen werden nicht gespeichert"
 [licence]
 own = "Synordel ist freie Software unter der EUPL-1.2. Du darfst sie benutzen, ansehen, ändern und weitergeben."
 read = "Lizenz lesen"
+
+[link]
+missing = "Keine Netzwerkkarte, die Synordel nutzen kann"
+off = "Ausgeschaltet"
+down = "Keine Verbindung"
+configuring = "Wartet auf eine Adresse"
+online = "Verbunden"
+
+[clock]
+machine = "Uhr des Rechners"
+network = "Aus dem Netz von {server}, zuletzt um {time}"
+
+[sent]
+title = "Was gesendet wird"
+text = "Die Anfrage nach einer Adresse an das eigene Netz, die Anfrage nach dem Namen ptbtime1.ptb.de und die Frage nach der Uhrzeit dorthin. Sonst nichts. Ausgeschaltet verlässt kein Datenpaket den Rechner."
