@@ -476,7 +476,8 @@ fn a_counted_exception_is_said_with_its_noun() {
         ),
     ] {
         let fixture = Fixture::with(language, CONDITIONS);
-        let plan = plans(&fixture, goal).remove(0);
+        let goal = fixture.goal(goal, None, language);
+        let plan = fixture.read(&goal).unwrap().remove(0);
         assert!(plan.understanding.contains(told), "{}", plan.understanding);
     }
 }
