@@ -216,6 +216,29 @@ fn unit(word: &str) -> Option<Unit> {
     })
 }
 
+impl Clock {
+    /// The moment `count` units before now; `unit` is a word such as `Wochen`.
+    pub fn before(&self, count: i64, word: &Token) -> Option<i64> {
+        let count = Some(count).filter(|count| (0..=100_000).contains(count))?;
+        let back = |length: i64| self.now.checked_sub(count.checked_mul(length)?);
+        let at = self.today();
+        // The same time of day on that date.
+        let into = self.now.checked_sub(self.start(self.today_number()))?;
+        let months = |months: i64| {
+            let day = day_number(at.year, i64::from(at.month) - months, at.day.into());
+            self.start(day).checked_add(into)
+        };
+        match unit(&word.norm)? {
+            Unit::Minute => back(60 * SECOND),
+            Unit::Hour => back(HOUR),
+            Unit::Day => back(DAY_SECONDS * SECOND),
+            Unit::Week => back(7 * DAY_SECONDS * SECOND),
+            Unit::Month => months(count),
+            Unit::Year => months(count.checked_mul(12)?),
+        }
+    }
+}
+
 /// Reads one time expression at the start of `tokens`. Returns the span it
 /// means and how many tokens it took.
 pub fn parse(tokens: &[Token], clock: &Clock) -> Option<(Range, usize)> {

@@ -595,6 +595,34 @@ fn erasing_halfway_is_told_and_written_down() {
     });
 }
 
+/// `alles außer den Bildern nach Archiv` with `Archiv` in one of them.
+#[test]
+fn a_set_that_holds_the_target_changes_nothing() {
+    block_on(async {
+        let system = Desk::start().await;
+        let user = system.user();
+        let note = system.store.add("text/note", "Einkauf", "").await;
+        let outer = system.store.add("system/collection", "Arbeit", "").await;
+        let into = system.store.add("system/collection", "Archiv", "").await;
+        let old = system.store.add("system/collection", "Alt", "").await;
+        system.store.contain(outer, into).await;
+        system.store.contain(old, note).await;
+        let all = Value::List(vec![Value::Object(note), Value::Object(outer)]);
+        for action in ["collection.move", "collection.add"] {
+            let call = [("object", all.clone()), ("collection", Value::Object(into))];
+            let (error, reason) = refused(&user, action, &call).await;
+            assert_eq!(error, ActionError::BadArguments);
+            assert_eq!(
+                reason,
+                "Damit läge „Archiv“ in sich selbst. Nichts wurde geändert."
+            );
+            assert_eq!(system.store.members(old).await, [note]);
+            assert_eq!(system.store.members(outer).await, [into]);
+            assert!(system.store.members(into).await.is_empty());
+        }
+    });
+}
+
 /// `Verschiebe die Notiz nach Archiv` says nothing about the desktop.
 #[test]
 fn moving_leaves_an_object_in_its_contexts() {

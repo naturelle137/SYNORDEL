@@ -11,6 +11,16 @@ publishes it as release notes. Only what a user notices.
   places when it gets larger again. The next start has the size of the last one.
   The new size arrives about a second after you let go. `synordel-vm` now opens
   an SDL window, because the previous GTK window could not be made smaller.
+- Goals understand conditions, in German and English: “all notes older than a
+  week”, “everything except the pictures”, “the three largest objects”, “notes
+  without a tag”, “pictures in Holiday that are not in Archive”.
+- Such descriptions join with “and”: “move the three largest objects and the
+  notes without a tag to Archive” is one move of both.
+- A goal can change more than eight objects. The plan says how many and which
+  condition, lists them on request, and one undo takes everything back.
+- If part of a condition is not understood, nothing happens and Synordel says
+  which part.
+- Undo no longer stops halfway after a goal that created several objects.
 - Make a tile on the desktop larger (drag its edge, Ctrl+Shift+arrows, or
   "Size" in its menu) and see what is in it: the text of a note, the picture,
   the first objects of a collection, or "3 of 9 done" with the open tasks.

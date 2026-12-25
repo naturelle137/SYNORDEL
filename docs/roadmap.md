@@ -42,7 +42,8 @@ update inside of the VM survives a power cut at any moment.
   through the network grant; the user sees size and purpose first.
 - First uses: search by meaning in the object space (embeddings), a small
   local language model as second `Interpreter` for goals the rules do not
-  understand. Its proposals pass the same checks.
+  understand. Its proposals pass the same checks. No embedding model measured
+  so far is good enough for the search (`docs/dependencies.md`).
 
 Done when: "Notizen über Urlaub" finds a note that never says "Urlaub"; goals
 of a fresh, never tuned test set are understood at least at 95 %, wrong

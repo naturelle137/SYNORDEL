@@ -40,4 +40,7 @@ contract synordel.system.Intent version 1 {
     oneway set_locale(locale: string);
     /// The objects of a step of a plan, one line each; the step counts from 0.
     method items(plan: u64, step: u32) -> list<string> ! IntentError;
+    /// The objects a plan changes, one line each, from line `from` on and not
+    /// more than 200 at once; of one step, counted from 0, or of all.
+    method objects(plan: u64, step: option<u32>, from: u32) -> list<string> ! IntentError;
 }
