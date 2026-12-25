@@ -4,7 +4,7 @@ use alloc::rc::Rc;
 use alloc::vec::Vec;
 use core::cell::RefCell;
 
-use synordel_contracts::pci::{PciFunction, pci_function};
+use synordel_contracts::pci::pci_function;
 use synordel_rt::sync::Notify;
 use synordel_rt::time::{Duration, timeout};
 use synordel_rt::{Access, Interrupt, Mapping, exec, warn};
@@ -19,6 +19,7 @@ const POINTER: u16 = 16;
 const SLOT: usize = 1024;
 const RESPONSE: usize = 512;
 const SLOTS: usize = CONTROL as usize / 2;
+const _: () = assert!(protocol::DISPLAY_INFO <= SLOT - RESPONSE);
 const PATIENCE: Duration = Duration::from_secs(5);
 /// Room for the picture, the largest first.
 const PICTURES: [(u32, u32); 2] = [LARGEST, (2560, 1600)];

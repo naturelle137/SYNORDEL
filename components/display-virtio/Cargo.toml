@@ -13,9 +13,6 @@ synordel-contracts.workspace = true
 synordel-rt.workspace = true
 synordel-virtio.workspace = true
 
-[dev-dependencies]
-synordel-rt = { workspace = true, features = ["testing"] }
-
 [lints.clippy]
 await_holding_refcell_ref = "deny"
 undocumented_unsafe_blocks = "deny"

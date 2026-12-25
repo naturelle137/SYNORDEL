@@ -187,12 +187,18 @@ fn machine() -> Shared {
     busy.bytes[4] = 7;
     let mut screen = Device::new(0x1234, [0, 0, 3], 0);
     screen.bytes[4] = 7;
+    // Common configuration at 0x0000 of BAR 4, another structure before it.
+    let virtio = Device::new(0x1af4, [0, 0, 3], 0)
+        .bar(4, REGISTERS + 0xc000, 0x4000)
+        .capability(0x40, 9, &[16, 1, 4, 0, 0, 0, 0, 0, 0, 0, 0x38, 0, 0, 0])
+        .capability(0x60, 9, &[16, 2, 4, 0, 0, 0, 0, 0x10, 0, 0, 0, 1, 0, 0]);
     let authority = raw::host::create_authority(authority::INTERRUPTS | authority::DMA);
     Shared(Rc::new(Simulation {
         functions: RefCell::new(BTreeMap::from([
             ((0, 0, 0), host),
             ((0, 0, 5), busy),
             ((0, 1, 0), screen),
+            ((0, 3, 0), virtio),
             ((0, 2, 0), bridge(3)),
             ((3, 0, 0), disk),
             ((3, 1, 0), network),
@@ -228,6 +234,10 @@ fn refused<T>(error: PciError) -> std::result::Result<T, CallError<PciError>> {
 }
 
 const DISK: PciAddress = at(3, 0, 0);
+/// A virtio device without function reset.
+const PICTURE: PciAddress = at(0, 3, 0);
+/// Where its status is.
+const STATUS: usize = 0xc014;
 const NETWORK: PciAddress = at(3, 1, 0);
 /// Still at work when the service starts.
 const LEFT: PciAddress = at(3, 3, 0);
@@ -246,13 +256,14 @@ fn functions_behind_bridges_are_found_once() {
                 at(0, 0, 5),
                 at(0, 1, 0),
                 at(0, 2, 0),
+                PICTURE,
                 DISK,
                 NETWORK,
                 at(3, 2, 0),
                 LEFT
             ]
         );
-        let disk = functions[4];
+        let disk = functions[5];
         assert_eq!((disk.vendor, disk.device), (0x1b36, 7));
         assert_eq!((disk.class, disk.subclass, disk.interface), (1, 8, 2));
         let command = |key| machine.0.functions.borrow()[&key].command() & 4;
@@ -398,6 +409,26 @@ fn memory_of_a_device_without_reset_is_kept() {
             network.allocate_dma(2 << 20).await.map(drop),
             refused(PciError::NoMemory)
         );
+    });
+}
+
+#[test]
+fn a_virtio_device_is_reset_when_its_driver_ends() {
+    with_bus(|machine, _, bus| async move {
+        let status = |value| machine.0.memory.write(STATUS, &[value]).unwrap();
+        let read = || {
+            let mut byte = [0];
+            machine.0.memory.read(STATUS, &mut byte).unwrap();
+            byte[0]
+        };
+        let device = open(&bus, PICTURE).await;
+        device.enable_bus_mastering().await.unwrap();
+        status(15);
+        drop(device);
+        // The next owner gets it when the last one has been taken apart.
+        let device = open(&bus, PICTURE).await;
+        assert_eq!(read(), 0, "the device still shows the picture of its driver");
+        drop(device);
     });
 }
 
