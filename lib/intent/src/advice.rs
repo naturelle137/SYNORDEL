@@ -699,6 +699,9 @@ pub fn advise(
         Misunderstanding::Object(Missing::Several(name)) => {
             texts.why_several(quote(name, goal.locale))
         }
+        Misunderstanding::Object(Missing::Condition(part)) => {
+            texts.why_condition(quote(part, goal.locale))
+        }
         Misunderstanding::Object(Missing::Nothing) => texts.why_nothing().into(),
         Misunderstanding::Object(Missing::NoFocus) => texts.why_focus().into(),
         Misunderstanding::Object(Missing::TooMany) => texts.why_many().into(),
