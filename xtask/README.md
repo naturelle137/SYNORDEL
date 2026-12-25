@@ -21,6 +21,10 @@ parallel use different target directories; machines never share files.
 cargo xtask shot -c 'wait-line "desktop ready"; key ctrl+space; type "Notiz"; settle; screenshot intent'
 ```
 
+`--share DIR` (`run` and `shot`) lets the guest import the files of a folder;
+it is left out if QEMU has no `virtio-9p-pci`. A script that begins with
+`#! share` gets an empty one and fills it with `put` steps.
+
 `--live` plays steps from standard input after the script: look at a picture,
 decide, send the next line. Each line is answered with `ok` or `error: …`.
 

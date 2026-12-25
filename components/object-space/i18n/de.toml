@@ -29,7 +29,10 @@ found = { one = "{count} Treffer für „{query}“", other = "{count} Treffer f
 results = "Treffer"
 panel = "Details"
 
+show = "Zeigen"
+
 [place]
+exchange = "Austauschordner"
 all = "Alle Objekte"
 recent = "Zuletzt geändert"
 notes = "Notizen"
@@ -39,6 +42,7 @@ internal = "Systemobjekte"
 recovery = "Wiederherstellung"
 
 [group]
+outside = "Auf dem PC"
 contexts = "Kontexte"
 collections = "Sammlungen"
 kinds = "Arten"
@@ -202,3 +206,23 @@ relation = "Art der Beziehung (optional)"
 gather = "Hineinlegen"
 create = "Anlegen und hineinlegen"
 relate = "Verbinden"
+
+[exchange]
+files = { zero = "Keine Dateien", one = "{count} Datei", other = "{count} Dateien" }
+outside = "Diese Dateien liegen auf dem PC, nicht im Objektspeicher. Importieren macht Objekte daraus."
+import = "Importieren ({count:number} · {size})"
+import_all = "Alle importieren ({count:number} · {size})"
+note = "Hinweis"
+link = "Verknüpfung"
+special = "Keine Datei"
+name = "Name nicht nutzbar"
+unreadable = "Nicht lesbar"
+large = "Zu groß"
+truncated = "Es sind mehr Dateien da; gezeigt werden die ersten {count:number}."
+loading = "Ordner wird gelesen …"
+missing = "Kein Austauschordner angeschlossen"
+missing_hint = "Starte Synordel auf dem PC mit synordel-vm. Es legt dort den Ordner Synordel-Austausch an und verbindet ihn."
+empty = "Der Ordner ist leer"
+empty_hint = "Was du auf dem PC in den Ordner Synordel-Austausch legst, erscheint hier von selbst."
+failed = "Der Austauschordner antwortet nicht"
+failed_hint = "Er wird weiter versucht. Die Objekte in Synordel sind davon nicht betroffen."

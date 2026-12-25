@@ -54,6 +54,8 @@ pub enum Place {
     In(ObjectId),
     Kind(Kind),
     Recovery,
+    /// The folder of the host; it holds files, no objects.
+    Exchange,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -95,6 +97,7 @@ impl Place {
 
     pub fn has(self, library: &Library, info: &ObjectInfo) -> bool {
         match self {
+            Place::Exchange => false,
             Place::Recovery => info.recovery,
             _ if info.recovery => false,
             // Contexts are places to work in, not things in them.

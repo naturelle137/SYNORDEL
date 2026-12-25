@@ -12,6 +12,9 @@
 # user's data disk up to the desktop, with the objects in it. The data disk is
 # never replaced; before the first start of a new version a copy is kept (the
 # last ten).
+#
+# Files in ~/Synordel-Austausch (SYNORDEL_SHARE) can be imported in Synordel;
+# the machine cannot change them.
 set -euo pipefail
 
 home=${SYNORDEL_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/synordel-vm}
@@ -24,6 +27,7 @@ source=$home/source
 images=$home/images
 machine=$home/machine
 size=${SYNORDEL_SIZE:-1600x1000}
+share=${SYNORDEL_SHARE:-$HOME/Synordel-Austausch}
 
 say() { printf '%s\n' "$*"; }
 notify() {
@@ -177,7 +181,14 @@ start() { # further arguments of `xtask run`
         fi
         printf '%s' "$commit" >"$machine/version"
     fi
+    # The version in use may be older than this command and not know the folder.
+    local folder=() help
+    help=$("$version/xtask" run --help 2>/dev/null) || help=''
+    if [[ $help == *--share* ]] && mkdir -p "$share"; then
+        folder=(--share "$share")
+    fi
     if ! SYNORDEL_VM_DIR=$directory "$version/xtask" run --image "$version/system.img" \
+        "${folder[@]}" \
         --size "$size" "$@" >"$directory/start.log" 2>&1; then
         notify "Synordel" "Die Maschine endete mit einem Fehler: $directory/start.log"
         return 1
@@ -269,5 +280,5 @@ _build) wake_box; build_and_test "$2" ;;
 status) status ;;
 install) install_all ;;
 uninstall) uninstall_all ;;
-*) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+*) sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

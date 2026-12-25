@@ -23,9 +23,14 @@ pub struct Devices {
     bus: RefCell<Option<pci_bus::Client>>,
 }
 
-fn matches(spec: PciMatch, function: &PciInfo) -> bool {
-    (spec.class, spec.subclass, spec.interface)
-        == (function.class, function.subclass, function.interface)
+fn matches(spec: &PciMatch, function: &PciInfo) -> bool {
+    match spec.vendor {
+        Some(vendor) => vendor == function.vendor && spec.devices.contains(&function.device),
+        None => {
+            (spec.class, spec.subclass, spec.interface)
+                == (function.class, function.subclass, function.interface)
+        }
+    }
 }
 
 impl Manager {
@@ -109,9 +114,12 @@ impl Manager {
 
     fn add_device(self: &Rc<Self>, function: &PciInfo) {
         // One driver for each function: the first one in the manifest.
-        let driver = self
-            .drivers()
-            .find(|c| c.spec.pci.is_some_and(|spec| matches(spec, function)));
+        let driver = self.drivers().find(|c| {
+            c.spec
+                .pci
+                .as_ref()
+                .is_some_and(|spec| matches(spec, function))
+        });
         let Some(driver) = driver else {
             return;
         };

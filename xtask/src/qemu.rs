@@ -74,6 +74,9 @@ pub struct Machine {
     pub exit_on_reset: bool,
     /// Further devices, as for `-device`.
     pub devices: Vec<String>,
+    /// Folder of the host the guest reads through `virtio-9p-pci`; left out if
+    /// this QEMU has no such device.
+    pub share: Option<PathBuf>,
 }
 
 impl Machine {
@@ -194,6 +197,9 @@ impl Machine {
         for device in &self.devices {
             command.args(["-device", device]);
         }
+        if let Some(share) = &self.share {
+            attach(&mut command, share)?;
+        }
         command.args([
             "-display",
             match self.display {
@@ -227,6 +233,38 @@ impl Machine {
 fn drive(id: &str, file: &Path, interface: &str) -> Result<String> {
     let file = option_path(file)?;
     Ok(format!("id={id},format=raw,file={file},if={interface}"))
+}
+
+/// The device behind the shared folder.
+const SHARE: &str = "virtio-9p-pci";
+
+/// Attaches a folder for reading, or says why it is left out: the machine must
+/// start without it.
+fn attach(command: &mut Command, share: &Path) -> Result<()> {
+    if !share.is_dir() {
+        eprintln!("note: {} is no folder, not shared", share.display());
+        return Ok(());
+    }
+    let help = Command::new("qemu-system-x86_64")
+        .args(["-device", "help"])
+        .output()
+        .context("cannot ask qemu-system-x86_64 for its devices")?;
+    if !String::from_utf8_lossy(&help.stdout).contains(&format!("\"{SHARE}\"")) {
+        eprintln!("note: this QEMU has no {SHARE}, the folder is not shared");
+        return Ok(());
+    }
+    command.args([
+        "-fsdev",
+        &format!(
+            "local,id=exchange,security_model=none,readonly=on,path={}",
+            option_path(share)?
+        ),
+    ]);
+    command.args([
+        "-device",
+        &format!("{SHARE},fsdev=exchange,mount_tag=synordel"),
+    ]);
+    Ok(())
 }
 
 /// The data disk behind QEMU's `blkdebug`: reading one of `sectors` fails.

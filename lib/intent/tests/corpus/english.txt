@@ -189,3 +189,11 @@ Write call the bank into Ideas list => -
 Make the text bigger => system.scale(scale=1)
 Zoom out => system.scale(scale=-1)
 How long has the system been running? => system.status(about="uptime")
+# --- import
+import all pictures => exchange.import(kind="pictures")
+Import all my photos => exchange.import(kind="pictures")
+import the texts => exchange.import(kind="texts")
+import all files => exchange.import(kind="all")
+import everything => exchange.import(kind="all")
+import all pictures into Archiv => exchange.import(collection=Archiv, kind="pictures")
+get all pictures from the shared folder => exchange.import(kind="pictures")

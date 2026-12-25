@@ -111,9 +111,15 @@ enum Kind {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Pci {
+    #[serde(default)]
     class: u8,
+    #[serde(default)]
     subclass: u8,
+    #[serde(default)]
     interface: u8,
+    vendor: Option<u16>,
+    #[serde(default)]
+    device: Vec<u16>,
 }
 
 #[derive(Deserialize, Clone, Copy, Default)]
@@ -278,6 +284,8 @@ fn compile_component(
             class: pci.class,
             subclass: pci.subclass,
             interface: pci.interface,
+            vendor: pci.vendor,
+            devices: pci.device.clone(),
         }),
         class: match component.class {
             Class::Deadline => "deadline",

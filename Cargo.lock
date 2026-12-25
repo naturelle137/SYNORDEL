@@ -570,6 +570,7 @@ dependencies = [
 name = "synordel-actions"
 version = "0.1.0"
 dependencies = [
+ "blake3",
  "synordel-action-kit",
  "synordel-contracts",
  "synordel-i18n",
@@ -636,6 +637,7 @@ dependencies = [
 name = "synordel-contracts"
 version = "0.1.0"
 dependencies = [
+ "blake3",
  "synordel-idl",
  "synordel-sys",
 ]
@@ -680,6 +682,15 @@ version = "0.1.0"
 dependencies = [
  "synordel-contracts",
  "synordel-rt",
+]
+
+[[package]]
+name = "synordel-exchange"
+version = "0.1.0"
+dependencies = [
+ "synordel-contracts",
+ "synordel-rt",
+ "synordel-virtio",
 ]
 
 [[package]]
@@ -989,6 +1000,14 @@ dependencies = [
  "synordel-i18n",
  "synordel-ui",
  "unicode-segmentation",
+]
+
+[[package]]
+name = "synordel-virtio"
+version = "0.1.0"
+dependencies = [
+ "synordel-contracts",
+ "synordel-rt",
 ]
 
 [[package]]

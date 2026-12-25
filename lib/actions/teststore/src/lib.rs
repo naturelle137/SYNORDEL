@@ -901,6 +901,10 @@ impl transaction::Server for Changes {
         self.change(|t| t.set_recovery(id(object), recovery))
     }
 
+    async fn set_time(&self, _: &transaction::Context, object: ObjectId, time: i64) -> Reply<()> {
+        self.change(|t| t.set_time(id(object), time))
+    }
+
     async fn commit(&self, _: &transaction::Context) -> Reply<transaction::CommitResult> {
         self.store.engine()?;
         let result = self.take()?.commit().await;

@@ -140,6 +140,8 @@ impl Random {
                 class: random.next() as u8,
                 subclass: random.next() as u8,
                 interface: random.next() as u8,
+                vendor: random.option(|random| random.next() as u16),
+                devices: (0..random.below(3)).map(|_| random.next() as u16).collect(),
             }),
             class: self.text(),
             memory_limit: self.next(),
