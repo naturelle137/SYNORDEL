@@ -83,3 +83,6 @@ Lösche alles außer den Bildern und die drei größten Objekte => -
 Lösche alle Notizen außer Einkauf und die Notizen ohne Schlagwort => -
 Verschiebe die Bilder in Urlaub und die Notizen außer Nirgendwo nach Archiv => -
 Entferne die Bilder in Urlaub aus Reisen => -
+# --- `auch` after a joining word adds nothing (PR 47 review)
+Füge die Bilder in Urlaub und auch die Notizen ohne Schlagwort zu Archiv hinzu => collection.add(collection=Archiv, object=[Apfelkuchen Rezept, Berg, Einkauf, Flight Plan, Ideen, Meer, Packliste, Shopping List, Strömungslehre, Tragflächen, Urlaubsplan])
+Füge die Bilder in Urlaub und so die Notizen ohne Schlagwort zu Archiv hinzu => -

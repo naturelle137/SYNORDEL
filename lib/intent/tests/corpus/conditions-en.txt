@@ -39,3 +39,11 @@ Move Einkauf to Archiv and Ideen to Arbeit => collection.move(collection=Archiv,
 Delete the notes in Arbeit and everything except the pictures => object.discard(object=[Apfelkuchen Rezept, Arbeit, Archiv, Einkauf, Flight Plan, Ideen, Meeting Protokoll, Packliste, Reisen, Rezepte, Shopping List, Steuererklärung 2025, Strömungslehre, Tragflächen, Urlaub, Urlaubsplan])
 Delete everything except the pictures and the three largest objects => -
 Delete all notes except Einkauf and the pictures => -
+# --- `also` after a joining word adds nothing (PR 47 review)
+Add the pictures in Urlaub and also the notes without a tag to the collection Archiv => collection.add(collection=Archiv, object=[Apfelkuchen Rezept, Berg, Einkauf, Flight Plan, Ideen, Meer, Packliste, Shopping List, Strömungslehre, Tragflächen, Urlaubsplan])
+Add the pictures in Urlaub and also the notes without a tag to Archiv => collection.add(collection=Archiv, object=[Apfelkuchen Rezept, Berg, Einkauf, Flight Plan, Ideen, Meer, Packliste, Shopping List, Strömungslehre, Tragflächen, Urlaubsplan])
+Add the pictures in Urlaub and then also the notes without a tag to Archiv => collection.add(collection=Archiv, object=[Apfelkuchen Rezept, Berg, Einkauf, Flight Plan, Ideen, Meer, Packliste, Shopping List, Strömungslehre, Tragflächen, Urlaubsplan])
+Add the pictures in Urlaub then also the notes without a tag to Archiv => -
+Add the pictures in Urlaub. Also the notes without a tag to Archiv => -
+Add the pictures in Urlaub and so the notes without a tag to Archiv => -
+Add the pictures in Urlaub and ok the notes without a tag to Archiv => -

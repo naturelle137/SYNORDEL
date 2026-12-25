@@ -75,6 +75,8 @@ struct Draft {
     excluding: bool,
     /// A free text that has a word of a condition.
     swallowed: Option<String>,
+    /// A free text that only says which objects: `die Bilder`.
+    described: bool,
 }
 
 impl Draft {
@@ -92,6 +94,7 @@ impl Draft {
             conditional: false,
             excluding: false,
             swallowed: None,
+            described: false,
         }
     }
 
@@ -250,6 +253,25 @@ fn without_fillers(text: &str, tokens: &[Token]) -> Vec<Token> {
         // After a colon every word counts.
         let dictated = out.iter().any(|t: &Token| t.is(":"));
         if small && !dictated && token.is_any(FILLERS) && tokens.len() > 1 {
+            continue;
+        }
+        // `und auch die …`, `and also all …` say no more than `und`. Left in,
+        // the part behind would not belong to the list, and the one before
+        // would be read on its own. Before a bare name the word stays: it may
+        // be a second collection to take something from.
+        let described = tokens.get(index + 1).is_some_and(|next| {
+            next.is_any(crate::reference::ARTICLES)
+                || next.is_any(&["alle", "alles", "all", "everything"])
+                || crate::reference::kind_word(next).is_some()
+        });
+        let after = out.last().filter(|before| before.is_any(JOINTS));
+        let sentence = after.is_some_and(|before| before.is_any(&[".", ";"]));
+        if (small || sentence)
+            && !dictated
+            && after.is_some()
+            && token.is_any(&["auch", "also"])
+            && described
+        {
             continue;
         }
         let mut token = token.clone();
@@ -813,8 +835,12 @@ impl Rules<'_> {
                     .iter()
                     .rfind(place)
                     .is_some_and(|later| !inside(later));
-            let unclear =
-                before.excluding || elsewhere || (before.conditional || marked) && !begins;
+            // `Add the pictures in Urlaub and …`: read as writing “the
+            // pictures” down, the verb does not mean objects for what follows.
+            let unclear = before.excluding
+                || before.described
+                || elsewhere
+                || (before.conditional || marked) && !begins;
             if !unclear {
                 out = self.match_all(&longer, before, false, true);
             } else {
@@ -1593,6 +1619,11 @@ impl Rules<'_> {
                 }
                 if !(quoted && slot.len() == 1) && sets::first_marker(slot).is_some() {
                     draft.swallowed = Some(raw(self.goal.text, slot));
+                }
+                if let [first, .., last] = slot {
+                    let article = first.is_any(crate::reference::ARTICLES);
+                    draft.described |= (article || first.is_any(&["alle", "all"]))
+                        && crate::reference::kind_word(last).is_some();
                 }
                 one(draft, Value::Text(raw(self.goal.text, slot)))
             }

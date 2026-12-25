@@ -127,6 +127,16 @@ fn pairs(language: &str, halves: &[&str], verbs: &[(&str, &str, &str)], and: &st
                 }
                 let text = format!("{verb}{first} {and} {second}{rest}");
                 let mut union: BTreeSet<ObjectId> = alone[a].union(&alone[b]).copied().collect();
+                // Before a bare name `also` stays: two steps or a refusal
+                // will do, another action will not.
+                if *second == NAME && and.contains(' ') {
+                    let plans = fixture.read(&fixture.goal(&text, None, language));
+                    let steps = plans.iter().flatten().flat_map(|plan| &plan.steps);
+                    for step in steps.filter(|step| step.action != *action) {
+                        failures.push(format!("{text}: {}", step.action));
+                    }
+                    continue;
+                }
                 if EXCEPT.contains(&a) {
                     if *second != NAME {
                         match selected(&fixture, language, &text) {
@@ -163,10 +173,14 @@ fn pairs(language: &str, halves: &[&str], verbs: &[(&str, &str, &str)], and: &st
 
 #[test]
 fn german() {
-    pairs("de-DE", GERMAN, GERMAN_VERBS, "und");
+    for and in ["und", "und auch"] {
+        pairs("de-DE", GERMAN, GERMAN_VERBS, and);
+    }
 }
 
 #[test]
 fn english() {
-    pairs("en-US", ENGLISH, ENGLISH_VERBS, "and");
+    for and in ["and", "and also"] {
+        pairs("en-US", ENGLISH, ENGLISH_VERBS, and);
+    }
 }
