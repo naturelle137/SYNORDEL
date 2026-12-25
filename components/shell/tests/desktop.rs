@@ -5,12 +5,14 @@ mod common;
 
 use std::time::Duration;
 
-use common::{Setup, World};
+use common::{Setup, World, picture};
 use synordel_appkit::query_all;
-use synordel_contracts::common::{Origin, Property, Value};
+use synordel_contracts::common::{ObjectId, Origin, Property, Value};
 use synordel_contracts::compositor::ShellControl;
 use synordel_contracts::storage::Query;
 use synordel_contracts::storage::object_store::Access;
+use synordel_objects_ui::difference::Change;
+use synordel_objects_ui::draft::Draft;
 use synordel_rt::exec::{block_on, join, yield_now};
 use synordel_rt::time::sleep;
 use synordel_teststore::TestStore;
@@ -755,5 +757,226 @@ fn the_desktop_by_keyboard_only() {
         world.key("ctrl+alt+tab").await;
         world.key("tab").await;
         world.shot("keyboard-bar").await;
+    });
+}
+
+/// What the store keeps of the places and sizes in a context.
+async fn places(world: &World, context: &str) -> Vec<String> {
+    let id = world.object("system/context", context).await.unwrap();
+    let info = world.store.info(id).await.unwrap();
+    let tiles = info.properties.into_iter().find(|p| p.name == "tiles");
+    let Some(Value::Bytes(bytes)) = tiles.map(|p| p.value) else {
+        return Vec::new();
+    };
+    let text = String::from_utf8(bytes).unwrap();
+    text.lines().skip(1).map(String::from).collect()
+}
+
+/// Place and size of the tile of an object, without its identity.
+async fn place(world: &World, context: &str, object: ObjectId) -> String {
+    let id = synordel_appkit::values::object_id(&object);
+    let lines = places(world, context).await;
+    let line = lines.iter().find_map(|line| line.strip_prefix(&id));
+    line.map(|line| line.trim().to_string()).unwrap_or_default()
+}
+
+/// Dragged at a corner, by keyboard and from the menu; taken back like a
+/// movement, and there after the next start.
+#[test]
+fn a_tile_is_resized_and_stays_so() {
+    block_on(async {
+        let world = World::new().await;
+        let context = "Erste Schritte";
+        let note = world.object("text/note", "Willkommen bei Synordel").await;
+        let note = note.unwrap();
+        let is = async |world: &World, wanted: &str| {
+            world
+                .until(wanted, async || {
+                    place(world, context, note).await == wanted
+                })
+                .await;
+        };
+        is(&world, "32 32").await;
+        // Its corner lies at 327, 123 of the screen.
+        world.drag((TILE.0, TILE.1), (TILE.0 + 400, TILE.1)).await;
+        is(&world, "432 32").await;
+        world.drag((726, 122), (726 + 160, 122 + 200)).await;
+        is(&world, "432 32 400 256").await;
+        world.shot("resized").await;
+        world.key("ctrl+z").await;
+        is(&world, "432 32").await;
+        // By keyboard, and no smaller than it was.
+        world.key("ctrl+shift+down").await;
+        is(&world, "432 32 240 64").await;
+        world.key("ctrl+shift+left").await;
+        world.key("ctrl+shift+right").await;
+        is(&world, "432 32 248 64").await;
+        world.key("ctrl+z").await;
+        is(&world, "432 32 240 64").await;
+        // From the menu.
+        world.right_click(600, 96).await;
+        world.shot("size-menu").await;
+        for key in ["down", "down", "down", "down", "right"] {
+            world.key(key).await;
+        }
+        world.shot("size-submenu").await;
+        for key in ["down", "down", "down", "enter"] {
+            world.key(key).await;
+        }
+        is(&world, "432 32 480 360").await;
+        // At the left edge it grows to the left.
+        world.drag((489, 200), (489 - 80, 200)).await;
+        is(&world, "352 32 560 360").await;
+
+        let world = world.reboot().await;
+        is(&world, "352 32 560 360").await;
+        world.shot("resized-after-start").await;
+    });
+}
+
+/// A context with large tiles of everything, and of what could spoil them.
+async fn showcase(store: &TestStore) -> ObjectId {
+    let note = async |name: &str, text: &str| store.add("text/note", name, text).await;
+    let tasks = note(
+        "Umzug",
+        "# Umzug\n- [x] Kisten besorgen\n- [x] Transporter mieten\n- [x] Nachsendeauftrag\n\
+         - [ ] Strom ummelden\n- [ ] Zählerstände ablesen und an den Versorger schicken\n\
+         - [ ] Internet kündigen\n- [ ] Schlüssel übergeben\n- [ ] Ummeldung beim Amt\n\
+         - [ ] Nachbarn einladen",
+    )
+    .await;
+    let formatted = note(
+        "Reisenotizen",
+        "# Rom im Mai\n\n## Ankommen\nDer Zug hält **mitten in der Stadt**, von dort zu Fuß.\n\n\
+         - Forum am Morgen\n- Trastevere am Abend\n1. Karten vorher buchen\n\
+         > Wer früh geht, sieht mehr.\n\n### Merken\nAdresse: `Via della Lungara 45`\n\
+         Ein langer Absatz, der über mehrere Zeilen läuft und am unteren Rand der Kachel \
+         zwischen zwei Zeilen endet, nie mitten in einer.",
+    )
+    .await;
+    let photo = picture(store, "Skizze vom Balkon", [0x22, 0x70, 0x4B]).await;
+    let collection = store.add("system/collection", "Balkon bepflanzen", "").await;
+    for name in ["Einkaufsliste", "Pflanzplan", "Idee für den Balkon", "Kosten"] {
+        let member = note(name, "").await;
+        store.contain(collection, member).await;
+    }
+    let huge = note("Protokoll", &"Zeile ohne Ende. ".repeat(200_000)).await;
+    let client = store.client();
+    let raw = async |kind: &str, name: &str, data: &[u8]| {
+        let origin = Origin::User;
+        let created = client.create(kind, name, data, &[], origin, "test");
+        created.await.unwrap().id
+    };
+    let broken = raw("image/png", "Kaputtes Bild", b"\x89PNG\r\n\x1a\nnonsense").await;
+    let binary = raw("text/plain", "Kein Text", &[0xFF, 0xFE, 0, 1, 2, 3]).await;
+    let small = note("Kleine Kachel", "Unverändert.").await;
+    let tiles = [
+        (tasks, "32 32 360 296"),
+        (formatted, "416 32 360 296"),
+        (photo, "800 32 384 296"),
+        (collection, "32 352 320 208"),
+        (broken, "376 352 264 160"),
+        (huge, "664 352 264 208"),
+        (small, "952 352"),
+        (binary, "376 536 264 160"),
+    ];
+    let mut lines = String::from("1");
+    for (object, at) in tiles {
+        let id = synordel_appkit::values::object_id(&object);
+        lines += &format!("\n{id} {at}");
+    }
+    let property = |name: &str, value| Property {
+        name: name.into(),
+        value,
+    };
+    let properties = [
+        property("tiles", Value::Bytes(lines.into_bytes())),
+        property("active", Value::Time(i64::MAX)),
+    ];
+    let (client, origin) = (store.client(), Origin::User);
+    let kind = "system/context";
+    let created = client.create(kind, "Schaufenster", &[], &properties, origin, "test");
+    let context = created.await.unwrap().id;
+    for (object, _) in tiles {
+        store.contain(context, object).await;
+    }
+    tasks
+}
+
+/// Pictures of the large tiles in both looks and languages, at both sizes and
+/// scales.
+#[test]
+fn large_tiles_show_what_is_in_their_objects() {
+    block_on(async {
+        let text = |value: &str| Value::Text(value.into());
+        let cases = [
+            ("large-de-dark", 1280, 800, "dark", "de-DE", 100),
+            ("large-de-dark-1600", 1600, 1000, "dark", "de-DE", 100),
+            ("large-de-light", 1280, 800, "light", "de-DE", 100),
+            ("large-en-light", 1280, 800, "light", "en-US", 100),
+            ("large-de-dark-200", 1280, 800, "dark", "de-DE", 200),
+            ("large-de-dark-1600-200", 1600, 1000, "dark", "de-DE", 200),
+        ];
+        for (name, width, height, theme, language, scale) in cases {
+            let store = TestStore::new().await;
+            showcase(&store).await;
+            let setup = Setup {
+                width,
+                height,
+                greeted: false,
+                settings: vec![
+                    ("appearance.theme", text(theme)),
+                    ("general.locale", text(language)),
+                    ("appearance.scale", Value::Int(scale)),
+                ],
+            };
+            let world = World::on(store, setup).await;
+            world.shot(name).await;
+        }
+    });
+}
+
+/// What is typed into a note is on its tile without a version of it.
+#[test]
+fn a_draft_is_on_the_tile_at_once() {
+    block_on(async {
+        let store = TestStore::new().await;
+        let tasks = showcase(&store).await;
+        let setup = Setup {
+            greeted: false,
+            ..Setup::default()
+        };
+        let world = World::on(store, setup).await;
+        world.settle().await;
+        let head = world.store.info(tasks).await.unwrap().head;
+        // The tile of the note, below its name.
+        let tile = |world: &World| {
+            let rows = (130..360).flat_map(|y| (100..448).map(move |x| (x, y)));
+            rows.map(|(x, y)| world.screen.at(x, y)).collect::<Vec<u32>>()
+        };
+        let before = tile(&world);
+        let draft = Draft {
+            base: head,
+            change: Change {
+                range: 0..0,
+                text: "- [ ] Gerade getippt\n".into(),
+            },
+        };
+        let access = Access {
+            write: true,
+            ..Access::default()
+        };
+        let client = world.store.client();
+        let opened = client.open(tasks, access, "note").await.unwrap();
+        let opened = opened.into_client();
+        let start = std::time::Instant::now();
+        opened.set_property(&draft.property()).await.unwrap();
+        world
+            .until("the typed task", async || tile(&world) != before)
+            .await;
+        let taken = start.elapsed();
+        assert!(taken < Duration::from_secs(1), "{taken:?}");
+        world.shot("draft-on-tile").await;
+        assert_eq!(world.store.info(tasks).await.unwrap().head, head);
     });
 }

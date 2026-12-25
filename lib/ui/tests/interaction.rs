@@ -731,3 +731,179 @@ fn closing_ends_the_application() {
     s.input(Input::CloseRequested);
     assert!(s.closed);
 }
+
+// ---- the field: tiles that are resized ---------------------------------------
+
+struct Board {
+    tiles: Vec<Bounds>,
+    pan: (i32, i32),
+    opened: u32,
+}
+
+#[derive(Clone)]
+enum Act {
+    Select(Vec<u64>),
+    Move(Vec<(u64, i32, i32)>),
+    Resize(Vec<Bounds>),
+    View((i32, i32)),
+    Open,
+}
+
+/// Tiles of this height and more show a text.
+const WITH_TEXT: i32 = 100;
+
+impl App for Board {
+    type Message = Act;
+
+    fn view(&self, _: &Cx) -> Element<Act> {
+        let text: Rc<str> = (0..60).map(|n| format!("Zeile {n}\n")).collect::<String>().into();
+        let tiles = self.tiles.iter().map(|&(id, x, y, w, h)| {
+            let content: Element<Act> = match h >= WITH_TEXT {
+                true => excerpt(text.clone()).into(),
+                false => synordel_ui::text(format!("Kachel {id}")).into(),
+            };
+            Tile::custom(id, (x, y), (w, h), format!("Kachel {id}"), content)
+        });
+        let selected: Vec<u64> = vec![1];
+        synordel_ui::field(tiles)
+            .selected(&selected)
+            .on_select(Act::Select)
+            .on_move(Act::Move)
+            .on_resize((240, 56), (640, 480), Act::Resize)
+            .on_view(Act::View)
+            .on_activate(|_| Act::Open)
+            .autofocus()
+            .into()
+    }
+
+    fn update(&mut self, message: Act, _: &Cx) -> Task<Act> {
+        match message {
+            Act::Select(_) => {}
+            Act::Move(moved) => {
+                for (id, x, y) in moved {
+                    let tile = self.tiles.iter_mut().find(|t| t.0 == id).unwrap();
+                    (tile.1, tile.2) = (x, y);
+                }
+            }
+            Act::Resize(resized) => {
+                for new in resized {
+                    *self.tiles.iter_mut().find(|t| t.0 == new.0).unwrap() = new;
+                }
+            }
+            Act::View(pan) => self.pan = pan,
+            Act::Open => self.opened += 1,
+        }
+        Task::none()
+    }
+}
+
+fn board(tiles: Vec<Bounds>) -> Stage<Board> {
+    let setup = Setup {
+        width: 800,
+        height: 600,
+        ..Setup::default()
+    };
+    Stage::new(
+        Board {
+            tiles,
+            pan: (0, 0),
+            opened: 0,
+        },
+        setup,
+    )
+}
+
+#[test]
+fn a_tile_is_resized_at_its_edges_in_steps_of_the_grid() {
+    let mut s = board(vec![(1, 80, 80, 240, 56)]);
+    let tile = |s: &Stage<Board>| s.app().tiles[0];
+    // Right and lower corner.
+    s.drag((318, 134), (318 + 83, 134 + 101));
+    assert_eq!(tile(&s), (1, 80, 80, 320, 160));
+    assert_eq!(s.app().pan, (0, 0));
+    // The left edge moves the corner, the right side stays.
+    s.drag((81, 160), (41, 160));
+    assert_eq!(tile(&s), (1, 40, 80, 360, 160));
+    // The upper one, and no smaller than the smallest.
+    s.drag((200, 81), (200, 400));
+    assert_eq!(tile(&s), (1, 40, 184, 360, 56));
+    // No larger than the largest.
+    s.drag((398, 238), (790, 599));
+    assert_eq!(tile(&s), (1, 40, 184, 640, 416));
+    // The middle still moves, and two clicks at the edge still open.
+    s.drag((300, 300), (308, 292));
+    assert_eq!(tile(&s), (1, 48, 176, 640, 416));
+    s.move_to(50, 300);
+    assert_eq!(s.cursor, Cursor::ResizeHorizontal);
+    s.click_here(PointerButton::Left, 2);
+    assert_eq!(s.app().opened, 1);
+}
+
+#[test]
+fn a_tile_is_resized_with_the_keyboard() {
+    let mut s = board(vec![(1, 80, 80, 240, 56)]);
+    s.keys("Ctrl+Shift+Down");
+    s.keys("Ctrl+Shift+Right");
+    s.keys("Ctrl+Shift+Right");
+    s.keys("Ctrl+Shift+Left");
+    s.keys("Ctrl+Shift+Left");
+    s.keys("Ctrl+Shift+Left");
+    s.keys("Ctrl+Shift+Up");
+    s.keys("Ctrl+Shift+Up");
+    assert_eq!(s.app().tiles[0], (1, 80, 80, 240, 56));
+    s.keys("Ctrl+Shift+Down");
+    s.keys("Ctrl+Right");
+    assert_eq!(s.app().tiles[0], (1, 88, 80, 240, 64));
+}
+
+#[test]
+fn the_application_learns_how_far_the_field_has_moved() {
+    let mut s = board(vec![(1, 80, 80, 240, 56), (2, 80, 1200, 240, 56)]);
+    s.move_to(600, 300);
+    s.wheel(-3);
+    s.rest();
+    assert!(s.app().pan.1 < 0, "{:?}", s.app().pan);
+}
+
+/// Moving, resizing and scrolling among a hundred tiles shapes no text anew.
+#[test]
+fn many_large_tiles_are_not_laid_out_again() {
+    let tiles = (0..100).map(|n| {
+        let (column, row) = (n % 4, n / 4);
+        let height = if n % 3 == 0 { 144 } else { 56 };
+        (n as u64 + 1, 16 + column * 256, 16 + row * 160, 240, height)
+    });
+    let mut s = board(tiles.collect());
+    let shaped = s.ui.stats().texts;
+    s.drag((100, 100), (180, 140));
+    s.keys("Ctrl+Shift+Down");
+    assert!(s.ui.stats().texts - shaped < 40, "{}", s.ui.stats().texts - shaped);
+    s.wheel(2);
+    s.rest();
+    s.wheel(-2);
+    s.rest();
+    let back = s.ui.stats().texts;
+    s.wheel(2);
+    s.rest();
+    assert_eq!(s.ui.stats().texts, back);
+}
+
+/// An excerpt ends between two lines.
+#[test]
+fn an_excerpt_never_cuts_a_line() {
+    let height_of = |height: i32| {
+        let s = board(vec![(1, 80, 80, 240, height)]);
+        let image = s.image();
+        let pixel = |x: u32, y: u32| image.pixels()[(y * image.width() + x) as usize];
+        let ground = pixel(300, 80 + height as u32 - 4);
+        let painted = |y: &u32| (90..300).any(|x| pixel(x, *y) != ground);
+        (80..80 + height as u32 - 2).rev().find(painted).unwrap()
+    };
+    // The last line is the same one while the next does not fit whole.
+    // Lines of 18: the ninth would end at 162.
+    let last = height_of(150);
+    for height in 151..162 {
+        assert_eq!(height_of(height), last, "{height}");
+    }
+    assert!(height_of(166) > last);
+}

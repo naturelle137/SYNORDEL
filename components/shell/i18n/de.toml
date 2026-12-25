@@ -66,6 +66,7 @@ volatile = "Objekte liegen nur im Arbeitsspeicher"
 power = "Ausschalten und neu starten"
 
 [menu]
+size = "Größe"
 open = "Öffnen"
 rename = "Umbenennen …"
 more = "Weitere Aktionen"
@@ -269,3 +270,15 @@ state = "Zustand"
 address = "Adresse"
 time = "Uhr"
 open = "Netzwerk einstellen"
+
+[size]
+small = "Klein"
+medium = "Mittel"
+large = "Groß"
+
+[tasks]
+done = "{done} von {total} erledigt"
+
+[preview]
+failed = "Keine Vorschau"
+empty = "Noch leer"

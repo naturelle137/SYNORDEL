@@ -9,14 +9,15 @@ use synordel_appkit::contracts::common::ObjectId;
 use synordel_appkit::contracts::storage::{ObjectInfo, Relation};
 use synordel_appkit::ui::*;
 use synordel_appkit::{ActionPrompt, actions_for, glyph};
+use synordel_objects_ui::markup;
 
 use super::{BAR, RAIL, key};
-use crate::arrange::{HEIGHT, WIDTH};
+use crate::arrange::{HEIGHT, LARGEST, SMALLEST};
 use crate::contexts::{direction, relation_name};
 use crate::goal::{NEW_COLLECTION, NEW_NOTE};
 use crate::layout::Tile as Place;
 use crate::offers::{HIDE, SHOW, object_argument};
-use crate::previews;
+use crate::previews::{self, Content, Preview};
 use crate::shell::Shell;
 use crate::state::{Anchor, Opening, State};
 use crate::texts::Texts;
@@ -28,10 +29,13 @@ const DISCARD: &str = "object.discard";
 const RELATED: usize = 12;
 /// Movements that can be taken back.
 const MOVES: usize = 50;
+/// Sizes the menu offers.
+const MEDIUM: (i32, i32) = (320, 208);
+const LARGE: (i32, i32) = (480, 360);
 
 struct Move {
     context: ObjectId,
-    before: Vec<(ObjectId, i32, i32)>,
+    before: Vec<Place>,
     time: i64,
 }
 
@@ -49,6 +53,11 @@ pub enum Message {
     Minute,
     Select(Vec<u64>),
     Move(Vec<(u64, i32, i32)>),
+    Resize(Vec<Bounds>),
+    /// A size for all selected tiles.
+    Size((i32, i32)),
+    /// The plane has been moved.
+    View((i32, i32)),
     Open(u64),
     Relations(Vec<ObjectId>, Vec<Relation>),
     /// An action on one object.
@@ -166,6 +175,34 @@ impl Plane {
         }
     }
 
+    /// Gives tiles of the current context new places or sizes, to be taken
+    /// back like any movement.
+    fn change_tiles(&mut self, time: i64, change: impl Fn(&Place) -> Option<Place>) {
+        let (context, before, after) = {
+            let state = self.shell.state.borrow();
+            let Some(context) = state.current() else {
+                return;
+            };
+            let changed = context.tiles.iter().filter_map(|tile| {
+                let new = change(tile).filter(|new| new != tile)?;
+                Some((*tile, new))
+            });
+            let (before, after): (Vec<Place>, Vec<Place>) = changed.unzip();
+            (context.id, before, after)
+        };
+        if after.is_empty() {
+            return;
+        }
+        self.moves.push(Move {
+            context,
+            before,
+            time,
+        });
+        let old = self.moves.len().saturating_sub(MOVES);
+        self.moves.drain(..old);
+        self.shell.place(&after);
+    }
+
     fn rename(&self, id: Option<ObjectId>) {
         let found = {
             let state = self.shell.state.borrow();
@@ -178,8 +215,10 @@ impl Plane {
                 let place = context.tiles.iter().find(|tile| tile.object == id)?;
                 let name = context.member(id)?.name.clone();
                 let px = |v: i32| v * state.preferences.scale as i32 / 100;
-                let below = place.y + HEIGHT + BAR;
-                Some((id, name, Anchor::At(px(place.x + RAIL), px(below) + 4)))
+                // Below the line with the name.
+                let below = place.y + state.pan.1 + HEIGHT + BAR;
+                let left = place.x + state.pan.0 + RAIL;
+                Some((id, name, Anchor::At(px(left), px(below) + 4)))
             })
         };
         if let Some((id, name, anchor)) = found {
@@ -188,8 +227,89 @@ impl Plane {
     }
 }
 
+/// One object on the plane. The smallest tile is a line with its name; a
+/// higher one shows what is in it below that.
+fn tile(
+    place: &Place,
+    info: &ObjectInfo,
+    time: String,
+    preview: Option<&Preview>,
+    t: &Texts,
+) -> Tile<Message> {
+    let (id, at, name) = (key(&info.id), (place.x, place.y), info.name.as_str());
+    let content = preview.map(|preview| &preview.content);
+    let shows = previews::shows_content(place.size(), &info.kind);
+    let header = match content {
+        Some(Content::Picture(picture)) if !shows => picture_row(picture, name, time),
+        _ if !shows => {
+            let tile = Tile::new(id, at, glyph(&info.kind), name, time);
+            return tile.size(place.width, place.height);
+        }
+        _ => row![
+            icon(glyph(&info.kind)).size(24).two_tone(),
+            col![text(name).role(TextRole::Label), text(time).secondary()]
+                .element()
+                .grow(1),
+        ]
+        .gap(12)
+        .padding_each(12, 0, 12, 0),
+    };
+    let whole = match content.filter(|_| shows) {
+        Some(content) => col![header.height(HEIGHT), body(content, t).grow(1)].into(),
+        None => header,
+    };
+    Tile::custom(id, at, place.size(), name, whole)
+}
+
+/// What a larger tile says about its object.
+fn body(content: &Content, t: &Texts) -> Element<Message> {
+    let hint = |words: String| {
+        let words = text(words).secondary().wrap();
+        col![words].padding_each(12, 4, 12, 8)
+    };
+    match content {
+        Content::Picture(picture) => whole_picture(picture),
+        Content::Note { text: body, tasks } => {
+            let done = tasks.map(|(done, all)| {
+                let words = t.tasks_done(done, all);
+                text(words).role(TextRole::SmallLabel).secondary()
+            });
+            let body = excerpt(body.clone()).styled(markup::styles);
+            col![]
+                .push_some(done)
+                .push(body.element().grow(1))
+                .gap(4)
+                .padding_each(12, 4, 12, 8)
+        }
+        Content::Members(names) if names.is_empty() => hint(t.preview_empty().into()),
+        Content::Members(names) => {
+            let list = excerpt(names.clone()).styled(|line| {
+                let mut marks = markup::styles("- ");
+                marks.retain(|mark| mark.sign.is_some() && line.len() >= mark.range.end);
+                marks
+            });
+            col![list.element().grow(1)].padding_each(12, 4, 12, 8)
+        }
+        Content::Failed => hint(t.preview_failed().into()),
+    }
+}
+
+/// The picture as large as it goes, all of it.
+fn whole_picture(picture: &Picture) -> Element<Message> {
+    let picture = picture.clone();
+    let shown = custom(move |cx| {
+        let area = cx.area();
+        let (w, h) = (picture.width() as f32, picture.height() as f32);
+        let factor = (area.w as f32 / w).min(area.h as f32 / h);
+        let (w, h) = ((w * factor + 0.5) as i32, (h * factor + 0.5) as i32);
+        let to = gfx::Rect::new((area.w - w) / 2, (area.h - h) / 2, w, h);
+        cx.picture(&picture, to);
+    });
+    col![shown.element().grow(1)].padding_each(8, 0, 8, 8)
+}
+
 /// An image shows what is on it instead of a symbol.
-fn picture_tile(picture: &Picture, name: &str, detail: String) -> Element<Message> {
+fn picture_row(picture: &Picture, name: &str, detail: String) -> Element<Message> {
     let picture = picture.clone();
     let small = custom(move |cx| {
         let area = cx.area();
@@ -255,6 +375,8 @@ pub fn menu(state: &State, t: &Texts) -> Menu<Message> {
         [one] => object_menu(&state.actions, one, t),
         many => Menu::new()
             .heading(t.menu_selected(many.len() as i64))
+            .submenu(t.menu_size(), size_menu(t))
+            .icon("field-view")
             .item(t.menu_hide(), Message::All(HIDE))
             .icon("minus")
             .item(t.menu_discard(), Message::All(DISCARD))
@@ -304,12 +426,21 @@ fn object_menu(actions: &[ActionDescriptor], object: &ObjectInfo, t: &Texts) -> 
         Some(_) => menu.submenu(t.menu_more(), more).icon("more"),
         None => menu,
     };
-    menu.separator()
+    menu.submenu(t.menu_size(), size_menu(t))
+        .icon("field-view")
+        .separator()
         .item(t.menu_hide(), send(HIDE))
         .icon("minus")
         .item(label(DISCARD), send(DISCARD))
         .icon("recovery")
         .shortcut(Shortcut::key(Key::Delete))
+}
+
+fn size_menu(t: &Texts) -> Menu<Message> {
+    Menu::new()
+        .item(t.size_small(), Message::Size(SMALLEST))
+        .item(t.size_medium(), Message::Size(MEDIUM))
+        .item(t.size_large(), Message::Size(LARGE))
 }
 
 fn plane_menu(t: &Texts, count: usize) -> Menu<Message> {
@@ -353,15 +484,8 @@ impl App for Plane {
         let tile = |place: &Place| {
             let info = context.member(place.object)?;
             let time = cx.locale.relative(info.modified, cx.now);
-            let (id, at, name) = (key(&info.id), (place.x, place.y), info.name.as_str());
             let preview = state.previews.get(&info.id);
-            Some(match preview.and_then(|(_, picture)| picture.as_ref()) {
-                Some(picture) => {
-                    let content = picture_tile(picture, name, time);
-                    Tile::custom(id, at, (WIDTH, HEIGHT), name, content)
-                }
-                None => Tile::new(id, at, glyph(&info.kind), name, time).size(WIDTH, HEIGHT),
-            })
+            Some(tile(place, info, time, preview, &t))
         };
         let tiles: Vec<Tile<Message>> = context.tiles.iter().filter_map(tile).collect();
         let is_empty = tiles.is_empty();
@@ -372,6 +496,8 @@ impl App for Plane {
             .label(context.name.as_str())
             .on_select(Message::Select)
             .on_move(Message::Move)
+            .on_resize(SMALLEST, LARGEST, Message::Resize)
+            .on_view(Message::View)
             .on_activate(Message::Open)
             .autofocus()
             .on_context_menu(Message::Menu)
@@ -387,6 +513,7 @@ impl App for Plane {
     fn update(&mut self, message: Message, cx: &Cx) -> Task<Message> {
         if self.shell.state.borrow().plane != (cx.width, cx.height) {
             self.shell.state.borrow_mut().plane = (cx.width, cx.height);
+            self.shell.load_previews();
         }
         let shell = self.shell.clone();
         match message {
@@ -419,23 +546,42 @@ impl App for Plane {
                     .into_iter()
                     .filter_map(|(key, x, y)| Some((shell.member_by_key(key)?.id, x, y)))
                     .collect();
-                let before = {
-                    let state = shell.state.borrow();
-                    state.current().map(|context| Move {
-                        context: context.id,
-                        before: context
-                            .tiles
-                            .iter()
-                            .filter(|tile| moved.iter().any(|(id, ..)| *id == tile.object))
-                            .map(|tile| (tile.object, tile.x, tile.y))
-                            .collect(),
-                        time: cx.now,
+                self.change_tiles(cx.now, |tile| {
+                    let found = moved.iter().find(|(id, ..)| *id == tile.object);
+                    found.map(|&(_, x, y)| Place { x, y, ..*tile })
+                });
+            }
+            Message::Resize(bounds) => {
+                let resized: Vec<Place> = bounds
+                    .into_iter()
+                    .filter_map(|(key, x, y, width, height)| {
+                        let object = shell.member_by_key(key)?.id;
+                        Some(Place {
+                            object,
+                            x,
+                            y,
+                            width,
+                            height,
+                        })
                     })
-                };
-                self.moves.extend(before);
-                let old = self.moves.len().saturating_sub(MOVES);
-                self.moves.drain(..old);
-                shell.place(&moved);
+                    .collect();
+                self.change_tiles(cx.now, |tile| {
+                    resized.iter().find(|new| new.object == tile.object).copied()
+                });
+            }
+            Message::Size((width, height)) => {
+                let selected = shell.state.borrow().selected.clone();
+                self.change_tiles(cx.now, |tile| {
+                    selected.contains(&tile.object).then(|| Place {
+                        width,
+                        height,
+                        ..*tile
+                    })
+                });
+            }
+            Message::View(pan) => {
+                shell.state.borrow_mut().pan = pan;
+                shell.load_previews();
             }
             Message::Open(key) => {
                 if let Some(info) = shell.member_by_key(key) {
@@ -470,7 +616,7 @@ impl App for Plane {
                     let state = shell.state.borrow();
                     state.current().map(|context| Move {
                         context: context.id,
-                        before: context.tiles.iter().map(|t| (t.object, t.x, t.y)).collect(),
+                        before: context.tiles.clone(),
                         time: cx.now,
                     })
                 };

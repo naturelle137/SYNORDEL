@@ -1009,7 +1009,7 @@ pub async fn fill(store: &TestStore) {
 }
 
 /// A picture with a frame of one colour, 320 x 200.
-async fn picture(store: &TestStore, name: &str, color: [u8; 3]) -> ObjectId {
+pub async fn picture(store: &TestStore, name: &str, color: [u8; 3]) -> ObjectId {
     let (width, height) = (320, 200);
     let inside = |x: u32, y: u32| (40..280).contains(&x) && (30..170).contains(&y);
     let mut pixels = Vec::new();
