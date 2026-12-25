@@ -742,7 +742,7 @@ struct Board {
 
 #[derive(Clone)]
 enum Act {
-    Select(Vec<u64>),
+    Select,
     Move(Vec<(u64, i32, i32)>),
     Resize(Vec<Bounds>),
     View((i32, i32)),
@@ -770,18 +770,17 @@ impl App for Board {
         let selected: Vec<u64> = vec![1];
         synordel_ui::field(tiles)
             .selected(&selected)
-            .on_select(Act::Select)
+            .on_select(|_| Act::Select)
             .on_move(Act::Move)
             .on_resize((240, 56), (640, 480), Act::Resize)
             .on_view(Act::View)
             .on_activate(|_| Act::Open)
             .autofocus()
-            .into()
     }
 
     fn update(&mut self, message: Act, _: &Cx) -> Task<Act> {
         match message {
-            Act::Select(_) => {}
+            Act::Select => {}
             Act::Move(moved) => {
                 for (id, x, y) in moved {
                     let tile = self.tiles.iter_mut().find(|t| t.0 == id).unwrap();

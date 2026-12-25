@@ -575,7 +575,7 @@ impl App for Plane {
             Message::Size((width, height)) => {
                 let selected = shell.state.borrow().selected.clone();
                 self.change_tiles(cx.now, |tile| {
-                    selected.contains(&tile.object).then(|| Place {
+                    selected.contains(&tile.object).then_some(Place {
                         width,
                         height,
                         ..*tile
