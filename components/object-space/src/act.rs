@@ -17,6 +17,7 @@ use crate::library::CONTAINS;
 
 const AUTHOR: &str = "object-space";
 pub const ERASE: &str = "object.erase";
+pub const EXPORT: &str = "exchange.export";
 
 pub fn property(name: &str, value: Value) -> Property {
     Property {
@@ -118,7 +119,11 @@ pub async fn call(link: &Link<Actions>, call: Call, locale: Locale) -> Done {
             }
         }
         // The user has just said no, and knows it.
-        Err(CallError::Service(ActionError::Denied)) if call.action == ERASE => Done::Refused,
+        Err(CallError::Service(ActionError::Denied))
+            if call.action == ERASE || call.action == EXPORT =>
+        {
+            Done::Refused
+        }
         Err(error @ CallError::Service(_)) => {
             let reason = actions.reason().await.unwrap_or_default();
             Done::Failed(match reason.is_empty() {

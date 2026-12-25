@@ -14,7 +14,7 @@ use synordel_objects_ui::places::key;
 use super::words::{place_icon, place_name};
 use crate::library::{COLLECTION, CONTEXT, Library};
 use crate::place::{Kind, Place, compare_names};
-use crate::space::{Message, ObjectSpace, RECOVERY_TARGET};
+use crate::space::{EXPORT_TARGET, IMPORT_TARGET, Message, ObjectSpace, RECOVERY_TARGET};
 use crate::texts::Texts;
 
 /// Collections in collections that are shown below each other.
@@ -127,6 +127,7 @@ pub fn view(space: &ObjectSpace, cx: &Cx) -> Element<Message> {
     let selection = current.map_or_else(Selection::none, Selection::single);
     let (rows, drag) = (entries.clone(), space.drag.clone());
     let locale = cx.locale;
+    let outside = space.place == Place::Exchange;
     let names = entries.clone();
     list(entries.len(), move |row| match &rows[row.index] {
         Entry::Heading(name) => row![
@@ -160,6 +161,9 @@ pub fn view(space: &ObjectSpace, cx: &Cx) -> Element<Message> {
             match place {
                 Place::In(id) => drag::target(&drag, key(id), content),
                 Place::Recovery => drag::target(&drag, RECOVERY_TARGET, content),
+                Place::Exchange => drag::target(&drag, EXPORT_TARGET, content),
+                // Only files of the folder have a use for it.
+                Place::All if outside => drag::target(&drag, IMPORT_TARGET, content),
                 _ => content,
             }
         }

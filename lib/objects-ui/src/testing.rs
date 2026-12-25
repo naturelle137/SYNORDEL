@@ -46,15 +46,26 @@ pub struct System {
 
 impl System {
     pub async fn new() -> System {
-        System::build(None).await
+        System::build(None, None).await
     }
 
     /// A system whose host shares a folder, served by `provider`.
     pub async fn sharing(provider: impl Fn(Channel) + 'static) -> System {
-        System::build(Some(Rc::new(provider))).await
+        System::build(Some(Rc::new(provider)), None).await
     }
 
-    async fn build(exchange: Option<Rc<dyn Fn(Channel)>>) -> System {
+    /// The same with the write side of the folder.
+    pub async fn sharing_both(
+        provider: impl Fn(Channel) + 'static,
+        writer: impl Fn(Channel) + 'static,
+    ) -> System {
+        System::build(Some(Rc::new(provider)), Some(Rc::new(writer))).await
+    }
+
+    async fn build(
+        exchange: Option<Rc<dyn Fn(Channel)>>,
+        writer: Option<Rc<dyn Fn(Channel)>>,
+    ) -> System {
         let store = TestStore::new().await;
         let manager = Manager::default();
         let settings = Builder::new()
@@ -64,6 +75,9 @@ impl System {
         let mut actions = Builder::new().connection("storage", store.provider());
         if let Some(provider) = exchange.clone() {
             actions = actions.connection("exchange", move |channel| provider(channel));
+        }
+        if let Some(provider) = writer {
+            actions = actions.connection("exchange-write", move |channel| provider(channel));
         }
         let actions = actions
             .connection("components", manager.provider())

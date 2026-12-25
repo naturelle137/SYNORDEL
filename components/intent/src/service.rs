@@ -32,6 +32,8 @@ const PLAN_VALID: Duration = Duration::from_secs(600);
 const RUN_LIMIT: Duration = Duration::from_secs(300);
 /// The action whose preview depends on what is outside of the store.
 const OUTSIDE: &str = "exchange.import";
+/// The action that writes there, irreversible if it replaces something.
+const EXPORT: &str = "exchange.export";
 /// Confidence below the one at which the desktop runs a plan unshown.
 const SHOWN: u32 = 89;
 /// Longer goals are refused.
@@ -140,19 +142,26 @@ impl Client {
     }
 
     /// Steps about something outside of the store get their sentence from the
-    /// action service, which can look there: how many files, how large. Such a
-    /// plan is shown before it runs.
+    /// action service, which can look there: how many files, how large, or
+    /// which ones would be replaced. Such a plan is shown before it runs.
     async fn describe_outside(&self, plan: &mut Proposal) {
-        let outside = |step: &Step| step.action == OUTSIDE;
+        let outside = |step: &Step| step.action == OUTSIDE || step.action == EXPORT;
         if !plan.steps.iter().any(outside) {
             return;
         }
-        plan.confidence = plan.confidence.min(SHOWN);
         let Ok(actions) = self.hub.actions.client().await else {
             return;
         };
         let _ = actions.set_locale(self.locale().language.code());
         for step in plan.steps.iter_mut().filter(|step| outside(step)) {
+            if step.action == EXPORT {
+                let effect = actions.effect(&step.action, &step.arguments).await;
+                if effect != Ok(Effect::Irreversible) {
+                    continue;
+                }
+                step.effect = Effect::Irreversible;
+            }
+            plan.confidence = plan.confidence.min(SHOWN);
             let sentence = match actions.preview(&step.action, &step.arguments).await {
                 Ok(sentence) => sentence,
                 // Why it cannot be done, such as that there is no folder.
@@ -319,7 +328,9 @@ impl Client {
             let gone = match (step.effect, *token) {
                 (Effect::Observe, _) => true,
                 // Nothing had to be changed.
-                (Effect::Reversible, 0) => true,
+                // Files that were written stay.
+                (Effect::Reversible, 0) if step.action != EXPORT => true,
+                (Effect::Reversible, 0) => false,
                 (Effect::Irreversible, _) => false,
                 (_, token) => actions.undo(token).await.is_ok(),
             };

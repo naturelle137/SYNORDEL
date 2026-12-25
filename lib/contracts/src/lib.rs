@@ -37,6 +37,10 @@ pub const DOCUMENT_WRITE: u32 = 1;
 /// Largest file of the exchange folder that becomes an object.
 pub const LARGEST_IMPORT: u64 = 64 << 20;
 
+/// A file of the exchange folder that ends like this holds what the files of an
+/// export cannot say: names, kinds, tags, relations and times.
+pub const SIDE_ENDING: &str = ".synordel.toml";
+
 /// Bytes of one mark in the argument `marks` of `exchange.import`.
 pub const IMPORT_MARK: usize = 16;
 

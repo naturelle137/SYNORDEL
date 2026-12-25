@@ -353,3 +353,41 @@ fn an_import_names_number_and_size_before_it_runs() {
         assert!(left.iter().all(|object| object.recovery));
     });
 }
+
+#[test]
+fn an_export_that_overwrites_is_shown_and_needs_the_users_word() {
+    block_on(async {
+        let system = Whole::start().await;
+        system.desk.store.add("text/note", "Liste", "meine").await;
+        let goal = "Exportiere Liste";
+
+        // Nothing is there: an ordinary plan.
+        let plan = system.plan(goal, None).await;
+        assert_eq!(plan.max_effect, Effect::Reversible);
+
+        system.desk.folder.put("Liste.md", b"theirs");
+        let plan = system.plan(goal, None).await;
+        assert_eq!(plan.max_effect, Effect::Irreversible);
+        assert!(plan.confidence <= 89);
+        assert!(
+            plan.understanding.contains("„Liste.md“"),
+            "{}",
+            plan.understanding
+        );
+        let error = system.client.execute(plan.id).await.unwrap_err();
+        assert_eq!(error.service(), Some(IntentError::Denied));
+        assert_eq!(system.desk.folder.text("Liste.md"), "theirs");
+
+        let plan = system.plan(goal, None).await;
+        let step = &plan.steps[0];
+        let consent = system.desk.consent();
+        let token = consent.grant(&step.action, &step.arguments).await.unwrap();
+        let result = system
+            .client
+            .execute_with_consent(plan.id, &[token])
+            .await
+            .unwrap();
+        assert_eq!(result.failed, None);
+        assert_eq!(system.desk.folder.text("Liste.md"), "meine");
+    });
+}

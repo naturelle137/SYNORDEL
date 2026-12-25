@@ -11,7 +11,7 @@ use core::fmt::Write;
 use synordel_contracts::common::ObjectId;
 
 /// A file that ends like this describes the files beside and below it.
-pub const ENDING: &str = ".synordel.toml";
+pub use synordel_contracts::SIDE_ENDING as ENDING;
 /// Largest side file that is read.
 pub const LARGEST: u64 = 8 << 20;
 const VERSION: i64 = 1;

@@ -2,8 +2,10 @@
 
 use alloc::string::String;
 
+use synordel_appkit::contracts::SIDE_ENDING;
 use synordel_appkit::contracts::exchange::exchange::{Problem, SharedFile};
 use synordel_appkit::ui::*;
+use synordel_objects_ui::drag;
 
 use super::center_width;
 use crate::exchange::{Listing, can_be_imported};
@@ -43,9 +45,12 @@ fn heading(space: &ObjectSpace, cx: &Cx) -> Element<Message> {
     let chosen = space.outside.selection.len();
     let count = space.outside.files().len() as i64;
     let importable = space.outside.importable();
-    let size = importable.iter().map(|file| file.size).sum();
+    // Side files go along, they are not counted.
+    let files = importable.iter().filter(|file| !is_side(&file.path));
+    let counted = files.clone().count() as i64;
+    let size = files.map(|file| file.size).sum();
     let import = (!importable.is_empty()).then(|| {
-        let (count, size) = (importable.len() as i64, cx.locale.size(size));
+        let (count, size) = (counted, cx.locale.size(size));
         let label = match chosen {
             0 => t.exchange_import_all(count, size),
             _ => t.exchange_import(count, size),
@@ -109,6 +114,10 @@ fn note(file: &SharedFile, cx: &Cx) -> Option<&'static str> {
     })
 }
 
+fn is_side(path: &str) -> bool {
+    path.ends_with(SIDE_ENDING)
+}
+
 fn list(space: &ObjectSpace, cx: &Cx) -> Element<Message> {
     let t = Texts::new(cx.locale);
     let Listing::Files { files, .. } = &space.outside.listing else {
@@ -126,13 +135,15 @@ fn list(space: &ObjectSpace, cx: &Cx) -> Element<Message> {
     let rows = files.clone();
     let names = files.clone();
     let cx_of_rows = *cx;
+    let grips = space.drag.clone();
+    let t_details = t.exchange_details();
     let list = table(heads, files.len(), move |row, column| {
         let cx = &cx_of_rows;
         let file = &rows[row.index];
         let small =
             |content: String| -> Element<Message> { text(content).secondary().tabular().into() };
         // Without the column for the time the note moves to its place.
-        match if column >= 2 && !wide {
+        let content: Element<Message> = match if column >= 2 && !wide {
             column + 1
         } else {
             column
@@ -149,9 +160,13 @@ fn list(space: &ObjectSpace, cx: &Cx) -> Element<Message> {
                 Some(note) => row![icon("warning").tone(Tone::Warning), text(note).secondary()]
                     .gap(6)
                     .into(),
+                None if is_side(&file.path) => text(t_details).secondary().into(),
                 None => spacer(),
             },
-        }
+        };
+        let index = row.index;
+        let press = move |modifiers| Message::PressFile(index, modifiers);
+        drag::grip(&grips, index, content, press, Message::ImportFile(index))
     })
     .label(t.place_exchange())
     .selection(&space.outside.selection)

@@ -924,6 +924,7 @@ fn objects(t: &Texts) -> Vec<ActionDescriptor> {
                 "de: {object} exportieren",
                 "de: (exportiere|exportier) {object} (in den|nach) (Austauschordner|PC)",
                 "de: {object} (in den|nach) (Austauschordner|PC) exportieren",
+                "de: (exportiere|exportier) {object} (auf den|zum) PC",
                 "en: export {object}",
                 "en: export {object} to [the] [exchange|shared] (folder|PC)",
             ])

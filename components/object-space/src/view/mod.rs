@@ -285,10 +285,17 @@ fn several(space: &ObjectSpace, cx: &Cx) -> impl Iterator<Item = Element<Message
                 .into(),
         );
     } else {
+        let export = crate::act::Call::new(crate::act::EXPORT, [crate::act::objects(&ids)]);
         buttons.push(
             button(t.gather())
                 .icon("collection")
                 .on_press(Message::Pick(crate::space::Purpose::Gather(ids)))
+                .into(),
+        );
+        buttons.push(
+            button(t.export())
+                .icon("export")
+                .on_press(Message::Do(export))
                 .into(),
         );
         if let Some(tag) = action("object.tag") {
