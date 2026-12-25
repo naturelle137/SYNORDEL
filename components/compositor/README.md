@@ -21,6 +21,14 @@ Looks: `docs/design.md`.
   change. The kernel copies damaged rows into the compositor's own picture;
   everything else works on that. Limits: 64 surfaces and 160 MiB of pictures
   for each connection.
+- **Displays:** `display-virtio` is preferred to `display` (framebuffer of the
+  firmware); the start waits 700 ms for it. It is taken back when it returns.
+- **New size** (`preferred_mode`): another buffer on the same connection; the
+  old picture stays until everything shown has drawn its new size, at most
+  60 ms. Windows are fitted on screen but keep the place the user gave them.
+  Log: `the desktop has WxH after N ms`.
+- **Pointer:** the display draws it if it can (images up to 64 pixels), else it
+  is part of the picture.
 - **Pacing:** at most 60 pictures per second, the first change after a pause at
   once. The reply to `commit` comes when the picture is on screen; one picture
   per surface at a time; hidden surfaces wait 200 ms.

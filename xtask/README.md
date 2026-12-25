@@ -25,6 +25,11 @@ cargo xtask shot -c 'wait-line "desktop ready"; key ctrl+space; type "Notiz"; se
 it is left out if QEMU has no `virtio-9p-pci`. A script that begins with
 `#! share` gets an empty one and fills it with `put` steps.
 
+The machine has a `virtio-vga` (plain VGA if QEMU has none, or with
+`#! plain-vga`). The step `resize WxH` changes the size of its window over the
+VNC socket of the machine, as a viewer would, and fails if the desktop takes
+more than 100 ms to have it, measured in the guest.
+
 `--live` plays steps from standard input after the script: look at a picture,
 decide, send the next line. Each line is answered with `ok` or `error: …`.
 

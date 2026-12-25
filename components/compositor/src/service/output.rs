@@ -28,7 +28,7 @@ const ALIGNMENT: u32 = 64;
 const PREFERRED: Duration = Duration::from_millis(700);
 /// How long a new size waits for the components to draw it, so that nobody
 /// sees the desktop half done.
-const HOLD: Duration = Duration::from_millis(80);
+const HOLD: Duration = Duration::from_millis(60);
 /// Pointers up to this side go to the display.
 const POINTER: u32 = 64;
 

@@ -5,6 +5,10 @@ publishes it as release notes. Only what a user notices.
 
 ## Unreleased
 
+- The desktop follows the size of its window: resize or maximise the window of
+  the virtual machine, or go full screen, and Synordel fills it, sharp at every
+  size. Windows stay within reach when it gets smaller and go back to their
+  places when it gets larger again. The next start has the size of the last one.
 - Make a tile on the desktop larger (drag its edge, Ctrl+Shift+arrows, or
   "Size" in its menu) and see what is in it: the text of a note, the picture,
   the first objects of a collection, or "3 of 9 done" with the open tasks.
