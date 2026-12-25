@@ -21,7 +21,7 @@ Synordel ist ein Desktop-Betriebssystem, das von Grund auf neu entsteht: mit eig
 - **Rechte durch Handeln.** Ein Programm bekommt genau das, was du ihm gibst. Wählst du ein Objekt aus, darf es dieses eine Objekt sehen und sonst nichts.
 - **Sagen, was du willst.** Du beschreibst ein Ziel, siehst den Plan, bevor er läuft, und kannst rückgängig machen, was sich umkehren lässt.
 - **Fehler bleiben, wo sie passieren.** Treiber und Dienste laufen getrennt voneinander und starten nach einem Absturz neu.
-- **Netz nur, wohin es darf.** Ein Programm erreicht nur die Server, die für es eingetragen sind, und du kannst das Netzwerk ganz ausschalten.
+- **Netz nur, wohin es darf.** Ein Programm erreicht nur die Server, die für es eingetragen sind. Der Systemmonitor zeigt, wer mit wem spricht („wer war im Netz“), beendet Verbindungen und entzieht einem Programm den Zugriff; du kannst das Netzwerk auch ganz ausschalten.
 - **KI ist Zusatz, nicht Voraussetzung.** Sie darf vorschlagen, aber sich selbst keine Rechte geben. Das System funktioniert vollständig ohne sie.
 
 ![Ein Kontext mit verknüpften Objekten](docs/screenshots/context.png)
@@ -61,7 +61,7 @@ Synordel is a desktop operating system written from scratch, with its own kernel
 - **Permission by action.** A program gets exactly what you hand it. Choose an object, and it may see that one object and nothing else.
 - **Say what you want.** You describe a goal, see the plan before it runs, and can undo whatever is reversible.
 - **Failures stay where they happen.** Drivers and services run isolated from each other and restart after a crash.
-- **Network only where allowed.** A program reaches only the servers named for it, and you can switch the network off altogether.
+- **Network only where allowed.** A program reaches only the servers named for it. The system monitor shows who talks to whom ("who used the network"), ends connections and takes a program's access away; you can also switch the network off altogether.
 - **AI is an addition, not a requirement.** It may suggest, but never grant itself permissions. The system works completely without it.
 
 ![A goal in your own words becomes a plan](docs/screenshots/goal.png)

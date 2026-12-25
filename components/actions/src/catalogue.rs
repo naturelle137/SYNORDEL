@@ -63,6 +63,7 @@ pub const RESERVED: &[&str] = &[
     "system.",
     "component.",
     "exchange.",
+    "network.",
 ];
 
 /// All actions of the system. `components` are those of the component manager,
@@ -78,6 +79,11 @@ pub fn describe(locale: Locale, components: &[Info]) -> Vec<ActionDescriptor> {
     let restartable = components
         .iter()
         .filter(|info| !info.application && info.id != "init")
+        .map(|info| word(&info.id, &info.label, &names(info)))
+        .collect();
+    let networked: Vec<ParameterChoice> = components
+        .iter()
+        .filter(|info| info.id != "init")
         .map(|info| word(&info.id, &info.label, &names(info)))
         .collect();
     let mut scales: Vec<ParameterChoice> = SCALES
@@ -264,6 +270,61 @@ pub fn describe(locale: Locale, components: &[Info]) -> Vec<ActionDescriptor> {
                 "de: (starte|start) [den|die|das] [Dienst|Komponente|Treiber] {component} neu",
                 "de: {component} neu starten",
                 "en: restart [the] [service|component|driver] {component}",
+            ])
+            .build(),
+        Describe::new("network.show", t.network_show_label(), Effect::Observe)
+            .description(t.network_show_description())
+            .sentence(t.network_show_sentence())
+            .icon("network")
+            .phrases(&[
+                "de: wer (war|ist) [gerade|heute|alles] (im|am) (Netz|Netzwerk|Internet)",
+                "de: wer (nutzt|benutzt|nutzte|benutzte) [gerade|heute] das (Netz|Netzwerk|Internet)",
+                "de: (zeige|zeig) [mir] [den] (Netzwerkverkehr|Netzverkehr|Datenverkehr)",
+                "de: (Netzwerkverkehr|Netzverkehr|Datenverkehr) [anzeigen|zeigen]",
+                "en: who (used|uses|is using|is on|was on) [the] (network|internet|net)",
+                "en: [show] [the] (network activity|network traffic)",
+            ])
+            .build(),
+        Describe::new("network.block", t.network_block_label(), Effect::Reversible)
+            .description(t.network_block_description())
+            .sentence(t.network_block_sentence())
+            .icon("network")
+            .parameter(chosen(
+                "component",
+                t.parameter_component(),
+                ValueType::Text,
+                networked.clone(),
+            ))
+            .phrases(&[
+                "de: (entziehe|entzieh|sperre|sperr) [dem|der] {component} (das Netz|den Netzzugriff|das Internet)",
+                "de: (entziehe|entzieh|sperre|sperr) (das Netz|den Netzzugriff) (für|von) {component}",
+                "en: (block|revoke) [the] network [access] (for|of) {component}",
+                "en: (take away|remove) [the] network [access] (from|of) {component}",
+            ])
+            .build(),
+        Describe::new("network.allow", t.network_allow_label(), Effect::Irreversible)
+            .description(t.network_allow_description())
+            .sentence(t.network_allow_sentence())
+            .icon("network")
+            .parameter(chosen(
+                "component",
+                t.parameter_component(),
+                ValueType::Text,
+                networked,
+            ))
+            .phrases(&[
+                "de: (gib|erlaube|erlaub) [dem|der] {component} [wieder] (das Netz|den Netzzugriff|das Internet) [wieder] [zurück]",
+                "en: (allow|restore|give back) [the] network [access] (for|to|of) {component}",
+            ])
+            .build(),
+        Describe::new("network.disconnect", t.network_disconnect_label(), Effect::Irreversible)
+            .description(t.network_disconnect_description())
+            .sentence(t.network_disconnect_sentence())
+            .icon("stop")
+            .parameter(parameter("connection", t.parameter_connection(), ValueType::Int))
+            .phrases(&[
+                "de: (trenne|trenn|beende|beend) [die] Verbindung {connection}",
+                "en: (end|close|disconnect) [the] connection {connection}",
             ])
             .build(),
         Describe::new("system.restart", t.restart_label(), Effect::Irreversible)
