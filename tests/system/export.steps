@@ -1,0 +1,182 @@
+# Objects leave for the PC: a collection by a goal, compared byte by byte with
+# what came in; nothing is replaced unasked; a locked folder and a power cut
+# leave no half file; and what was written comes back.
+#! share
+wait-line "synordel: desktop ready" 60s
+settle
+key esc
+settle
+put "Quelle/Grüße aus Köln.md" "# Grüße\n\nÄpfel und Öl\n"
+put-copy "Quelle/Bild.png" docs/screenshots/note.png
+put-size "Quelle/daten.bin" 3000000
+key ctrl+space
+type "importiere alle Dateien in Urlaub"
+wait 2s
+key enter
+wait 2s
+# Enter once more carries it out.
+key enter
+wait-line "import: 3 new, 0 known, 0 left out" 60s
+wait 2s
+screenshot 01-imported
+key esc
+settle
+# ---- the collection goes out
+key ctrl+space
+type "exportiere die Sammlung Urlaub"
+wait 2s
+screenshot 02-goal
+key enter
+wait-line "export: 4 written, 0 there, 0 unreadable" 60s
+wait 1s
+screenshot 03-written
+same "Quelle/Grüße aus Köln.md" "Urlaub/Grüße aus Köln.md"
+same "Quelle/Bild.png" "Urlaub/Bild.png"
+same "Quelle/daten.bin" "Urlaub/daten.bin"
+no-leftovers
+key esc
+settle
+# ---- the same again changes nothing and asks nothing
+key ctrl+space
+type "exportiere die Sammlung Urlaub"
+wait 2s
+key enter
+wait-line "export: 0 written, 4 there, 0 unreadable" 60s
+key esc
+settle
+# ---- a file with other content is replaced only after the question
+put "Urlaub/Grüße aus Köln.md" "vom PC\n"
+key ctrl+space
+type "exportiere die Sammlung Urlaub"
+wait 2s
+key enter
+wait 2s
+screenshot 04-question
+key enter
+wait 2s
+holds "Urlaub/Grüße aus Köln.md" "vom PC\n"
+# The user's word is Ctrl+Enter.
+key ctrl+enter
+wait-line "export: 1 written, 3 there, 0 unreadable" 60s
+wait 1s
+screenshot 05-replaced
+same "Quelle/Grüße aus Köln.md" "Urlaub/Grüße aus Köln.md"
+key esc
+settle
+# ---- a folder that must not be written
+lock "."
+key ctrl+space
+type "exportiere Bild.png"
+wait 2s
+key enter
+wait-line "export: nothing written" 30s
+wait 1s
+screenshot 06-locked
+absent "Bild.png"
+no-leftovers
+unlock "."
+key esc
+settle
+key esc
+settle
+# ---- what was written comes back: the originals are thrown away first
+remove "Quelle/Grüße aus Köln.md"
+remove "Quelle/Bild.png"
+remove "Quelle/daten.bin"
+key ctrl+space
+type "lösche die Sammlung Urlaub"
+wait 2s
+key enter
+wait 3s
+screenshot 07-discarded
+key esc
+settle
+key ctrl+space
+type "lösche Bild.png und daten.bin"
+wait 2s
+key enter
+wait 3s
+screenshot 07-discarded
+key esc
+settle
+key ctrl+space
+type "lösche Grüße aus Köln.md"
+wait 2s
+key enter
+wait 3s
+screenshot 07-discarded
+key esc
+settle
+key ctrl+space
+type "importiere alle Dateien"
+wait 2s
+key enter
+wait 2s
+key enter
+wait-line "import: 3 new, 0 known, 0 left out" 60s
+wait 2s
+screenshot 08-back
+key esc
+settle
+# ---- the desktop: the export button asks too, and dragging works both ways
+key ctrl+space
+type "öffne objektraum"
+wait 300ms
+key enter
+wait-line "synordel: ready object-space"
+settle
+# The collection, then the button next to "Aktionen": the side file of the first
+# export names other objects, so it is asked about.
+click 360 284
+settle
+click 1160 180
+wait 3s
+screenshot 09-button-question
+key esc
+settle
+# A picture onto the folder's place.
+drag 385 316 200 653 600ms
+wait-line "export: 2 written, 0 there, 0 unreadable" 60s
+wait 1s
+screenshot 10-dragged-out
+same "Bild.png" "Urlaub/Bild.png"
+# A file of the folder onto "Alle Objekte".
+put "Neu.md" "neu vom PC\n"
+click 201 653
+wait 3s
+settle
+screenshot 11-place
+drag 390 336 184 143 600ms
+wait-line "import: 1 new, 0 known, 0 left out" 60s
+wait 2s
+screenshot 12-dragged-in
+# ---- the power goes while a large file is written
+put-size "Quelle/groß.bin" 52428800
+key ctrl+space
+type "importiere alle Dateien"
+wait 2s
+key enter
+wait 2s
+key enter
+wait-line "import: 1 new, 5 known, 0 left out" 90s
+wait 2s
+key esc
+settle
+key ctrl+space
+type "exportiere groß.bin"
+wait 2s
+key enter
+wait-line "export: writing" 30s
+cut-power
+absent "groß.bin"
+wait-line "synordel: desktop ready" 60s
+settle
+key esc
+settle
+key ctrl+space
+type "exportiere groß.bin"
+wait 2s
+key enter
+wait-line "export: 2 written, 0 there, 0 unreadable" 120s
+same "Quelle/groß.bin" "groß.bin"
+no-leftovers

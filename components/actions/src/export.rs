@@ -257,7 +257,13 @@ fn entry(info: &ObjectInfo, file: String) -> Entry {
         kind: info.kind.clone(),
         size: info.size,
         created: info.created,
-        modified: info.modified,
+        // A collection is changed by what the user does not see as a change,
+        // such as arranging it.
+        modified: if is_container(&info.kind) {
+            info.created
+        } else {
+            info.modified
+        },
         tags,
         properties,
     }
@@ -631,6 +637,7 @@ impl Export {
         let store = self.storage.client().await.map_err(|_| storage())?;
         // Left by an export that was not finished.
         let _ = writer.discard().await;
+        info!("export: writing");
         let staged = self.stage(call, &store, &writer, &plan).await;
         let staged = match staged {
             Ok(staged) => writer
@@ -644,6 +651,7 @@ impl Export {
             Ok(staged) => staged,
             Err(failure) => {
                 let _ = writer.discard().await;
+                info!("export: nothing written");
                 return Err(failure);
             }
         };
