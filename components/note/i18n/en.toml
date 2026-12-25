@@ -95,3 +95,13 @@ title = "Text is not saved"
 text = "The object store has not accepted the last text. If you close now, it is lost."
 stay = "Keep open"
 anyway = "Close"
+
+[link]
+recovery = "in Recovery"
+in_recovery = "“{name}” is in Recovery."
+not_shown = "“{name}” cannot be opened."
+mentioned = "Mentioned in"
+more = "and more"
+open = "Open “{name}”"
+hint = "{keys} opens “{name}”"
+hint_confirm = "{keys} links “{name}”"

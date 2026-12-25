@@ -5,14 +5,16 @@ publishes it as release notes. Only what a user notices.
 
 ## Unreleased
 
-<<<<<<< HEAD
 - The desktop follows the size of its window: resize or maximise the window of
   the virtual machine, or go full screen, and Synordel fills it, sharp at every
   size. Windows stay within reach when it gets smaller and go back to their
   places when it gets larger again. The next start has the size of the last one.
   The new size arrives about a second after you let go. `synordel-vm` now opens
   an SDL window, because the previous GTK window could not be made smaller.
-=======
+- Type `@` in a note and choose an object: the note is linked with it. The link
+  opens it (click or Alt+Enter) and follows when it is renamed, and every note
+  lists under "Mentioned in" what refers to it. A note learns only about the
+  objects you choose.
 - Synordel is online. The bar shows the connection, with the machine's address
   and where the time comes from, and Configuration has a page "Netzwerk" with
   address, gateway, name server and a switch. Switched off, nothing leaves the
@@ -26,7 +28,6 @@ publishes it as release notes. Only what a user notices.
   You can end a connection there or take a program's network access away, also
   after a restart. Ask "wer war im Netz" to open it; the console knows `netz`
   and `verbindungen`.
->>>>>>> origin/main
 - Goals understand conditions, in German and English: “all notes older than a
   week”, “everything except the pictures”, “the three largest objects”, “notes
   without a tag”, “pictures in Holiday that are not in Archive”.

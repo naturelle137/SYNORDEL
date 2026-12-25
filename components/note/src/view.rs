@@ -9,6 +9,7 @@ use synordel_appkit::{Explain, MAIN, branch_name};
 use synordel_objects_ui::markup::{self, Kind};
 use synordel_objects_ui::versions;
 
+use crate::linking::LinkMessage;
 use crate::note::{Look, Message, Note, Phase, Question};
 use crate::texts::Texts;
 
@@ -21,6 +22,10 @@ const NARROW: i32 = 640;
 
 const SHOW_VERSIONS: Shortcut = Shortcut::ctrl('h').with_shift();
 const TICK: Shortcut = Shortcut::key(Key::Enter).with_control();
+const OPEN_LINK: Shortcut = Shortcut::key(Key::Enter).with_alt();
+/// Mentions seen without scrolling, and the height of one.
+const REFERENCES: i32 = 3;
+const REFERENCE: i32 = 44;
 
 pub fn view(note: &Note, cx: &Cx) -> Element<Message> {
     let t = Texts::new(cx.locale);
@@ -70,6 +75,7 @@ fn opened(note: &Note, cx: &Cx) -> Element<Message> {
         .push_some(find_bar(note, cx))
         .push_some(warning(note, cx))
         .push(content.grow(1))
+        .push_some(references(note, cx))
         .push(divider())
         .push(status(note, cx))
         .element()
@@ -78,7 +84,9 @@ fn opened(note: &Note, cx: &Cx) -> Element<Message> {
         .shortcut(Shortcut::ctrl('h'), Message::Find(true))
         .shortcut(SHOW_VERSIONS, Message::ShowVersions(!note.panel));
     if note.look.is_none() {
-        view = view.shortcut(TICK, Message::Tick);
+        view = view
+            .shortcut(TICK, Message::Tick)
+            .shortcut(OPEN_LINK, Message::Link(LinkMessage::OpenAtCaret));
         for (digit, level) in [('1', 1), ('2', 2), ('3', 3)] {
             view = view.shortcut(Shortcut::ctrl(digit), Message::Make(Kind::Heading(level)));
         }
@@ -287,6 +295,9 @@ fn current(note: &Note, cx: &Cx) -> Element<Message> {
         })
         .on_change(Message::Edited)
         .on_sign(Message::TickAt)
+        .units(note.links.revision, note.links.look(cx.locale))
+        .on_unit(|at| Message::Link(LinkMessage::Press(at)))
+        .on_select(Message::Link(LinkMessage::Moved))
         .id("text");
     col![]
         .push_some(title.map(in_line))
@@ -358,7 +369,7 @@ fn old_version(note: &Note, look: &Look, cx: &Cx) -> Element<Message> {
                 .read_only(true)
                 .styled(move |line| {
                     let mut marks = markup::styles(line);
-                    if other.iter().any(|other| other == line) {
+                    if other.iter().any(|other| *other == line) {
                         for mark in &mut marks {
                             mark.tone = Some(Tone::AccentText);
                         }
@@ -450,6 +461,71 @@ fn versions_panel(note: &Note, cx: &Cx) -> Element<Message> {
         .background(Tone::Plane)
 }
 
+/// What mentions this note, with the sentence.
+fn references(note: &Note, cx: &Cx) -> Option<Element<Message>> {
+    let links = &note.links;
+    if links.references.is_empty() || note.look.is_some() {
+        return None;
+    }
+    let t = Texts::new(cx.locale);
+    let rows: Vec<Element<Message>> = links
+        .references
+        .iter()
+        .map(|reference| {
+            let sentence = (!reference.sentence.is_empty()).then(|| {
+                text(reference.sentence.as_str())
+                    .role(TextRole::Small)
+                    .secondary()
+                    .element()
+            });
+            let lines = col![text(reference.name.as_str()).tone(Tone::AccentText)]
+                .push_some(sentence)
+                .element();
+            let row = row![
+                icon(synordel_appkit::glyph(&reference.kind)).two_tone(),
+                lines.grow(1)
+            ]
+            .gap(8)
+            .padding_xy(16, 4)
+            .height(REFERENCE);
+            let open = LinkMessage::Open(reference.id, reference.name.clone());
+            pressable(row, t.link_open(&reference.name), Message::Link(open))
+                .key(synordel_appkit::values::object_id(&reference.id).as_str())
+        })
+        .collect();
+    let count = rows.len() as i32;
+    let more = links.more.then(|| {
+        text(t.link_more())
+            .role(TextRole::Small)
+            .secondary()
+            .element()
+            .padding_xy(16, 2)
+    });
+    let heading = text(t.link_mentioned())
+        .role(TextRole::Strong)
+        .element()
+        .padding_each(16, 6, 16, 2);
+    let list = scroll(col![].extend(rows).push_some(more))
+        .element()
+        .height(count.min(REFERENCES) * REFERENCE);
+    Some(col![divider(), heading, list].key("references"))
+}
+
+/// What a key does with the link at the caret.
+fn link_hint(note: &Note, cx: &Cx) -> Option<Element<Message>> {
+    if note.look.is_some() {
+        return None;
+    }
+    let t = Texts::new(cx.locale);
+    let (link, granted) = note.links.at_caret(&note.buffer.read())?;
+    let keys = OPEN_LINK.label(cx.locale);
+    let sentence = match granted {
+        true => t.link_hint(&keys, &link.name),
+        false => t.link_hint_confirm(&keys, &link.name),
+    };
+    Some(text(sentence).role(TextRole::Small).secondary().element())
+}
+
 fn status(note: &Note, cx: &Cx) -> Element<Message> {
     let t = Texts::new(cx.locale);
     let small = |content: String| text(content).role(TextRole::Small).secondary();
@@ -481,6 +557,7 @@ fn status(note: &Note, cx: &Cx) -> Element<Message> {
         small(t.characters(characters as i64)).tabular(),
         spacer(),
     ]
+    .push_some(link_hint(note, cx))
     .push_some(branch)
     .gap(16)
     .padding_xy(16, 6)

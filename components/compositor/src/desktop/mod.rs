@@ -338,12 +338,60 @@ impl Desktop {
             parent,
             offset: (x - origin.x, y - origin.y),
             size: (width, height),
+            chooser: false,
         };
         let id = self
             .add(Surface::new(owner, Kind::Popup(popup)))
             .ok_or(BufferError::BadState)?;
         self.popups.push(id);
         Ok(id)
+    }
+
+    /// A popup of the window of `component` that has the keyboard, which gets
+    /// the keys that choose. `anchor` relative to the content, `size` in
+    /// logical pixels. It takes the place of an earlier one.
+    pub fn create_chooser(
+        &mut self,
+        owner: Owner,
+        component: &str,
+        instance: u64,
+        anchor: Rect,
+        size: Size,
+    ) -> Option<Id> {
+        let window = self.focus.filter(|id| {
+            let surface = &self.surfaces[id];
+            surface.window().is_some()
+                && surface.owner.component == component
+                && surface.owner.instance == instance
+        })?;
+        let content = self.content(window)?;
+        // Never away from the window it belongs to.
+        let x = anchor.x.clamp(0, content.w.max(1) - 1);
+        let y = anchor.y.clamp(0, content.h.max(1) - 1);
+        let anchor = Rect::new(x, y, 1, anchor.h.clamp(0, content.h - y));
+        let device = |length: u32| self.metrics.px(length.min(1 << 12) as i32) as u32;
+        let size = Size {
+            width: device(size.width),
+            height: device(size.height),
+        };
+        if let Some(before) = self.chooser_of(window) {
+            self.remove(before);
+            self.effects.push_back(Effect::Gone(before));
+        }
+        let id = self.create_popup(window, anchor, size).ok()?;
+        let surface = self.surfaces.get_mut(&id)?;
+        surface.owner = owner;
+        if let Kind::Popup(popup) = &mut surface.kind {
+            popup.chooser = true;
+        }
+        Some(id)
+    }
+
+    fn chooser_of(&self, window: Id) -> Option<Id> {
+        let found = self.popups.iter().find(|id| {
+            matches!(&self.surfaces[*id].kind, Kind::Popup(p) if p.chooser && p.parent == window)
+        });
+        found.copied()
     }
 
     /// The component has let go of the surface, or it is taken away.
@@ -353,6 +401,10 @@ impl Desktop {
         };
         let was_window = surface.window().is_some() && surface.mapped;
         let was_layer = surface.layer().is_some();
+        // A key that is held for the chooser does not go on in the window.
+        if matches!(&surface.kind, Kind::Popup(popup) if popup.chooser) {
+            self.keys_stop();
+        }
         // Popups end with their parent.
         let is_child = |popup: &&Id| matches!(&self.surfaces[*popup].kind, Kind::Popup(popup) if popup.parent == id);
         for popup in self

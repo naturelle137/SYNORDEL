@@ -1,0 +1,52 @@
+use "common.sidl";
+
+/// What a text editor may know about objects that are not its own, see
+/// `docs/contracts.md`, "Links". The service knows each client's document from
+/// the component manager; a client cannot name it. What it learns about other
+/// objects is only what the user has chosen for that document, and what the
+/// user has chosen it for.
+///
+/// Held by applications that have a `document` grant.
+contract synordel.desktop.Links version 1 {
+    /// An object the user has chosen for the document: the grant to read its
+    /// name and kind.
+    struct Target { id: ObjectId, name: string, kind: string, recovery: bool }
+    /// An object whose text mentions the document.
+    struct Reference { id: ObjectId, name: string, kind: string, sentence: string }
+    error LinksError {
+        /// This instance was started without an object.
+        NoDocument,
+        /// The store cannot be asked or changed.
+        Store,
+        /// A choice is open already.
+        Busy,
+    }
+
+    /// Lets the user choose one object, in a popup of the service at `anchor`
+    /// (device pixels in the window of the caller). `query` narrows by name,
+    /// `prefer` stands first if it fits. Without matches there is no popup
+    /// until the query has some, unless `confirm` asks to say so. The answer
+    /// comes when the user has chosen (Enter or a click) or dismissed (Escape,
+    /// a click elsewhere, `dismiss`). The choice grants the document this
+    /// object for as long as it is mentioned.
+    method choose(anchor: Rect, query: string, prefer: option<ObjectId>, confirm: bool) -> option<Target> ! LinksError;
+    /// Narrows the open choice.
+    oneway query(text: string);
+    /// Ends the open choice without one.
+    oneway dismiss();
+    /// Those of up to 32 ids that are granted to the document. Nothing is said
+    /// about any other id, not even whether there is such an object.
+    method mentions(ids: list<ObjectId>) -> list<Target> ! LinksError;
+    /// The ids the text of the document mentions now. A grant whose object is
+    /// not among them ends; one that ended since the service has started comes
+    /// back with its id. No other id has any effect. At most 3000.
+    method present(ids: list<ObjectId>) ! LinksError;
+    /// What mentions the document, some at a time.
+    method mentioned_by(skip: u32) -> (references: list<Reference>, more: bool) ! LinksError;
+    /// Shows an object of `mentions` or `mentioned_by`. False: not one of
+    /// them, in Recovery, or nothing opens it.
+    method open(id: ObjectId) -> bool;
+
+    /// Something that `mentions` or `mentioned_by` say may be different now.
+    event changed();
+}

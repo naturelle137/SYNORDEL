@@ -822,6 +822,17 @@ name = "synordel-keymap"
 version = "0.1.0"
 
 [[package]]
+name = "synordel-links"
+version = "0.1.0"
+dependencies = [
+ "synordel-appkit",
+ "synordel-i18n",
+ "synordel-idl",
+ "synordel-objects-ui",
+ "synordel-rt",
+]
+
+[[package]]
 name = "synordel-monitor"
 version = "0.1.0"
 dependencies = [
@@ -856,6 +867,7 @@ dependencies = [
  "synordel-appkit",
  "synordel-i18n",
  "synordel-idl",
+ "synordel-links",
  "synordel-objects-ui",
  "synordel-rt",
 ]

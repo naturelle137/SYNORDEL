@@ -448,6 +448,10 @@ impl components::Server for Line {
     async fn set_locale(&self, _: &components::Context, locale: String) {
         self.english.set(locale.starts_with("en"));
     }
+
+    async fn document(&self, _: &components::Context, _: String, _: u64) -> Option<ObjectId> {
+        None
+    }
 }
 
 // ---- a small application ------------------------------------------------------
