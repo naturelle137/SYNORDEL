@@ -132,6 +132,18 @@ pub async fn run(startup: Startup) {
         Ok(()) => info!("test network::{name} ... ok"),
         Err(reason) => info!("test network::{name} ... FAILED: {reason}"),
     };
+    // Still blocked from before a restart: nothing to probe, only to wait.
+    // Offline until the network is up and knows who is blocked.
+    let start = Instant::now();
+    loop {
+        match connect(&network, "allowed.test", ECHO, Protocol::Tcp).await {
+            Ok(Err(NetworkError::Blocked)) => return hold(&network).await,
+            Ok(Err(NetworkError::Offline)) if start.elapsed() < PATIENCE => {
+                sleep(Duration::from_millis(50)).await;
+            }
+            _ => break,
+        }
+    }
     report("named_host", named_host(&network).await);
     report("nothing_else", nothing_else(&network).await);
     for victim in ["e1000e", "network"] {
@@ -139,4 +151,44 @@ pub async fn run(startup: Startup) {
         report(&format!("end_of_{victim}"), result);
     }
     info!("reach: done");
+    flood(&network).await;
+    hold(&network).await;
+}
+
+/// Thousands of hosts that are not granted: each is refused and counted, and
+/// none pushes out what the system knows about others.
+async fn flood(network: &Service<Network>) {
+    for index in 0..2000 {
+        let host = format!("flood-{index}.test");
+        let answer = connect(network, &host, ECHO, Protocol::Tcp).await;
+        if !matches!(answer, Ok(Err(NetworkError::NotGranted))) {
+            return error!("reach: {host} was not refused");
+        }
+    }
+    info!("reach: flooded");
+}
+
+/// Keeps one connection for the user to end, and takes a new one after that,
+/// unless its access has been taken away.
+async fn hold(network: &Service<Network>) {
+    let mut told = false;
+    loop {
+        match connect(network, "allowed.test", ECHO, Protocol::Tcp).await {
+            Ok(Ok(connection)) => {
+                if echo(&connection, b"held").await.is_ok() {
+                    told = false;
+                    info!("reach: holding");
+                    // Nothing more comes: whatever ends this wait ends it all.
+                    let _ = connection.receive(16).await;
+                    info!("reach: held connection ended");
+                }
+            }
+            Ok(Err(NetworkError::Blocked)) if !told => {
+                told = true;
+                info!("reach: access taken away");
+            }
+            _ => {}
+        }
+        sleep(Duration::from_millis(500)).await;
+    }
 }

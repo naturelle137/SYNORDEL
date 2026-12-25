@@ -20,6 +20,8 @@ pub enum Undo {
         old: Value,
         new: Value,
     },
+    /// Gives the network access of a component back.
+    Unblock(String),
     /// Token of another provider. Ends with its connection.
     Provider {
         provider: u64,
@@ -100,6 +102,7 @@ impl Undo {
                 (Some(old), Some(new)) => alloc::format!("setting:{key}:{old}:{new}"),
                 _ => String::new(),
             },
+            Undo::Unblock(component) => alloc::format!("unblock:{component}"),
             Undo::Provider { .. } => String::new(),
         }
     }
@@ -112,6 +115,10 @@ impl Undo {
             "discard" => {
                 let bytes = unhex(rest)?.try_into().ok()?;
                 Some(Undo::Discard(ObjectId { bytes }))
+            }
+            "unblock" => {
+                let id = (!rest.is_empty() && !rest.contains(':')).then_some(rest);
+                id.map(|id| Undo::Unblock(id.into()))
             }
             "setting" => {
                 let mut parts = rest.split(':');
@@ -136,6 +143,7 @@ mod tests {
         for undo in [
             Undo::Store(u64::MAX),
             Undo::Snapshot(7),
+            Undo::Unblock("test-reach".into()),
             Undo::Discard(ObjectId { bytes: [0xAB; 16] }),
             Undo::Setting {
                 key: "appearance.theme".into(),
@@ -149,6 +157,7 @@ mod tests {
             "",
             "store:",
             "store:x",
+            "unblock:",
             "discard:ab",
             "setting:a:b",
             "setting:a:tzz:i1",

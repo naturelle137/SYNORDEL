@@ -1,6 +1,8 @@
 name = "Console"
 
 [command]
+network = "Who may use the network and what it does there"
+connections = "Open network connections"
 objects = "List and search objects"
 read = "Show the text of an object"
 versions = "Versions of an object"
@@ -58,6 +60,17 @@ budget = "Calls"
 command = "Command"
 
 [column]
+access = "Access"
+hosts = "May reach"
+reached = "Reached"
+sent = "Sent"
+received = "Received"
+last = "Last contact"
+refused = "Refused"
+connection = "Connection"
+host = "Host"
+port = "Port"
+opened = "Open since"
 name = "Name"
 kind = "Kind"
 modified = "Modified"
@@ -119,6 +132,8 @@ reversible = "Reversible changes only"
 all = "No limits"
 
 [word]
+taken = "taken away"
+allowed = "allowed"
 yes = "yes"
 no = "no"
 
