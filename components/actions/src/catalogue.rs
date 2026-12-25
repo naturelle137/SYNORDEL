@@ -934,6 +934,12 @@ fn objects(t: &Texts) -> Vec<ActionDescriptor> {
                 ]),
             )))
             .parameter(optional(many(text("files", t.parameter_files()))))
+            // The same for more files than a message can name.
+            .parameter(optional(parameter(
+                "marks",
+                t.parameter_files(),
+                ValueType::Bytes,
+            )))
             .parameter(optional(collection("collection", t.parameter_collection())))
             .phrases(&[
                 "de: (importiere|importier) [alle] [die|meine] {kind}",

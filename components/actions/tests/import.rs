@@ -7,6 +7,7 @@ use common::*;
 use synordel_contracts::actions::ActionError;
 use synordel_contracts::common::{ObjectId, Value};
 use synordel_contracts::exchange::exchange::{ExchangeError, Problem};
+use synordel_contracts::import_mark;
 use synordel_rt::exec::block_on;
 
 const IMPORT: &str = "exchange.import";
@@ -189,6 +190,40 @@ fn files_that_cannot_be_taken_do_not_stop_the_others() {
         let (error, reason) = refused(&user, IMPORT, &[("files", text("nie"))]).await;
         assert_eq!(error, ActionError::Failed);
         assert_eq!(reason, "„nie“ ist nicht mehr da.");
+    });
+}
+
+#[test]
+fn marks_choose_files_like_their_paths() {
+    block_on(async {
+        let system = Desk::start().await;
+        let user = system.user();
+        system.folder.put("a.txt", b"a");
+        system.folder.put("b.txt", b"b");
+        let marks = |paths: &[&str]| {
+            let marks = paths.iter().flat_map(|path| import_mark(path));
+            ("marks", Value::Bytes(marks.collect()))
+        };
+
+        // No mark means no file, not all of them.
+        let done = run(&user, IMPORT, &[marks(&[])]).await;
+        assert!(
+            system.store.all("text/note").await.is_empty(),
+            "{}",
+            done.summary
+        );
+
+        let done = run(&user, IMPORT, &[marks(&["b.txt", "nie"])]).await;
+        assert_eq!(objects(&done.value).len(), 1);
+        assert_eq!(
+            done.summary,
+            "„b.txt“ aus Synordel-Austausch importiert (1\u{a0}B). \
+             Eine ausgewählte Datei ist nicht mehr da."
+        );
+
+        let broken = ("marks", Value::Bytes(vec![0; 17]));
+        let (error, _) = refused(&user, IMPORT, &[broken]).await;
+        assert_eq!(error, ActionError::BadArguments);
     });
 }
 

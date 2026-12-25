@@ -454,8 +454,7 @@ impl ObjectSpace {
         if paths.is_empty() {
             return Task::none();
         }
-        let files = Value::List(paths.into_iter().map(Value::Text).collect());
-        let call = Call::new("exchange.import", [property("files", files)]);
+        let call = Call::new("exchange.import", [exchange::chosen_files(paths)]);
         self.run(call, After::Offer)
     }
 

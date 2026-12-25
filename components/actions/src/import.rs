@@ -11,13 +11,13 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use synordel_action_kit::Failure;
-use synordel_contracts::CallError;
 use synordel_contracts::common::{ObjectId, Property, Value};
 use synordel_contracts::content::{fetch, query_all};
 use synordel_contracts::exchange::Exchange;
 use synordel_contracts::exchange::exchange::{self, ExchangeError, Problem, SharedFile};
 use synordel_contracts::storage::object_store::{self, Access};
 use synordel_contracts::storage::{ObjectInfo, ObjectStore, Query, StoreError};
+use synordel_contracts::{CallError, IMPORT_MARK, import_mark};
 use synordel_rt::sync::Mutex;
 use synordel_rt::{Memory, Rights, Service, info};
 
@@ -123,6 +123,8 @@ struct Wanted {
     files: Vec<SharedFile>,
     /// Named in the call, but not there.
     gone: Vec<String>,
+    /// Marked in the call, but not there: nothing is known of their names.
+    unmarked: usize,
 }
 
 /// An object that the transaction makes or brings out.
@@ -265,16 +267,33 @@ impl Import {
             Some("texts") => Some(Group::Texts),
             _ => None,
         };
+        let marks = match call.arguments.get("marks") {
+            Some(Value::Bytes(marks)) if marks.len().is_multiple_of(IMPORT_MARK) => Some(marks),
+            None => None,
+            Some(_) => return Err(Failure::arguments(call.texts().exchange_marks())),
+        };
         let mut gone = Vec::new();
-        if !named.is_empty() {
+        let mut unmarked = 0;
+        // Marks choose even if there are none: they never mean "all".
+        if !named.is_empty() || marks.is_some() {
             let there: BTreeSet<&str> = all.iter().map(|file| file.path.as_str()).collect();
             let missing = named.iter().filter(|path| !there.contains(*path));
             gone.extend(missing.map(|path| String::from(*path)));
             let named: BTreeSet<&str> = named.into_iter().collect();
-            all.retain(|file| named.contains(file.path.as_str()));
+            let marks = marks.map_or(&[][..], Vec::as_slice);
+            let mut marked: BTreeSet<&[u8; IMPORT_MARK]> = marks.as_chunks().0.iter().collect();
+            all.retain(|file| {
+                let by_mark = marked.remove(&import_mark(&file.path));
+                by_mark || named.contains(file.path.as_str())
+            });
+            unmarked = marked.len();
         }
         all.retain(|file| only.is_none_or(|only| group(&file.path) == only));
-        Ok(Wanted { files: all, gone })
+        Ok(Wanted {
+            files: all,
+            gone,
+            unmarked,
+        })
     }
 
     /// What would happen: how many files, and how large they are.
@@ -308,6 +327,10 @@ impl Import {
         let mut left: BTreeMap<Left, Vec<String>> = BTreeMap::new();
         for path in wanted.gone {
             left.entry(Left::Gone).or_default().push(path);
+        }
+        // A file without a name; only its number is reported.
+        for _ in 0..wanted.unmarked {
+            left.entry(Left::Gone).or_default().push(String::new());
         }
         let mut new = Vec::new();
         // Objects that have the content already, and the files they stand for.
@@ -543,6 +566,7 @@ impl Import {
         for (why, paths) in left {
             sentences.push(match paths.as_slice() {
                 [one] => match why {
+                    Left::Gone if one.is_empty() => texts.exchange_gone_one().into(),
                     Left::Gone => texts.exchange_gone(name(one)),
                     Left::Unreadable => texts.exchange_unreadable(name(one)),
                     Left::TooLarge => texts.exchange_large(name(one), call.locale.memory(LARGEST)),

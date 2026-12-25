@@ -47,6 +47,8 @@ again; the answer holds that object. A file that cannot be taken is named in
 the summary and the rest goes on. One call is one transaction. Content that
 does not fit into one is written to objects that wait in Recovery, which the
 transaction brings out. Largest file: `LARGEST_IMPORT`.
+Files are chosen by `files` (paths) or `marks` (16 bytes per path,
+`import_mark`): a message holds 64 KiB, so a large selection is sent as marks.
 
 ## Undo and log
 

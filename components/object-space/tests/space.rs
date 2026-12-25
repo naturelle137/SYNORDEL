@@ -721,7 +721,9 @@ impl exchange::Server for Folder {
         skip: u32,
     ) -> Result<exchange::ListResult, ExchangeError> {
         let files = self.0.borrow();
-        let files = files.iter().skip(skip as usize);
+        // Pages as small as those of the driver: each fits into a message.
+        let more = files.len() > skip as usize + 100;
+        let files = files.iter().skip(skip as usize).take(100);
         let files = files.map(|(path, (content, problem))| SharedFile {
             path: path.clone(),
             size: content.len() as u64,
@@ -730,7 +732,7 @@ impl exchange::Server for Folder {
         });
         Ok(exchange::ListResult {
             files: files.collect(),
-            more: false,
+            more,
             truncated: false,
         })
     }
@@ -788,6 +790,72 @@ fn the_folder_of_the_host_is_a_place_of_its_own() {
             app.press("Zeigen").await;
             app.expect("Alle Objekte").await;
             app.expect("Herkunft").await;
+        })
+        .await;
+    });
+}
+
+#[test]
+fn more_files_than_a_message_can_name_are_imported_in_one_step() {
+    block_on(async {
+        let folder = Folder::default();
+        let system = System::sharing(folder.provider()).await;
+        let long = "Sehr langer Name einer Datei aus dem Urlaub ".repeat(2);
+        for n in 0..2_000 {
+            let path = format!("Ordner/{long}{n:04}.txt");
+            folder.put(&path, format!("Inhalt {n}").as_bytes(), Problem::None);
+        }
+        let named: usize = folder.0.borrow().keys().map(String::len).sum();
+        assert!(named > 2 * synordel_rt::abi::MESSAGE_MAX_BYTES, "{named}");
+        let store = system.store.clone();
+        play(&system, setup(), async move |mut app| {
+            app.press("Austauschordner").await;
+            app.expect("Alle importieren (2.000").await;
+            for (selection, count) in [("all", 2_000), ("marked", 2_000), ("but one", 1_999)] {
+                if selection != "all" {
+                    app.press("Austauschordner").await;
+                    app.keys("Ctrl+A").await;
+                }
+                if selection == "but one" {
+                    app.hold(Modifiers {
+                        control: true,
+                        ..Modifiers::NONE
+                    });
+                    app.press(&format!("Ordner/{long}1999.txt")).await;
+                    app.hold(Modifiers::NONE);
+                }
+                let button = match selection {
+                    "all" => "Alle importieren (",
+                    _ => "Importieren (",
+                };
+                app.press(button).await;
+                let report = match count {
+                    2_000 => "2.000 Dateien aus Synordel-Austausch importiert",
+                    _ => "1.999 Dateien aus Synordel-Austausch importiert",
+                };
+                app.expect(report).await;
+                let live = async || {
+                    let notes = store.all("text/note").await;
+                    notes
+                        .into_iter()
+                        .filter(|n| !n.recovery)
+                        .collect::<Vec<_>>()
+                };
+                let notes = live().await;
+                assert_eq!(notes.len(), count, "{selection}");
+                let left_out = notes.iter().all(|note| !note.name.ends_with("1999.txt"));
+                assert_eq!(left_out, count == 1_999, "{selection}");
+
+                app.press("Rückgängig").await;
+                let start = std::time::Instant::now();
+                while !live().await.is_empty() {
+                    assert!(start.elapsed().as_secs() < 120, "{selection}: still there");
+                    app.settle().await;
+                }
+                app.expect("Rückgängig gemacht").await;
+                app.press("Schließen").await;
+                app.expect_gone(report).await;
+            }
         })
         .await;
     });

@@ -561,6 +561,7 @@ dependencies = [
 name = "synordel-contracts"
 version = "0.1.0"
 dependencies = [
+ "blake3",
  "synordel-idl",
  "synordel-sys",
 ]

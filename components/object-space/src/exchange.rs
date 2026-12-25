@@ -5,12 +5,28 @@ use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use synordel_appkit::contracts::LARGEST_IMPORT;
+use synordel_appkit::contracts::common::{Property, Value};
 use synordel_appkit::contracts::exchange::Exchange;
 use synordel_appkit::contracts::exchange::exchange::{ExchangeError, Problem, SharedFile};
+use synordel_appkit::contracts::{IMPORT_MARK, LARGEST_IMPORT, import_mark};
 use synordel_appkit::ui::Selection;
 use synordel_idl::CallError;
 use synordel_rt::Service;
+
+/// Bytes of paths a call names one by one; more are sent as marks.
+const NAMED_BYTES: usize = 32 << 10;
+
+/// The argument of `exchange.import` that says which files are meant. Names stay
+/// readable for the report as long as they fit into a message.
+pub fn chosen_files(paths: Vec<String>) -> Property {
+    let bytes: usize = paths.iter().map(|path| path.len() + IMPORT_MARK).sum();
+    if bytes <= NAMED_BYTES {
+        let files = paths.into_iter().map(Value::Text).collect();
+        return crate::act::property("files", Value::List(files));
+    }
+    let marks = paths.iter().flat_map(|path| import_mark(path)).collect();
+    crate::act::property("marks", Value::Bytes(marks))
+}
 
 /// How often the folder is read while it is shown.
 pub const AGAIN: core::time::Duration = core::time::Duration::from_secs(3);

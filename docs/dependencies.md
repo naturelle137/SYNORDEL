@@ -3,7 +3,7 @@
 | Crate / asset | Used by | Licence | Reason |
 |---|---|---|---|
 | Manrope, Inter, JetBrains Mono (`brand/fonts`) | desktop | OFL-1.1 | brand type, interface type, console type |
-| blake3 (`pure`) | `lib/store`, `components/actions` | CC0-1.0 or Apache-2.0 | content addresses and checksums of the object store, tells whether an imported file is there already; SIMD without C |
+| blake3 (`pure`) | `lib/store`, `components/actions`, `lib/contracts` | CC0-1.0 or Apache-2.0 | content addresses and checksums of the object store, tells whether an imported file is there already, names the chosen files of a large import; SIMD without C |
 | unicode-normalization | `lib/store`, `lib/intent` | MIT or Apache-2.0 | accents in the search index and in goals |
 | ttf-parser | `lib/gfx` | MIT or Apache-2.0 | reads outlines, character maps, kerning and mark anchors of fonts; safe, no allocation |
 | libm, core_maths | `lib/gfx`, `lib/ui` | MIT | square root and trigonometry without `std` |

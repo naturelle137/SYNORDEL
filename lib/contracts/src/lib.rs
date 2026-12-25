@@ -36,6 +36,17 @@ pub const DOCUMENT_WRITE: u32 = 1;
 /// Largest file of the exchange folder that becomes an object.
 pub const LARGEST_IMPORT: u64 = 64 << 20;
 
+/// Bytes of one mark in the argument `marks` of `exchange.import`.
+pub const IMPORT_MARK: usize = 16;
+
+/// Short name of a path of the exchange folder. A message cannot carry the
+/// paths of a large selection, it can carry their marks.
+pub fn import_mark(path: &str) -> [u8; IMPORT_MARK] {
+    let mut mark = [0; IMPORT_MARK];
+    mark.copy_from_slice(&blake3::hash(path.as_bytes()).as_bytes()[..IMPORT_MARK]);
+    mark
+}
+
 contracts! {
     actions "actions.sidl",
     block "block.sidl",
