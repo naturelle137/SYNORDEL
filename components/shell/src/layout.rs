@@ -199,7 +199,8 @@ mod tests {
     /// What version 0.1.0 wrote is read, and written back byte for byte.
     #[test]
     fn places_without_sizes_stay_as_they_are() {
-        let old = b"1\n01010101010101010101010101010101 32 32\n02020202020202020202020202020202 296 -8";
+        let old =
+            b"1\n01010101010101010101010101010101 32 32\n02020202020202020202020202020202 296 -8";
         let tiles = read_tiles(old);
         assert!(tiles.iter().all(|tile| tile.size() == SMALLEST));
         assert_eq!(write_tiles(&tiles), old);
@@ -212,9 +213,18 @@ mod tests {
         assert_eq!(size("480 360"), (480, 360));
         assert_eq!(size("1 -1"), SMALLEST);
         assert_eq!(size("999999 999999"), LARGEST);
-        for half in ["480", "480 x", "x 360", "99999999999999999999 8", "480 360 more"] {
+        for half in [
+            "480",
+            "480 x",
+            "x 360",
+            "99999999999999999999 8",
+            "480 360 more",
+        ] {
             let found = size(half);
-            assert!(found == SMALLEST || half == "480 360 more", "{half} {found:?}");
+            assert!(
+                found == SMALLEST || half == "480 360 more",
+                "{half} {found:?}"
+            );
         }
     }
 

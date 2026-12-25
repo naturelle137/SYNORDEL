@@ -437,7 +437,11 @@ fn routed(a: Rect, b: Rect, others: &[Rect], m: Measures) -> Option<Way> {
     let clear = m.margin / 2;
     let near = a.union(&b).inset(-12 * m.margin);
     let (mut xs, mut ys) = (Vec::new(), Vec::new());
-    for r in others.iter().filter(|r| r.intersects(&near)).chain([&a, &b]) {
+    for r in others
+        .iter()
+        .filter(|r| r.intersects(&near))
+        .chain([&a, &b])
+    {
         xs.extend([r.x - clear, r.right() + clear]);
         ys.extend([r.y - clear, r.bottom() + clear]);
     }
@@ -562,7 +566,10 @@ fn cut_corners(mut path: Vec<(i32, i32)>, end: (i32, i32), m: Measures) -> Way {
         ((pair[0].0 + pair[1].0) / 2, (pair[0].1 + pair[1].1) / 2)
     });
     let toward = |p: (i32, i32), q: (i32, i32), by: i32| {
-        (p.0 + (q.0 - p.0).signum() * by, p.1 + (q.1 - p.1).signum() * by)
+        (
+            p.0 + (q.0 - p.0).signum() * by,
+            p.1 + (q.1 - p.1).signum() * by,
+        )
     };
     let mut points = alloc::vec![path[0]];
     for corner in path.windows(3) {

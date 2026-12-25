@@ -7,7 +7,7 @@ Editor for objects of kind `text/*`. The only grant besides the window is
 
 | When | What |
 |---|---|
-| 0.5 s after the last key, at the latest every 1.2 s | the difference to the last version goes into the property `draft` of the object |
+| 0.5 s after the last key, at the latest every 0.8 s | the difference to the last version goes into the property `draft` of the object |
 | 8 s after the last change, after 90 s without a pause, Ctrl+S, before anything with versions, on closing | a version, with a message made from the changed lines; the draft goes |
 | next start with a draft | the text is there again |
 

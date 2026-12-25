@@ -756,7 +756,10 @@ impl App for Board {
     type Message = Act;
 
     fn view(&self, _: &Cx) -> Element<Act> {
-        let text: Rc<str> = (0..60).map(|n| format!("Zeile {n}\n")).collect::<String>().into();
+        let text: Rc<str> = (0..60)
+            .map(|n| format!("Zeile {n}\n"))
+            .collect::<String>()
+            .into();
         let tiles = self.tiles.iter().map(|&(id, x, y, w, h)| {
             let content: Element<Act> = match h >= WITH_TEXT {
                 true => excerpt(text.clone()).into(),
@@ -877,7 +880,11 @@ fn many_large_tiles_are_not_laid_out_again() {
     let shaped = s.ui.stats().texts;
     s.drag((100, 100), (180, 140));
     s.keys("Ctrl+Shift+Down");
-    assert!(s.ui.stats().texts - shaped < 40, "{}", s.ui.stats().texts - shaped);
+    assert!(
+        s.ui.stats().texts - shaped < 40,
+        "{}",
+        s.ui.stats().texts - shaped
+    );
     s.wheel(2);
     s.rest();
     s.wheel(-2);

@@ -566,7 +566,10 @@ impl App for Plane {
                     })
                     .collect();
                 self.change_tiles(cx.now, |tile| {
-                    resized.iter().find(|new| new.object == tile.object).copied()
+                    resized
+                        .iter()
+                        .find(|new| new.object == tile.object)
+                        .copied()
                 });
             }
             Message::Size((width, height)) => {

@@ -223,7 +223,18 @@ impl Shell {
             self.change(|state| state.greeting = true);
         }
         self.take(contexts);
+        self.log_larger();
         Ok(())
+    }
+
+    /// Says what was taken over from the store, for whoever watches a start.
+    fn log_larger(&self) {
+        let state = self.state.borrow();
+        let tiles = state.contexts.iter().flat_map(|context| &context.tiles);
+        let larger: Vec<_> = tiles.filter(|tile| tile.size() != SMALLEST).collect();
+        for tile in larger {
+            info!("a tile is {} x {}", tile.width, tile.height);
+        }
     }
 
     /// The collections of a new store become contexts; a store without any
@@ -295,6 +306,7 @@ impl Shell {
                 let shell = self.clone();
                 async move {
                     let mut events = store.events();
+                    shell.retry_previews();
                     if let Ok(medium) = store.medium().await {
                         shell.change(|state| state.medium = Some(medium));
                         shell.warn_medium();
@@ -504,6 +516,9 @@ impl Shell {
         });
         if let Some((context, tiles)) = written {
             self.queue(context, TILES, Value::Bytes(tiles));
+            for tile in moved.iter().filter(|tile| tile.size() != SMALLEST) {
+                info!("a tile is {} x {}", tile.width, tile.height);
+            }
         }
         self.load_previews();
     }

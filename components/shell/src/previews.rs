@@ -36,6 +36,10 @@ const LINES: usize = 48;
 const LINE: usize = 400;
 /// Objects of a collection that are named.
 const MEMBERS: u32 = 40;
+/// Largest picture decoded for one tile, and all of them together, in device
+/// pixels: tiles may lie on top of each other, and the desktop has a budget.
+const PICTURE: (u32, u32) = (1280, 960);
+const PICTURES: u64 = 12 << 20;
 /// An object that takes longer goes without a preview.
 const PATIENCE: Duration = Duration::from_secs(5);
 /// What the plane is taken for before its size is known.
@@ -97,7 +101,10 @@ fn excerpt_of(text: &str, whole: bool) -> (String, Option<(i64, i64)>) {
         if !out.is_empty() {
             out.push('\n');
         }
-        let end = line.char_indices().nth(LINE).map_or(line.len(), |(at, _)| at);
+        let end = line
+            .char_indices()
+            .nth(LINE)
+            .map_or(line.len(), |(at, _)| at);
         out.push_str(&line[..end]);
     }
     // A count of the beginning only would be wrong.
@@ -117,7 +124,10 @@ fn wanted(tile: &Tile, object: &ObjectInfo, scale: u32, changes: u64) -> Option<
         // The small tile shows the middle; a wide picture has to be high
         // enough.
         (true, false) => (device(WIDTH * 2), device(HEIGHT * 2)),
-        (true, true) => (device(tile.width - 16), device(tile.height - LINE_TILE - 8)),
+        (true, true) => (
+            device(tile.width - 16).min(PICTURE.0),
+            device(tile.height - LINE_TILE - 8).min(PICTURE.1),
+        ),
         (false, _) => (0, 0),
     };
     let text = object.kind.starts_with("text/");
@@ -202,6 +212,27 @@ impl Shell {
         });
     }
 
+    /// Pixels of the pictures kept for other objects.
+    fn picture_pixels(&self, except: ObjectId) -> u64 {
+        let state = self.state.borrow();
+        let others = state.previews.iter().filter(|(id, _)| **id != except);
+        let pictures = others.filter_map(|(_, preview)| match &preview.content {
+            Content::Picture(picture) => {
+                Some(u64::from(picture.width()) * u64::from(picture.height()))
+            }
+            _ => None,
+        });
+        pictures.sum()
+    }
+
+    /// What could not be read may be readable by a store that has started
+    /// again.
+    pub(crate) fn retry_previews(&self) {
+        let mut state = self.state.borrow_mut();
+        let previews = &mut state.previews;
+        previews.retain(|_, preview| !matches!(preview.content, Content::Failed));
+    }
+
     fn next_preview(&self) -> Option<(Rc<ObjectInfo>, Key)> {
         let (scale, changes) = (self.state.borrow().preferences.scale, self.changes.get());
         let mut stale = None;
@@ -238,10 +269,14 @@ impl Shell {
         }
         let data = self.open_data(object.id).await?;
         if key.picture != (0, 0) {
-            let limit = Size {
-                width: key.picture.0,
-                height: key.picture.1,
+            let asked = u64::from(key.picture.0) * u64::from(key.picture.1);
+            // Without room for it in full, it is as small as in the smallest
+            // tile.
+            let (width, height) = match self.picture_pixels(object.id) + asked > PICTURES {
+                true => (WIDTH as u32 * 2, HEIGHT as u32 * 2),
+                false => key.picture,
             };
+            let limit = Size { width, height };
             let decoded = content::decode(&self.links.decoder, &data, None, Some(limit));
             return Some(Content::Picture(decoded.await.ok()?.picture));
         }

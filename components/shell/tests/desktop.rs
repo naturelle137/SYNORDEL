@@ -791,9 +791,7 @@ fn a_tile_is_resized_and_stays_so() {
         let note = note.unwrap();
         let is = async |world: &World, wanted: &str| {
             world
-                .until(wanted, async || {
-                    place(world, context, note).await == wanted
-                })
+                .until(wanted, async || place(world, context, note).await == wanted)
                 .await;
         };
         is(&world, "32 32").await;
@@ -855,8 +853,15 @@ async fn showcase(store: &TestStore) -> ObjectId {
     )
     .await;
     let photo = picture(store, "Skizze vom Balkon", [0x22, 0x70, 0x4B]).await;
-    let collection = store.add("system/collection", "Balkon bepflanzen", "").await;
-    for name in ["Einkaufsliste", "Pflanzplan", "Idee für den Balkon", "Kosten"] {
+    let collection = store
+        .add("system/collection", "Balkon bepflanzen", "")
+        .await;
+    for name in [
+        "Einkaufsliste",
+        "Pflanzplan",
+        "Idee für den Balkon",
+        "Kosten",
+    ] {
         let member = note(name, "").await;
         store.contain(collection, member).await;
     }
@@ -952,7 +957,8 @@ fn a_draft_is_on_the_tile_at_once() {
         // The tile of the note, below its name.
         let tile = |world: &World| {
             let rows = (130..360).flat_map(|y| (100..448).map(move |x| (x, y)));
-            rows.map(|(x, y)| world.screen.at(x, y)).collect::<Vec<u32>>()
+            rows.map(|(x, y)| world.screen.at(x, y))
+                .collect::<Vec<u32>>()
         };
         let before = tile(&world);
         let draft = Draft {

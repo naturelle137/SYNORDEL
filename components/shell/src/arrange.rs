@@ -209,7 +209,12 @@ mod tests {
             _ => SMALLEST,
         };
         let objects: Vec<_> = (0..20).map(|n| (id(n), size(n))).collect();
-        let links = [(id(0), id(1)), (id(0), id(2)), (id(2), id(3)), (id(4), id(3))];
+        let links = [
+            (id(0), id(1)),
+            (id(0), id(2)),
+            (id(2), id(3)),
+            (id(4), id(3)),
+        ];
         let tiles = arrange(&objects, &links, 800);
         assert_eq!(tiles.len(), 20);
         check(&tiles);
