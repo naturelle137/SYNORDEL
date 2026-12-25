@@ -10,11 +10,11 @@ use synordel_contracts::CallError;
 use synordel_contracts::common::Value;
 use synordel_contracts::network::Nic;
 use synordel_contracts::network::nic::{self, NicError};
-use synordel_contracts::settings::Settings;
 use synordel_rt::exec::{Either3, select3};
 use synordel_rt::time::{Duration, Instant, sleep};
-use synordel_rt::{Service, Startup, random, warn};
+use synordel_rt::{Startup, random, warn};
 
+use crate::blocked;
 use crate::core::{Adapter, Core};
 use crate::stack::Stack;
 
@@ -29,19 +29,25 @@ fn now() -> StackTime {
     StackTime::from_micros((Instant::now().0 / 1000) as i64)
 }
 
-/// Follows the setting, also across restarts of its service.
-pub async fn follow_setting(core: &Rc<Core>, settings: Service<Settings>) -> Infallible {
+/// Follows the settings, also across restarts of their service. Who is blocked
+/// is read before the switch: nothing moves before both are known.
+pub async fn follow_setting(core: &Rc<Core>) -> Infallible {
     loop {
-        if let Ok(client) = settings.available().await {
+        if let Ok(client) = core.settings.available().await {
             let mut events = client.events();
-            match client.get(ENABLED).await {
-                Ok(value) => apply(core, &value),
-                Err(error) => warn!("cannot read {ENABLED}: {error}"),
-            }
-            while let Some(event) = events.next().await {
-                let synordel_contracts::settings::settings::Event::Changed { key, value } = event;
-                if key == ENABLED {
-                    apply(core, &value);
+            if blocked::load(core, &client).await {
+                match client.get(ENABLED).await {
+                    Ok(value) => apply(core, &value),
+                    Err(error) => warn!("cannot read {ENABLED}: {error}"),
+                }
+                while let Some(event) = events.next().await {
+                    let synordel_contracts::settings::settings::Event::Changed { key, value } =
+                        event;
+                    if key == ENABLED {
+                        apply(core, &value);
+                    } else if key == blocked::KEY {
+                        blocked::load(core, &client).await;
+                    }
                 }
             }
         }
@@ -122,7 +128,6 @@ async fn session(core: &Rc<Core>, adapter: &nic::Client, mac: [u8; 6], mtu: usiz
         if wanted && link && !core.has_stack() {
             core.start_stack(Stack::new(mac, mtu, random::u64(), now()));
         }
-        let closing = core.sweep();
         let (changed, frames, delay) = core
             .with_stack(|stack| {
                 let changed = stack.poll(now());
@@ -131,6 +136,8 @@ async fn session(core: &Rc<Core>, adapter: &nic::Client, mac: [u8; 6], mtu: usiz
                 (changed, frames, delay)
             })
             .unwrap_or_default();
+        // After the poll: a reset is queued before its socket is removed.
+        let closing = core.sweep();
         core.report();
         if changed {
             core.progress.notify_all();

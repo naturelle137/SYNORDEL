@@ -3,6 +3,7 @@
 mod access;
 mod components;
 mod log;
+mod network;
 mod performance;
 
 use alloc::collections::{BTreeMap, BTreeSet};
@@ -21,7 +22,7 @@ use synordel_idl::CallError;
 
 use crate::graph::{Surroundings, plain, surroundings};
 use crate::model::{Component, Incident, Model};
-use crate::source::{Event as SourceEvent, Source};
+use crate::source::{Event as SourceEvent, NetworkProblem, Source, Traffic};
 use crate::texts::Texts;
 use log::LogView;
 
@@ -34,12 +35,19 @@ pub enum Tab {
     Access,
     Performance,
     Log,
+    Network,
 }
 
 /// Nanoseconds in which a restart belongs to what the user has done.
 const ANSWERED: i64 = 3_000_000_000;
 
-const TABS: [Tab; 4] = [Tab::Components, Tab::Access, Tab::Performance, Tab::Log];
+const TABS: [Tab; 5] = [
+    Tab::Components,
+    Tab::Access,
+    Tab::Performance,
+    Tab::Log,
+    Tab::Network,
+];
 
 #[derive(Clone)]
 pub enum Message {
@@ -47,6 +55,12 @@ pub enum Message {
     Connections,
     Show(Tab),
     Choose(Option<String>),
+    /// A component on the page about the network.
+    ChooseNetwork(Option<String>),
+    EndConnection(u64),
+    SetBlocked(String, bool),
+    ConnectionEnded(Result<(), NetworkProblem>),
+    Blocked(String, bool, Result<(), NetworkProblem>),
     Sort(usize, bool),
     Restart(String),
     Restarted(String, Result<(), CallError<ComponentError>>),
@@ -82,6 +96,11 @@ pub struct Monitor {
     asking: Option<String>,
     about: bool,
     log: LogView,
+    /// `None` until the network service has answered, and while it does not.
+    traffic: Option<Rc<Traffic>>,
+    network_chosen: Option<String>,
+    /// Components whose access is being changed.
+    changing: BTreeSet<String>,
 }
 
 impl Monitor {
@@ -92,6 +111,9 @@ impl Monitor {
             connections,
             language: Language::default(),
             model: Model::default(),
+            traffic: None,
+            network_chosen: None,
+            changing: BTreeSet::new(),
             tab: Tab::Components,
             rows: Rc::default(),
             sort: (0, true),
@@ -103,6 +125,12 @@ impl Monitor {
             about: false,
             log: LogView::default(),
         }
+    }
+
+    /// Starts on `tab`.
+    pub fn on(mut self, tab: Tab) -> Monitor {
+        self.tab = tab;
+        self
     }
 
     fn watch(&self) -> Task<Message> {
@@ -162,6 +190,14 @@ impl Monitor {
             SourceEvent::Sample(sample) => sample,
             SourceEvent::Storage(storage) => {
                 self.model.storage = Some(storage);
+                return Task::none();
+            }
+            SourceEvent::Network(traffic) => {
+                self.take_traffic(traffic);
+                return Task::none();
+            }
+            SourceEvent::ShowNetwork => {
+                self.tab = Tab::Network;
                 return Task::none();
             }
         };
@@ -251,6 +287,7 @@ impl App for Monitor {
             t.tab_access(),
             t.tab_performance(),
             t.tab_log(),
+            t.tab_network(),
         ];
         let current = TABS.iter().position(|tab| *tab == self.tab).unwrap_or(0);
         let menu = move || {
@@ -272,12 +309,13 @@ impl App for Monitor {
                 Tab::Access => self.view_access(cx),
                 Tab::Performance => self.view_performance(cx),
                 Tab::Log => self.log.view(cx, &self.model),
+                Tab::Network => self.view_network(cx),
             }
         };
         let mut view = col![self.view_metrics(cx), divider(), bar, content.grow(1)]
             .push_some(self.connections.notice(cx.locale))
             .element();
-        for (tab, digit) in TABS.into_iter().zip(['1', '2', '3', '4']) {
+        for (tab, digit) in TABS.into_iter().zip(['1', '2', '3', '4', '5']) {
             view = view.shortcut(Shortcut::ctrl(digit), Message::Show(tab));
         }
         let question = self.asking.as_ref().map(|id| {
@@ -310,6 +348,24 @@ impl App for Monitor {
                 }
             }
             Message::Choose(id) => self.chosen = id,
+            Message::ChooseNetwork(id) => self.network_chosen = id,
+            Message::EndConnection(id) => {
+                let answer = self.source.end_connection(id);
+                return Task::perform(answer, Message::ConnectionEnded);
+            }
+            Message::ConnectionEnded(result) => return self.connection_ended(result, cx),
+            Message::SetBlocked(id, blocked) => {
+                // One change at a time for each component.
+                if !self.changing.insert(id.clone()) {
+                    return Task::none();
+                }
+                let answer = self.source.set_blocked(&id, blocked);
+                return Task::perform(answer, move |result| Message::Blocked(id, blocked, result));
+            }
+            Message::Blocked(id, blocked, result) => {
+                self.changing.remove(&id);
+                return self.blocked(&id, blocked, result, cx);
+            }
             Message::Sort(column, ascending) => {
                 self.sort = (column, ascending);
                 self.sort_rows();

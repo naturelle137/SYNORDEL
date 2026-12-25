@@ -68,3 +68,5 @@ description = "Anteil an der gesamten Lautstärke."
 [network]
 label = "Netzwerk"
 description = "Aus heißt: Es verlässt kein Datenpaket den Rechner."
+blocked_label = "Netzzugriff entzogen"
+blocked_description = "Komponenten, denen du den Netzzugriff im Systemmonitor entzogen hast."

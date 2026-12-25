@@ -12,6 +12,7 @@ use synordel_appkit::contracts::actions::{
 };
 use synordel_appkit::contracts::common::{ObjectId, Origin, Property, Value, ValueType};
 use synordel_appkit::contracts::components::components::{Info, State, System};
+use synordel_appkit::contracts::network::{OpenConnection, Protocol, Reached, Target, Usage};
 use synordel_appkit::contracts::storage::object_store::{Medium, Place, Snapshot, Stats};
 use synordel_appkit::contracts::storage::{ObjectInfo, Query, Relation, VersionInfo};
 use synordel_appkit::values::kind_accepted;
@@ -377,6 +378,35 @@ impl World for Fake {
             health: Default::default(),
         };
         ready(Ok((stats, medium)))
+    }
+
+    fn network(&self) -> Answer<Vec<Usage>> {
+        let target = Target {
+            host: "ptbtime1.ptb.de".into(),
+            port: 123,
+            protocol: Protocol::Udp,
+        };
+        let usage = Usage {
+            component: "time".into(),
+            blocked: false,
+            granted: vec![target.clone()],
+            reached: vec![Reached {
+                target,
+                sent: 48,
+                received: 48,
+                last: 1,
+            }],
+            sent: 48,
+            received: 48,
+            last: 1,
+            refused_total: 2,
+            ..Usage::default()
+        };
+        ready(Ok(vec![usage]))
+    }
+
+    fn connections(&self) -> Answer<Vec<OpenConnection>> {
+        ready(Ok(vec![]))
     }
 
     fn snapshots(&self) -> Answer<Vec<Snapshot>> {
