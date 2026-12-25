@@ -372,7 +372,8 @@ impl Runner<'_> {
             system::add_tests(&mut contents, "system/test.toml")?;
             // One test draws on the display itself; the desktop would paint
             // over it. The shell has scripts of its own.
-            system::retain(&mut contents, |id| id != "shell")?;
+            // The test of the network card probe wants that card alone.
+            system::retain(&mut contents, |id| id != "shell" && id != "e1000e")?;
             system.bundle = bundle::write(system.number, &contents)?;
             let image = runner.variant("system.img", &loader, &[system], None)?;
 
@@ -469,6 +470,7 @@ impl Runner<'_> {
                 boots.push(runner.run(Suite::System, &script.name, |runner, log| {
                     let pictures = runner.directory.join(&script.name);
                     let mut session = runner.options.machine.session("test", &script.image?);
+                    session.network = shot::network(&script.text)?;
                     if shot::wants_share(&script.text) {
                         session.share = Some(shot::new_share(&pictures.join("share"))?);
                     }

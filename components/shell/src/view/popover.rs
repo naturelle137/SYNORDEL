@@ -11,7 +11,7 @@ use synordel_appkit::ui::*;
 
 use super::stage::Message as Outer;
 use super::widgets::{anchored, solid};
-use super::{activity, calendar, plane, volume};
+use super::{activity, bar, calendar, plane, volume};
 use crate::health::MONITOR;
 use crate::offers::{CLOSE, CREATE, context_argument, object_argument};
 use crate::shell::Shell;
@@ -33,6 +33,8 @@ pub enum Kind {
     Calendar(i32),
     Activity(Option<Rc<Vec<AuditEntry>>>),
     Keymap,
+    /// The connection.
+    Network,
     Sound,
 }
 
@@ -61,6 +63,7 @@ pub enum Message {
     Volume(u32),
     Muted(bool),
     SoundSettings,
+    NetworkSettings,
 }
 
 fn next_minute() -> Task<Outer> {
@@ -168,6 +171,7 @@ impl Popover {
             (Message::Keymap(keymap), _) => {
                 shell.set("input.keymap", Value::Text(keymap.into()));
             }
+            (Message::NetworkSettings, _) => shell.open_network_settings(),
             _ => {}
         }
         close()
@@ -207,6 +211,7 @@ impl Popover {
                     .embedded()
                     .into_element()
             }
+            Kind::Network => plate(network_card(state, &t)),
         };
         anchored(content, self.anchor, Outer::Close)
             .shortcut(Shortcut::key(Key::Escape), Outer::Close)
@@ -238,6 +243,40 @@ fn plate(content: Element<Outer>) -> Element<Outer> {
         .border(Tone::LineStrong)
         .cut(Cut::Control);
     solid(plate)
+}
+
+fn network_card(state: &State, t: &Texts) -> Element<Outer> {
+    let line = |label: &'static str, value: String| -> Element<Outer> {
+        row![
+            text(label).secondary().width(112),
+            text(value).element().grow(1),
+        ]
+        .gap(12)
+        .into()
+    };
+    let mut lines = Vec::new();
+    if let Some(network) = &state.network {
+        lines.push(line(
+            t.network_state(),
+            bar::link_word(network.link, t).into(),
+        ));
+        if !network.address.is_empty() {
+            lines.push(line(t.network_address(), network.address.clone()));
+        }
+    }
+    let time = bar::time_word(state.time.as_ref(), t);
+    lines.push(line(t.network_time(), time.into()));
+    let open = button(t.network_open())
+        .icon("configuration")
+        .on_press(send(Message::NetworkSettings));
+    col![
+        text(t.bar_network()).role(TextRole::Heading),
+        col![].extend(lines).gap(4),
+        row![spacer(), open.autofocus()],
+    ]
+    .gap(12)
+    .padding(16)
+    .width(360)
 }
 
 fn context_menu(id: ObjectId, state: &State, t: &Texts) -> Element<Outer> {

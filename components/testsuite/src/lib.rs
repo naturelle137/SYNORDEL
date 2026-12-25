@@ -9,6 +9,7 @@
 //! | `test-greedy` | takes all of the store it can |
 //! | `test-poor`, `test-failing`, `test-circle-*` | see there |
 //! | `test-edu`, `test-network` | drivers for devices of QEMU |
+//! | `test-reach` | what a network grant reaches |
 //! | `test-tone`, `test-tone-low`, `test-tone-high` | play tones, see `tone` |
 #![no_std]
 
@@ -21,6 +22,7 @@ mod greedy;
 mod load;
 mod own;
 mod probes;
+mod reach;
 mod storage;
 pub mod store;
 mod suite;
@@ -64,6 +66,7 @@ pub async fn run(startup: Startup) -> i32 {
         "test-circle-2" => probes::circle(startup, 1).await,
         "test-edu" => drivers::edu(startup).await,
         "test-network" => drivers::network(startup).await,
+        "test-reach" => reach::run(startup).await,
         "test-tone" | "test-tone-low" | "test-tone-high" => {
             startup.ready();
             if let Err(reason) = tone::run(&startup).await {

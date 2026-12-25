@@ -64,3 +64,7 @@ description = "Short sounds for notices, refusals and finished tasks."
 [component_volume]
 label = "Volume of a program"
 description = "Share of the overall volume."
+
+[network]
+label = "Network"
+description = "Off means that no packet leaves the computer."

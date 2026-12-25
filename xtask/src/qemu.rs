@@ -1,4 +1,4 @@
-//! The reference machine: QEMU q35 with OVMF, NVMe for data, xHCI.
+//! The reference machine: QEMU q35 with OVMF, NVMe for data, xHCI, e1000e.
 
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
@@ -75,8 +75,19 @@ fn backend(help: &str, pipewire: bool, pulse: bool) -> &'static str {
     }
 }
 
+/// Where the network adapter of a machine leads.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Network {
+    /// QEMU's own router: to the network of the host and from there on.
+    User,
+    /// The socket of a [`crate::peer::Cable`]: to the simulated network only.
+    Peer(PathBuf),
+}
+
 #[derive(Clone, Debug)]
 pub struct Machine {
+    /// An Intel 82574 (`e1000e`); `None` is a machine without network adapter.
+    pub network: Option<Network>,
     /// A flush of the guest reaches the disk of the host. Without it only a
     /// crash of the host loses something, and a busy host answers at once.
     pub flushes: bool,
@@ -230,6 +241,17 @@ impl Machine {
                 _ => "",
             };
             command.args(["-device", &format!("hda-output,audiodev=snd{timer}")]);
+        }
+        if let Some(network) = &self.network {
+            let backend = match network {
+                Network::User => "user,id=net".to_owned(),
+                Network::Peer(socket) => format!(
+                    "stream,id=net,server=off,addr.type=unix,addr.path={}",
+                    option_path(socket)?
+                ),
+            };
+            command.args(["-netdev", &backend]);
+            command.args(["-device", "e1000e,netdev=net,romfile="]);
         }
         for device in &self.devices {
             command.args(["-device", device]);

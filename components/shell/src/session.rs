@@ -7,7 +7,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::time::Duration;
 
-use synordel_appkit::contracts::common::{ObjectId, Value};
+use synordel_appkit::contracts::common::{ObjectId, Property, Value};
 use synordel_appkit::contracts::components::components::{ComponentError, Info};
 use synordel_appkit::contracts::compositor::shell_control::{
     Client as Compositor, Event, Window, WindowPlace,
@@ -387,6 +387,29 @@ impl Shell {
         let components = self.links.components.client().await;
         let components = components.ok_or(CallError::Disconnected)?;
         components.launch(id, object, &[]).await
+    }
+
+    /// Shows the configuration with the page about the network.
+    pub(crate) fn open_network_settings(self: &Rc<Self>) {
+        const CONFIGURATION: &str = "configuration";
+        if let Some(window) = self.window_of(CONFIGURATION, false) {
+            return self.focus_window(window);
+        }
+        self.spawn(|shell| async move {
+            let page = [Property {
+                name: "page".into(),
+                value: Value::Text("network".into()),
+            }];
+            let components = shell.links.components.client().await;
+            let launched = match components {
+                Some(components) => components.launch(CONFIGURATION, None, &page).await.is_ok(),
+                None => false,
+            };
+            if !launched {
+                let t = shell.texts();
+                shell.problem(t.open_failed(t.bar_network()));
+            }
+        });
     }
 
     // ---- saving -------------------------------------------------------------

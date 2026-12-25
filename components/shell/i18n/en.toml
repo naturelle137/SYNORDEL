@@ -52,6 +52,7 @@ minimize_description = "Moves the window in front out of the way. It stays open.
 minimize_sentence = "Minimise window"
 
 [bar]
+network = "Network"
 ask = "What would you like to do?"
 goal = "Say what you would like to do"
 overview = "Overview"
@@ -255,3 +256,16 @@ none = "No sound device"
 none_text = "Synordel finds no device that could put out sound."
 settings = "Sound settings"
 level = "Volume: {percent}%"
+
+[network]
+online = "Connected"
+off = "Network off"
+down = "No connection"
+configuring = "Connecting"
+missing = "No network adapter"
+time_network = "Time from the network"
+time_machine = "Computer's clock"
+state = "State"
+address = "Address"
+time = "Clock"
+open = "Network settings"

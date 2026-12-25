@@ -16,6 +16,7 @@ pub use synordel_idl::{
 };
 
 pub mod content;
+pub mod endpoint;
 
 macro_rules! contracts {
     ($($module:ident $file:literal),* $(,)?) => {
@@ -61,6 +62,7 @@ contracts! {
     input "input.sidl",
     intent "intent.sidl",
     manifest "manifest.sidl",
+    network "network.sidl",
     pci "pci.sidl",
     settings "settings.sidl",
     startup "startup.sidl",

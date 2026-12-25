@@ -34,10 +34,10 @@ click 1041 221
 wait-line "appearance.theme changed"
 settle
 screenshot 04-light
-key ctrl+7
+key ctrl+8
 settle
 screenshot 05-history
-key ctrl+8
+key ctrl+9
 settle
 screenshot 06-about
 key ctrl+5

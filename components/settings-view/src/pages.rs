@@ -9,6 +9,8 @@ use alloc::vec::Vec;
 use synordel_appkit::Explain;
 use synordel_appkit::contracts::audio;
 use synordel_appkit::contracts::common::{Origin, Value};
+use synordel_appkit::contracts::network::network_status::Link;
+use synordel_appkit::contracts::network::time_sync::Source;
 use synordel_appkit::contracts::settings::settings::{Group, Setting};
 use synordel_appkit::contracts::storage::object_store::{Health, Place};
 use synordel_appkit::ui::gfx::brand;
@@ -45,7 +47,7 @@ pub fn view(app: &Configuration, cx: &Cx) -> Element<Message> {
         .element();
     for (page, digit) in PAGES
         .into_iter()
-        .zip(['1', '2', '3', '4', '5', '6', '7', '8'])
+        .zip(['1', '2', '3', '4', '5', '6', '7', '8', '9'])
     {
         view = view.shortcut(Shortcut::ctrl(digit), Message::Show(page));
     }
@@ -65,6 +67,7 @@ fn name(page: Page, t: &Texts) -> (&'static str, &'static str) {
         Page::Group(Group::Intelligence) => ("intelligence", t.page_intelligence()),
         Page::Group(Group::System) => ("clock", t.page_system()),
         Page::Group(Group::Sound) => ("sound", t.page_sound()),
+        Page::Group(Group::Network) => ("network", t.page_network()),
         Page::History => ("version", t.page_history()),
         Page::About => ("info", t.page_about()),
     }
@@ -132,6 +135,7 @@ fn settings(app: &Configuration, group: Group, cx: &Cx) -> Element<Message> {
         Group::System => (t.hint_system(), Vec::from([now(cx)])),
         // Has a page of its own, see `sound`.
         Group::Sound => (t.hint_sound(), Vec::new()),
+        Group::Network => (t.hint_network(), connection(app, cx)),
     };
     let (_, title) = name(Page::Group(group), &t);
     page(title, hint, list.into_iter().chain(more))
@@ -339,6 +343,45 @@ fn now(cx: &Cx) -> Element<Message> {
         (t.fact_date(), date),
         (t.fact_time(), cx.locale.time(cx.now)),
     ])
+}
+
+/// The state of the connection, where the time comes from, and what is sent.
+fn connection(app: &Configuration, cx: &Cx) -> Vec<Element<Message>> {
+    let t = Texts::new(cx.locale);
+    let Some(link) = &app.link else {
+        return Vec::from([working().label(t.waiting()).into()]);
+    };
+    let state = match link.link {
+        Link::Missing => t.link_missing(),
+        Link::Off => t.link_off(),
+        Link::Down => t.link_down(),
+        Link::Configuring => t.link_configuring(),
+        Link::Online => t.link_online(),
+    };
+    let mut lines = Vec::from([(t.fact_state(), state.into())]);
+    if link.link == Link::Online {
+        let known = |text: &str| match text.is_empty() {
+            true => String::from(t.value_empty()),
+            false => text.into(),
+        };
+        lines.push((t.fact_address(), known(&link.address)));
+        lines.push((t.fact_gateway(), known(&link.gateway)));
+        lines.push((t.fact_name_server(), known(&link.name_server)));
+    }
+    if let Some(clock) = &app.clock {
+        let source = match clock.source {
+            Source::Machine => t.clock_machine().into(),
+            Source::Network => t.clock_network(clock.server.as_str(), cx.locale.time(clock.synced)),
+        };
+        lines.push((t.fact_clock(), source));
+    }
+    let sent = col![
+        text(t.sent_title()).role(TextRole::Heading),
+        text(t.sent_text()).secondary().wrap(),
+    ]
+    .gap(8)
+    .into();
+    Vec::from([facts(lines), sent])
 }
 
 /// Labels and values below each other.

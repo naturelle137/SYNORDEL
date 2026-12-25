@@ -64,3 +64,7 @@ description = "Kurze Töne bei Hinweisen, Ablehnungen und erledigten Aufgaben."
 [component_volume]
 label = "Lautstärke eines Programms"
 description = "Anteil an der gesamten Lautstärke."
+
+[network]
+label = "Netzwerk"
+description = "Aus heißt: Es verlässt kein Datenpaket den Rechner."

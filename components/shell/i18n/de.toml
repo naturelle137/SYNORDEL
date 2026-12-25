@@ -52,6 +52,7 @@ minimize_description = "Nimmt das vorderste Fenster aus dem Weg. Es bleibt offen
 minimize_sentence = "Fenster minimieren"
 
 [bar]
+network = "Netzwerk"
 ask = "Was möchtest du tun?"
 goal = "Sagen, was du tun möchtest"
 overview = "Übersicht"
@@ -255,3 +256,16 @@ none = "Kein Tongerät"
 none_text = "Synordel findet kein Gerät, das Ton ausgeben kann."
 settings = "Töne einstellen"
 level = "Lautstärke: {percent} %"
+
+[network]
+online = "Verbunden"
+off = "Netzwerk aus"
+down = "Keine Verbindung"
+configuring = "Wird verbunden"
+missing = "Keine Netzwerkkarte"
+time_network = "Uhrzeit aus dem Netz"
+time_machine = "Uhr des Rechners"
+state = "Zustand"
+address = "Adresse"
+time = "Uhr"
+open = "Netzwerk einstellen"

@@ -15,6 +15,7 @@ use synordel_appkit::contracts::audio::audio_control;
 use synordel_appkit::contracts::common::ObjectId;
 use synordel_appkit::contracts::components::components::Info;
 use synordel_appkit::contracts::compositor::shell_control::Window;
+use synordel_appkit::contracts::network::{network_status, time_sync};
 use synordel_appkit::contracts::storage::ObjectInfo;
 use synordel_appkit::contracts::storage::object_store::{Medium, Place};
 use synordel_appkit::ui::Task;
@@ -138,6 +139,7 @@ pub enum Opening {
     Activity(Anchor),
     Keymap(Anchor),
     Sound(Anchor),
+    Network(Anchor),
     /// An action that has questions, on an object.
     Prompt(ActionDescriptor, Option<Rc<ObjectInfo>>),
     Consent(Request),
@@ -204,6 +206,9 @@ pub struct State {
     pub sound: Option<audio_control::State>,
     /// Counts the presses of a volume key; each one shows the volume.
     pub volume_shown: u64,
+    /// `None` until the services have answered.
+    pub network: Option<network_status::State>,
+    pub time: Option<time_sync::State>,
     pub reports: Vec<Report>,
     pub jobs: Vec<Job>,
     /// Questions of others that wait for the user's word.

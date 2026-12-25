@@ -25,6 +25,8 @@
 #   service       connection to `contract` of component `provider`
 #   authority     kernel permissions, `rights` = [...], see abi::authority
 #   device        the PCI function (drivers)
+#   network       connections of component `provider` to `hosts`, each
+#                 "name:port/tcp" or "name:port/udp", by exactly these names
 #   document      the object the user has chosen (applications), to read it;
 #                 with `rights` = ["write"] also to change it
 #   framebuffer   the picture memory of the firmware
@@ -188,6 +190,30 @@ kind = "authority"
 rights = ["log"]
 description = { de = "Ins Systemprotokoll schreiben", en = "Write to the system log" }
 
+# Claims every Ethernet function; other makes than its own it leaves alone.
+[[component]]
+id = "e1000e"
+label = { de = "Netzwerkkarte", en = "Network adapter" }
+icon = "network"
+class = "interactive"
+# Memory for transfers belongs to the device bus.
+memory = "8 MiB"
+restart = "always"
+autostart = true
+provides = ["synordel.device.Nic"]
+pci = { class = 2, subclass = 0, interface = 0 }
+
+[[component.grant]]
+name = "device"
+kind = "device"
+description = { de = "Eine Netzwerkkarte steuern", en = "Control one network adapter" }
+
+[[component.grant]]
+name = "log"
+kind = "authority"
+rights = ["log"]
+description = { de = "Ins Systemprotokoll schreiben", en = "Write to the system log" }
+
 # The folder of the host, where the machine has one. It parses what the host
 # sends and holds nothing but its device.
 [[component]]
@@ -214,6 +240,77 @@ rights = ["log"]
 description = { de = "Ins Systemprotokoll schreiben", en = "Write to the system log" }
 
 # ---- services ----------------------------------------------------------------
+
+[[component]]
+id = "network"
+label = { de = "Netzwerk", en = "Network" }
+icon = "network"
+memory = "32 MiB"
+restart = "always"
+autostart = true
+provides = ["synordel.network.Network", "synordel.network.NetworkStatus"]
+
+[[component.grant]]
+name = "adapter"
+kind = "service"
+provider = "e1000e"
+contract = "synordel.device.Nic"
+description = { de = "Daten über die Netzwerkkarte senden und empfangen", en = "Send and receive data through the network adapter" }
+
+[[component.grant]]
+name = "settings"
+kind = "service"
+provider = "settings"
+contract = "synordel.system.Settings"
+description = { de = "Lesen, ob das Netzwerk an ist", en = "Read whether the network is on" }
+
+[[component.grant]]
+name = "manifest"
+kind = "bundle"
+provider = "system/manifest"
+description = { de = "Lesen, wer welche Rechner erreichen darf", en = "Read who may reach which hosts" }
+
+[[component.grant]]
+name = "log"
+kind = "authority"
+rights = ["log"]
+description = { de = "Ins Systemprotokoll schreiben", en = "Write to the system log" }
+
+[[component]]
+id = "time"
+label = { de = "Netzwerkzeit", en = "Network time" }
+icon = "clock"
+memory = "8 MiB"
+restart = "always"
+autostart = true
+provides = ["synordel.system.TimeSync"]
+
+[[component.grant]]
+name = "clock"
+kind = "authority"
+rights = ["clock"]
+description = { de = "Die Uhr stellen", en = "Set the clock" }
+
+[[component.grant]]
+name = "server"
+kind = "network"
+provider = "network"
+hosts = ["ptbtime1.ptb.de:123/udp"]
+description = { de = "Die Uhrzeit bei ptbtime1.ptb.de erfragen, und sonst niemanden erreichen", en = "Ask ptbtime1.ptb.de for the time, and reach nobody else" }
+
+[[component.grant]]
+name = "status"
+kind = "service"
+provider = "network"
+contract = "synordel.network.NetworkStatus"
+description = { de = "Erfahren, ob eine Verbindung besteht", en = "Know whether there is a connection" }
+
+[[component.grant]]
+name = "log"
+kind = "authority"
+rights = ["log"]
+description = { de = "Ins Systemprotokoll schreiben", en = "Write to the system log" }
+
 
 [[component]]
 id = "storage"
@@ -502,6 +599,20 @@ kind = "service"
 provider = "audio"
 contract = "synordel.media.AudioControl"
 description = { de = "Lautstärke zeigen und ändern", en = "Show and change the volume" }
+
+[[component.grant]]
+name = "network"
+kind = "service"
+provider = "network"
+contract = "synordel.network.NetworkStatus"
+description = { de = "Den Zustand der Verbindung anzeigen", en = "Show the state of the connection" }
+
+[[component.grant]]
+name = "time"
+kind = "service"
+provider = "time"
+contract = "synordel.system.TimeSync"
+description = { de = "Anzeigen, woher die Uhrzeit kommt", en = "Show where the time comes from" }
 
 [[component.grant]]
 name = "font/inter-regular"
@@ -947,6 +1058,20 @@ kind = "service"
 provider = "audio"
 contract = "synordel.media.AudioControl"
 description = { de = "Lautstärken ändern und Hinweistöne probehören", en = "Change volumes and try out system sounds" }
+
+[[component.grant]]
+name = "network"
+kind = "service"
+provider = "network"
+contract = "synordel.network.NetworkStatus"
+description = { de = "Den Zustand der Verbindung anzeigen", en = "Show the state of the connection" }
+
+[[component.grant]]
+name = "time"
+kind = "service"
+provider = "time"
+contract = "synordel.system.TimeSync"
+description = { de = "Anzeigen, woher die Uhrzeit kommt", en = "Show where the time comes from" }
 
 [[component.grant]]
 name = "compositor"

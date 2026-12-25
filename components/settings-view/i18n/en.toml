@@ -12,6 +12,7 @@ appearance = "Appearance"
 input = "Input"
 intelligence = "Intelligence"
 system = "Time"
+network = "Network"
 history = "History"
 about = "About this system"
 
@@ -22,6 +23,7 @@ appearance = "Everything you change here takes effect at once in the whole syste
 input = "Keyboard and typing."
 intelligence = "What thinks along with you in this system, and what it may do."
 system = "Clock and calendar."
+network = "This computer's connection to the network."
 history = "Every change of the configuration is a version. Choose one to see what would change."
 
 [percent]
@@ -43,6 +45,11 @@ hint = "Type here to check layout and repetition. The text is not saved."
 place = "z and y, quotes, hold a key down"
 
 [fact]
+state = "State"
+address = "Address"
+gateway = "Gateway"
+name_server = "Name server"
+clock = "Time from"
 date = "Date"
 time = "Time"
 generation = "Generation"
@@ -58,8 +65,8 @@ objects = "Objects"
 versions = { one = "{count} object with {versions:number} versions", other = "{count} objects with {versions:number} versions" }
 rules = "Fixed rules, no language model"
 rules_text = "This version has no language model. What you write after Ctrl+Space is read by rules for German and English. They understand a lot but not everything, and they do not guess in secret: whatever is uncertain is shown as a plan before anything happens."
-local = "Everything stays on this device"
-local_text = "This version has no network connection. Neither your objects nor what you type leave the computer."
+local = "Your objects stay here"
+local_text = "Neither your objects nor what you type leave the computer. All that goes to the network is the question for the time; under Network you can switch it off altogether."
 rights = "Understanding gives no rights"
 rights_text = "Whoever acts for you gets a mandate with fixed limits. The action service checks every single step against it."
 undo = "Reversible, or with your consent"
@@ -114,3 +121,18 @@ done = "Finished"
 is_muted = "Sound is muted."
 none = "No sound device"
 none_text = "Synordel finds no device that could put out sound."
+
+[link]
+missing = "No network adapter that Synordel can use"
+off = "Switched off"
+down = "No connection"
+configuring = "Waiting for an address"
+online = "Connected"
+
+[clock]
+machine = "The computer's clock"
+network = "From the network, {server}, last at {time}"
+
+[sent]
+title = "What is sent"
+text = "The request for an address to the local network, the request for the name ptbtime1.ptb.de, and the question for the time to it. Nothing else. Switched off, no packet leaves the computer."

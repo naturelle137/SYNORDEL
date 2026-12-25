@@ -85,7 +85,13 @@ Then every file `tests/system/*.steps` is one boot of the complete system and a
 script for `cargo xtask shot`; a step that fails is a failed test. Assert with
 `wait-line` and `count`. Lines like `#! only init pci display`,
 `#! with system/test-surfaces.toml` and `#! without demo-bad` at its beginning
-change the components of the system. Pictures land in `<target>/synordel/test/<name>/`. The scripts
+change the components of the system.
+
+Scripted machines have no network adapter. `#! network` plugs in one that leads
+to a simulated network on the host (`tools/netpeer`: DHCP, a few names, an echo
+on port 7, a time server); `#! network ahead=3600` sets that clock ahead. The
+step `quiet 5s` fails if the machine sends a frame in that time. No test reaches
+a real network. `run` uses QEMU's `user` network unless `--no-network`. Pictures land in `<target>/synordel/test/<name>/`. The scripts
 run side by side, half as many machines as the host has processors and at most
 three (`--jobs`); `speed` measures and gets the host for itself. Lines of the
 guest like `test <name> ... ok` or `test <name> ... FAILED: <reason>` are

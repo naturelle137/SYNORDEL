@@ -211,7 +211,7 @@ fn texts_follow_the_language() {
             assert!(!setting.description.is_empty());
             setting.label
         };
-        assert_eq!(client.all().await.unwrap().len(), 14);
+        assert_eq!(client.all().await.unwrap().len(), 15);
         assert_eq!(label(&client, "input.keymap").await, "Tastaturbelegung");
         client.set("general.locale", &text("en-US")).await.unwrap();
         assert_eq!(label(&client, "input.keymap").await, "Keyboard layout");
@@ -227,7 +227,7 @@ fn texts_follow_the_language() {
             .await
             .unwrap();
         let all = client.all().await.unwrap();
-        assert_eq!(all.len(), 15);
+        assert_eq!(all.len(), 16);
         assert!(all.iter().any(|s| s.key == "sound.volume.test-tone"));
         let refused = client.set("sound.volume", &Value::Int(101)).await;
         assert!(refused.is_err());

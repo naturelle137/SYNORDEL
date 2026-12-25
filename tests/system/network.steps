@@ -1,0 +1,34 @@
+# The network against the simulated one of tools/netpeer: address and clock,
+# what a grant reaches, driver and stack ending under load, and off.
+#! network ahead=3600
+#! with system/test-network.toml
+wait-seen "desktop ready" 60s
+wait-seen "network: online 10.0.2.15, gateway 10.0.2.2, name server 10.0.2.3"
+wait-seen "clock set from ptbtime1.ptb.de"
+wait-seen "reach: done" 120s
+# The welcome.
+click 824 503
+settle
+# The desktop has not noticed the ends of driver and stack.
+count "synordel: ready shell" 1
+screenshot 01-desktop
+move 1018 17
+wait 1s
+settle
+screenshot 02-hint
+click 1018 17
+settle
+screenshot 03-popover
+click 1170 175
+wait-seen "synordel: ready configuration"
+settle
+screenshot 04-page
+click 1052 223
+wait-line "network: off"
+settle
+screenshot 05-off
+quiet 10s
+click 1052 223
+wait-line "network: online"
+settle
+screenshot 06-on-again

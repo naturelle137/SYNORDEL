@@ -16,6 +16,7 @@ use synordel_appkit::contracts::components::Components;
 use synordel_appkit::contracts::compositor::ShellControl;
 use synordel_appkit::contracts::image::ImageDecoder;
 use synordel_appkit::contracts::intent::Intent;
+use synordel_appkit::contracts::network::{NetworkStatus, TimeSync};
 use synordel_appkit::contracts::settings::Settings;
 use synordel_appkit::contracts::storage::ObjectStore;
 use synordel_appkit::{Connections, Explain, Kit, Link};
@@ -40,6 +41,8 @@ pub struct Links {
     pub decoder: Link<ImageDecoder>,
     pub audio: Link<Audio>,
     pub loudness: Link<AudioControl>,
+    pub network: Link<NetworkStatus>,
+    pub time: Link<TimeSync>,
 }
 
 impl Links {
@@ -55,6 +58,8 @@ impl Links {
             decoder: kit.link("decoder"),
             audio: kit.link("audio"),
             loudness: kit.link("loudness"),
+            network: kit.link("network"),
+            time: kit.link("time"),
         }
     }
 }

@@ -12,6 +12,9 @@ use synordel_appkit::contracts::audio::{self, AudioControl, audio_control};
 use synordel_appkit::contracts::common::{ObjectId, Property, Value};
 use synordel_appkit::contracts::components::Components;
 use synordel_appkit::contracts::components::components::System;
+use synordel_appkit::contracts::network::network_status::{self, State as NetworkState};
+use synordel_appkit::contracts::network::time_sync::{self, State as TimeState};
+use synordel_appkit::contracts::network::{NetworkStatus, TimeSync};
 use synordel_appkit::contracts::settings::Settings;
 use synordel_appkit::contracts::settings::settings::{self, Group, Setting, SettingsError};
 use synordel_appkit::contracts::storage::object_store::{self, Access, Medium, Stats};
@@ -44,13 +47,14 @@ pub enum Page {
     About,
 }
 
-pub const PAGES: [Page; 8] = [
+pub const PAGES: [Page; 9] = [
     Page::Group(Group::General),
     Page::Group(Group::Appearance),
     Page::Group(Group::Input),
     Page::Group(Group::Sound),
     Page::Group(Group::Intelligence),
     Page::Group(Group::System),
+    Page::Group(Group::Network),
     Page::History,
     Page::About,
 ];
@@ -102,6 +106,9 @@ pub enum Message {
 
     Machine(Rc<Machine>),
     Audit(Rc<Vec<AuditEntry>>),
+    /// State of the connection and of the clock.
+    Network(Rc<NetworkState>),
+    Time(Rc<TimeState>),
     /// Text of a licence: title and text.
     Read(&'static str, &'static str),
     CloseReading,
@@ -121,6 +128,11 @@ pub struct Configuration {
     store: Link<ObjectStore>,
     components: Link<Components>,
     loudness: Link<AudioControl>,
+    network: Link<NetworkStatus>,
+    time: Link<TimeSync>,
+    /// `None` before the service has answered.
+    pub(crate) link: Option<Rc<NetworkState>>,
+    pub(crate) clock: Option<Rc<TimeState>>,
     language: Language,
     pub(crate) page: Page,
     pub(crate) settings: Option<Rc<Vec<Setting>>>,
@@ -151,8 +163,16 @@ impl Configuration {
             store: kit.link("storage"),
             components: kit.link("components"),
             loudness: kit.link("loudness"),
+            network: kit.link("network"),
+            time: kit.link("time"),
+            link: None,
+            clock: None,
             language: Language::default(),
-            page: PAGES[0],
+            // Opened on one page from elsewhere, such as the bar.
+            page: match kit.startup().argument("page") {
+                Some(Value::Text(page)) if page == "network" => Page::Group(Group::Network),
+                _ => PAGES[0],
+            },
             settings: None,
             typing: None,
             saving: 0,
@@ -263,6 +283,34 @@ impl Configuration {
                     }
                 }
             })
+    }
+
+    fn follow_network(&self) -> Task<Message> {
+        let network = self
+            .network
+            .follow(|service: network_status::Client, sender| async move {
+                let mut events = service.events();
+                let mut state = service.state().await.ok();
+                while let Some(known) = state {
+                    sender.send(Message::Network(Rc::new(known)));
+                    state = events.next().await.map(|event| match event {
+                        network_status::Event::Changed { state } => state,
+                    });
+                }
+            });
+        let time = self
+            .time
+            .follow(|service: time_sync::Client, sender| async move {
+                let mut events = service.events();
+                let mut state = service.state().await.ok();
+                while let Some(known) = state {
+                    sender.send(Message::Time(Rc::new(known)));
+                    state = events.next().await.map(|event| match event {
+                        time_sync::Event::Changed { state } => state,
+                    });
+                }
+            });
+        network.and(time)
     }
 
     fn setting(&self, key: &str) -> Option<&Setting> {
@@ -432,6 +480,7 @@ impl App for Configuration {
             .and(self.follow_settings())
             .and(self.follow_past())
             .and(self.follow_sound())
+            .and(self.follow_network())
             .and(Task::focus("pages"))
     }
 
@@ -550,6 +599,8 @@ impl App for Configuration {
 
             Message::Machine(machine) => self.machine = machine,
             Message::Audit(entries) => self.audit = entries,
+            Message::Network(state) => self.link = Some(state),
+            Message::Time(state) => self.clock = Some(state),
             Message::Read(title, text) => {
                 self.reading = Some((title, TextBuffer::new(text)));
                 return Task::focus("licence");

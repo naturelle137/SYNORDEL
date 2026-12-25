@@ -31,15 +31,21 @@ pub const SOFTWARE: &[Work] = works![
     "bit_field" "MIT" "../licences/bit_field.txt",
     "bitflags" "MIT" "../licences/bitflags.txt",
     "blake3" "CC0-1.0" "../licences/blake3.txt",
+    "byteorder" "MIT" "../licences/byteorder.txt",
     "cfg-if" "MIT" "../licences/cfg-if.txt",
     "constant_time_eq" "MIT-0" "../licences/constant_time_eq.txt",
     "core_maths" "MIT" "../licences/core_maths.txt",
     "cpufeatures" "MIT" "../licences/cpufeatures.txt",
+    "hash32" "MIT" "../licences/hash32.txt",
+    "heapless" "MIT" "../licences/heapless.txt",
     "libm" "MIT" "../licences/libm.txt",
     "log" "MIT" "../licences/log.txt",
+    "managed" "0BSD" "../licences/managed.txt",
     "miniz_oxide" "MIT" "../licences/miniz_oxide.txt",
     "ptr_meta" "MIT" "../licences/ptr_meta.txt",
     "Rust (core, alloc)" "MIT" "../licences/rust.txt",
+    "smoltcp" "0BSD" "../licences/smoltcp.txt",
+    "stable_deref_trait" "MIT" "../licences/stable_deref_trait.txt",
     "tinyvec" "MIT" "../licences/tinyvec.txt",
     "ttf-parser" "MIT" "../licences/ttf-parser.txt",
     "ucs2" "MPL-2.0" "../licences/ucs2.txt",
@@ -76,6 +82,8 @@ mod tests {
         "uefi-macros",
         "unicode-ident",
     ];
+    /// In `Cargo.lock` as optional parts of other crates, never compiled.
+    const NOT_BUILT: &[&str] = &["defmt", "thiserror"];
     /// Parts of the repository that run on the host only.
     const HOST: &[&str] = &["xtask", "synordel-assets", "synordel-idl-compiler"];
 
@@ -103,7 +111,8 @@ mod tests {
         let mut open: Vec<&str> = own.map(|(name, _)| *name).collect();
         let mut seen = BTreeSet::new();
         while let Some(name) = open.pop() {
-            if NOT_INSIDE.contains(&name) || HOST.contains(&name) || !seen.insert(name) {
+            let outside = NOT_INSIDE.contains(&name) || NOT_BUILT.contains(&name);
+            if outside || HOST.contains(&name) || !seen.insert(name) {
                 continue;
             }
             open.extend(&packages[name].1);

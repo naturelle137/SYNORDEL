@@ -190,6 +190,14 @@ pub const ALL: &[Definition] = &[
         ]),
         default: Initial::Text("Europe/Berlin"),
     },
+    Definition {
+        key: "network.enabled",
+        group: Group::Network,
+        label: |t| t.network_label(),
+        description: |t| t.network_description(),
+        kind: Kind::Switch,
+        default: Initial::Switch(true),
+    },
 ];
 
 /// The volume of one component: there is one for each of them, so it is not

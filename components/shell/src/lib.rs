@@ -56,7 +56,8 @@ const PATIENCE: Duration = Duration::from_millis(2500);
 type Part<'a> = Pin<Box<dyn Future<Output = Result<(), Failure>> + 'a>>;
 
 /// The component. Grants: `shell`, `storage`, `components`, `settings`,
-/// `actions`, `consent`, `intent`, `audio`, `loudness`, and the fonts.
+/// `actions`, `consent`, `intent`, `audio`, `loudness`, `network`, `time`, and
+/// the fonts.
 pub async fn run(startup: Startup) -> Result<(), Failure> {
     let kit = Kit::new(startup.clone())?;
     let shell = Shell::new(&kit);
@@ -93,6 +94,8 @@ pub async fn run(startup: Startup) -> Result<(), Failure> {
         spawn(shell.clone().follow_store()),
         spawn(shell.clone().follow_loudness()),
         spawn(shell.clone().follow_components()),
+        spawn(shell.clone().follow_network()),
+        spawn(shell.clone().follow_time()),
         spawn(shell.clone().follow_actions()),
         spawn(shell.clone().follow_requests()),
         spawn(shell.clone().run_writer()),

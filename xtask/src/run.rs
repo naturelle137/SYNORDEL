@@ -11,7 +11,7 @@ use serde_json::json;
 
 use crate::clock::Clock;
 use crate::image::{self, DataOptions};
-use crate::qemu::{Accel, Display, Machine, Sound, is_success, parse_size};
+use crate::qemu::{Accel, Display, Machine, Network, Sound, is_success, parse_size};
 use crate::qmp::Qmp;
 use crate::session::{FIRMWARE_ATTEMPTS, FIRMWARE_LIMIT, LOADER, Log, patience};
 use crate::{compile, paths};
@@ -46,6 +46,10 @@ pub struct Options {
     accel: Option<Accel>,
     #[arg(long, default_value = "gtk")]
     display: Display,
+    /// Without network adapter. Otherwise the machine reaches the network of
+    /// the host.
+    #[arg(long)]
+    no_network: bool,
     /// Folder of this computer whose files the guest may import; it cannot
     /// change them.
     #[arg(long, value_name = "DIR")]
@@ -87,6 +91,7 @@ pub fn run(options: &Options) -> Result<()> {
     }
 
     let machine = Machine {
+        network: (!options.no_network).then_some(Network::User),
         flushes: true,
         directory,
         system,

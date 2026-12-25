@@ -13,7 +13,8 @@ use serde_json::{Value, json};
 
 use crate::clock::Clock;
 use crate::image::{self, DataOptions};
-use crate::qemu::{Accel, Display, Machine, Running, Sound};
+use crate::peer::Cable;
+use crate::qemu::{Accel, Display, Machine, Network, Running, Sound};
 use crate::qmp::Qmp;
 use crate::{compile, paths, qemu};
 
@@ -71,6 +72,9 @@ pub struct Options {
     pub devices: Vec<String>,
     /// A machine without a sound device; otherwise what it plays is recorded.
     pub without_sound: bool,
+    /// A network adapter wired to a simulated network whose clock is ahead by
+    /// this many seconds; `None`: no adapter.
+    pub network: Option<i64>,
     /// See `Machine::share`.
     pub share: Option<PathBuf>,
 }
@@ -92,6 +96,7 @@ impl Options {
             memory_mib: 2048,
             devices: Vec::new(),
             without_sound: false,
+            network: None,
             share: None,
         }
     }
@@ -106,6 +111,7 @@ pub struct Session {
     started: Instant,
     /// When the loader took over from the firmware.
     pub loader_time: Duration,
+    cable: Option<Cable>,
     _directory: Workspace,
     machine: Machine,
 }
@@ -179,7 +185,18 @@ impl Session {
             true => Sound::Absent,
             false => Sound::Recorded(directory.join("sound.wav")),
         };
+        let cable = options
+            .network
+            .map(|ahead| {
+                let mut peer = synordel_netpeer::Peer::new();
+                peer.time_offset = ahead;
+                Cable::new(&directory.join("net.sock"), peer)
+            })
+            .transpose()?;
         let machine = Machine {
+            network: cable
+                .as_ref()
+                .map(|cable| Network::Peer(cable.socket().to_owned())),
             sound,
             flushes: false,
             directory,
@@ -206,6 +223,7 @@ impl Session {
             log: Log::new(machine.serial_log()),
             started: Instant::now(),
             loader_time: Duration::ZERO,
+            cable,
             _directory: workspace,
             machine,
         };
@@ -247,6 +265,12 @@ impl Session {
     pub fn again(&mut self) -> Result<()> {
         self.switch_on()?;
         self.wait_loader()
+    }
+
+    /// Frames the machine has sent into the simulated network.
+    pub fn frames(&self) -> Result<u64> {
+        let cable = self.cable.as_ref();
+        Ok(cable.context("the machine has no `#! network`")?.frames())
     }
 
     pub fn elapsed(&self) -> Duration {

@@ -3,7 +3,7 @@ use "common.sidl";
 /// Declarative user configuration. Stored as a versioned object, so every
 /// change can be seen in its history and undone.
 contract synordel.system.Settings version 1 {
-    enum Group { General, Appearance, Input, Intelligence, System, Sound }
+    enum Group { General, Appearance, Input, Intelligence, System, Network, Sound }
     struct Choice { value: Value, label: string }
     struct Setting {
         /// `appearance.theme`, `general.locale`, `input.keymap`, …
@@ -18,9 +18,9 @@ contract synordel.system.Settings version 1 {
     /// Keys: `general.locale`, `general.name`, `appearance.theme`,
     /// `appearance.scale`, `appearance.motion`, `input.keymap`,
     /// `input.repeat_delay`, `input.repeat_rate`, `desktop.start_view`,
-    /// `intelligence.enabled`, `system.time_zone`, `sound.volume`,
-    /// `sound.muted`, `sound.system`, and `sound.volume.<component>`, which
-    /// is listed once it differs from 100.
+    /// `intelligence.enabled`, `system.time_zone`, `network.enabled`,
+    /// `sound.volume`, `sound.muted`, `sound.system`, and
+    /// `sound.volume.<component>`, which is listed once it differs from 100.
     method all() -> list<Setting>;
     method get(key: string) -> Value ! SettingsError;
     method set(key: string, value: Value) ! SettingsError;

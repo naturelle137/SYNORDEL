@@ -19,7 +19,7 @@ screenshot 02-muted
 key volumeup
 wait-line "sound.muted changed by audio"
 wait 3s
-quiet
+silent
 
 # ---- the bar
 click 1119 17
@@ -36,7 +36,7 @@ settle
 key ctrl+4
 settle
 screenshot 04-configuration
-quiet
+silent
 listen
 click 499 477
 heard 0.27s 0.29s 21 25
@@ -120,7 +120,7 @@ type "neue notiz Stumm"
 key enter
 wait-line "1 steps done"
 wait 2s
-quiet
+silent
 # Volume 40 of 100, so the same sound is much quieter than at the start.
 key mute
 wait-line "sound.muted changed by audio"

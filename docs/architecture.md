@@ -20,6 +20,7 @@ Binding technical decisions. Source of the vision: `docs/concept/`
 | Data objects, versioned, transactional | `lib/store` + `storage` service; no paths, no folders as foundation |
 | User intent is authority | choosing an object grants exactly that object (`document` grant) |
 | Everything actionable is an API | `Actions`: desktop, console and agents call the same typed actions |
+| Network by name | a grant of kind `network` names hosts and ports; `network` resolves them itself, there are no sockets |
 | Intelligence is not authority | interpreter proposes a plan, `actions` checks the mandate deterministically |
 | Immutable, declarative system | one bundle per generation, `system/system.toml` is the desired state |
 | Crash containment | `init` supervises; a driver or service restarts, clients reconnect |
@@ -29,9 +30,10 @@ Binding technical decisions. Source of the vision: `docs/concept/`
 ```text
 applications   object-space · note · console · monitor · settings · …
 desktop        shell (bars, intent overlay) · compositor (windows, input, cursor)
-system         actions · intent · settings · storage · audio (mixer)
+system         actions · intent · settings · storage · network · time ·
+               audio (mixer)
 drivers        pci · nvme · xhci (keyboard, pointer) · hda (sound) · display ·
-               exchange (virtio-9p)
+               e1000e · exchange (virtio-9p)
 init           component manager: manifest → domains, grants, supervision
 Synordel Core  objects · capabilities · memory · scheduling · IPC · interrupts
 loader         UEFI: verifies the bundle, picks the generation, enters Core
@@ -43,7 +45,8 @@ any model; intelligence is an additional layer.
 ## Hardware baseline
 
 x86-64-v3 with NX, SMEP, SMAP, x2APIC or xAPIC, UEFI, ACPI, PCI Express, TSC
-with invariant rate. NVMe for storage, xHCI for input. No BIOS, no 32 bit.
+with invariant rate. NVMe for storage, xHCI for input, optionally an Intel
+e1000e network adapter. No BIOS, no 32 bit.
 Reference machine: QEMU q35 + OVMF + KVM (`scripts/vm`); data disk NVMe,
 system disk virtio, which only the firmware reads.
 

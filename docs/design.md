@@ -59,7 +59,8 @@ antialiasing, kerning on, tabular figures in tables and the clock.
   renames and closes, `+` creates; too many become narrower, then `+n` ·
   centre: title of the focused view, or "What would you like to do?"; a click
   opens the intent overlay · right: running tasks and waiting requests with the
-  log of actions, keyboard layout, volume (card with level, mute and the way
+  log of actions, network (only with an adapter; address and time source on
+  hover and press), keyboard layout, volume (card with level, mute and the way
   to Configuration; says so without a sound device), clock with calendar.
 - **Rail (left, 56):** Object Space, applications for objects, then those for
   the system; Configuration and power at the bottom. A bar at the edge marks
