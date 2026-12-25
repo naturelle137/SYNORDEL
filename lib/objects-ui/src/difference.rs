@@ -10,52 +10,7 @@ use synordel_i18n::Locale;
 use crate::markup;
 use crate::texts::Texts;
 
-/// One replacement that turns a text into another: the part between what both
-/// have in common at the beginning and at the end.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Change {
-    /// Bytes of the old text.
-    pub range: Range<usize>,
-    pub text: String,
-}
-
-/// `None` if both are the same.
-pub fn change(old: &str, new: &str) -> Option<Change> {
-    if old == new {
-        return None;
-    }
-    let same = old.bytes().zip(new.bytes()).take_while(|(a, b)| a == b);
-    let mut start = same.count();
-    while !old.is_char_boundary(start) || !new.is_char_boundary(start) {
-        start -= 1;
-    }
-    let (rest_old, rest_new) = (&old[start..], &new[start..]);
-    let same = rest_old
-        .bytes()
-        .rev()
-        .zip(rest_new.bytes().rev())
-        .take_while(|(a, b)| a == b);
-    let mut end = same.count();
-    while !rest_old.is_char_boundary(rest_old.len() - end)
-        || !rest_new.is_char_boundary(rest_new.len() - end)
-    {
-        end -= 1;
-    }
-    Some(Change {
-        range: start..old.len() - end,
-        text: rest_new[..rest_new.len() - end].into(),
-    })
-}
-
-/// Applies a change. `None` if it does not fit the text.
-pub fn apply(old: &str, change: &Change) -> Option<String> {
-    let before = old.get(..change.range.start)?;
-    let after = old.get(change.range.end..)?;
-    if change.range.start > change.range.end {
-        return None;
-    }
-    Some([before, &change.text, after].concat())
-}
+pub use synordel_contracts::draft::{Change, apply, change};
 
 /// Lines that were replaced: numbers of old lines, numbers of new ones.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -214,46 +169,6 @@ pub fn summary(old: &str, new: &str, locale: Locale) -> String {
 mod tests {
     use super::*;
     use synordel_i18n::Language;
-
-    #[test]
-    fn the_changed_part() {
-        let check = |old: &str, new: &str| {
-            let Some(change) = change(old, new) else {
-                return assert_eq!(old, new);
-            };
-            assert_eq!(apply(old, &change).unwrap(), new);
-        };
-        let samples = [
-            "", "a", "aa", "aaa", "ä", "ö", "äö", "xäöy", "a\nb", "€", "\u{20ad}", "a€",
-        ];
-        for old in samples {
-            for new in samples {
-                check(old, new);
-            }
-        }
-        assert_eq!(
-            change("eins drei", "eins zwei drei").unwrap(),
-            Change {
-                range: 5..5,
-                text: "zwei ".into()
-            }
-        );
-        let far = Change {
-            range: 3..9,
-            text: "x".into(),
-        };
-        assert_eq!(apply("kurz", &far), None);
-        assert_eq!(
-            apply(
-                "ä",
-                &Change {
-                    range: 1..1,
-                    text: "x".into()
-                }
-            ),
-            None
-        );
-    }
 
     #[test]
     fn changes_of_different_places_are_joined() {

@@ -20,6 +20,14 @@ pub enum Undo {
         old: Value,
         new: Value,
     },
+    /// The sign of one task: the line of a note, and the hash of its words so
+    /// that nothing else is changed back. `done` is what was set.
+    Task {
+        note: ObjectId,
+        line: u32,
+        words: [u8; 32],
+        done: bool,
+    },
     /// Token of another provider. Ends with its connection.
     Provider {
         provider: u64,
@@ -100,6 +108,17 @@ impl Undo {
                 (Some(old), Some(new)) => alloc::format!("setting:{key}:{old}:{new}"),
                 _ => String::new(),
             },
+            Undo::Task {
+                note,
+                line,
+                words,
+                done,
+            } => alloc::format!(
+                "task:{}:{line}:{}:{}",
+                hex(&note.bytes),
+                u8::from(*done),
+                hex(words)
+            ),
             Undo::Provider { .. } => String::new(),
         }
     }
@@ -112,6 +131,20 @@ impl Undo {
             "discard" => {
                 let bytes = unhex(rest)?.try_into().ok()?;
                 Some(Undo::Discard(ObjectId { bytes }))
+            }
+            "task" => {
+                let mut parts = rest.split(':');
+                let note = unhex(parts.next()?)?.try_into().ok()?;
+                let line = parts.next()?.parse().ok()?;
+                let done = parts.next()? == "1";
+                let words = unhex(parts.next()?)?.try_into().ok()?;
+                let undo = Undo::Task {
+                    note: ObjectId { bytes: note },
+                    line,
+                    words,
+                    done,
+                };
+                parts.next().is_none().then_some(undo)
             }
             "setting" => {
                 let mut parts = rest.split(':');
@@ -137,6 +170,12 @@ mod tests {
             Undo::Store(u64::MAX),
             Undo::Snapshot(7),
             Undo::Discard(ObjectId { bytes: [0xAB; 16] }),
+            Undo::Task {
+                note: ObjectId { bytes: [2; 16] },
+                line: 12,
+                words: [0xC3; 32],
+                done: true,
+            },
             Undo::Setting {
                 key: "appearance.theme".into(),
                 old: Value::Text("dunkel: ü".into()),
@@ -151,6 +190,7 @@ mod tests {
             "store:x",
             "discard:ab",
             "setting:a:b",
+            "task:ab:1:1:cd",
             "setting:a:tzz:i1",
             "setting:::",
             "x:1",

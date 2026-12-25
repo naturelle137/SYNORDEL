@@ -45,14 +45,10 @@ pub fn line(line: &str) -> Line {
     if (1..=3).contains(&hashes) && rest[hashes..].starts_with(' ') {
         return found(Kind::Heading(hashes), hashes + 1);
     }
-    if let Some(item) = rest.strip_prefix("- ").or_else(|| rest.strip_prefix("* ")) {
-        for (mark, done) in [("[ ]", false), ("[x]", true), ("[X]", true)] {
-            // At the very end the space may be missing.
-            if let Some(after) = item.strip_prefix(mark)
-                && (after.is_empty() || after.starts_with(' '))
-            {
-                return found(Kind::Task(done), (6).min(rest.len()));
-            }
+    if rest.starts_with("- ") || rest.starts_with("* ") {
+        // The one definition of a task, also for the lists of open tasks.
+        if let Some(task) = synordel_action_kit::tasks::line_of(line) {
+            return found(Kind::Task(task.done), task.text - indent);
         }
         return found(Kind::Item, 2);
     }

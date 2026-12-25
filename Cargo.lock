@@ -876,8 +876,10 @@ dependencies = [
 name = "synordel-objects-ui"
 version = "0.1.0"
 dependencies = [
+ "synordel-action-kit",
  "synordel-actions",
  "synordel-appkit",
+ "synordel-contracts",
  "synordel-i18n",
  "synordel-idl",
  "synordel-rt",

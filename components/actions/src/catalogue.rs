@@ -63,6 +63,7 @@ pub const RESERVED: &[&str] = &[
     "system.",
     "component.",
     "exchange.",
+    "task.",
 ];
 
 /// All actions of the system. `components` are those of the component manager,
@@ -70,6 +71,7 @@ pub const RESERVED: &[&str] = &[
 pub fn describe(locale: Locale, components: &[Info]) -> Vec<ActionDescriptor> {
     let t = Texts::new(locale);
     let mut out = objects(&t);
+    out.extend(tasks(&t));
     let applications = components
         .iter()
         .filter(|info| info.application)
@@ -375,6 +377,73 @@ pub fn describe(locale: Locale, components: &[Info]) -> Vec<ActionDescriptor> {
             .build(),
     ]);
     out
+}
+
+/// The tasks in the notes. Desktop, object space, console and goals share them.
+fn tasks(t: &Texts) -> Vec<ActionDescriptor> {
+    let note = object("note", t.task_note(), &[NOTE]);
+    let line = parameter("line", t.task_line(), ValueType::Int);
+    Vec::from([
+        Describe::new("task.find", t.task_find_label(), Effect::Observe)
+            .description(t.task_find_description())
+            .sentence(t.task_find_sentence())
+            .icon("discovery")
+            .returns(ValueType::List)
+            .parameter(optional(note.clone()))
+            .parameter(optional(text("text", t.parameter_text())))
+            .phrases(&[
+                "de: (zeige|zeig|liste) [mir] [alle] [meine|die] offenen (Aufgaben|Punkte|Todos) [an|auf]",
+                "de: [alle] [meine|die] offenen (Aufgaben|Punkte|Todos) [zeigen|anzeigen|auflisten]",
+                "de: (zeige|zeig|liste) [mir] [alle] [meine|die] offenen (Aufgaben|Punkte|Todos) (auf|in|aus|von|bei) {note!} [an|auf]",
+                "de: (Aufgaben|Todos)",
+                "de: was (ist|gibt es) [noch] zu (tun|erledigen)",
+                "de: was (muss|müsste) ich [noch] (tun|erledigen|machen)",
+                "de: was ist [noch] offen",
+                "de: was fehlt [noch] (auf|in|bei) {note!}",
+                "de: was (ist|fehlt) (auf|in|bei) {note!} [noch] (offen|zu tun|zu erledigen)",
+                "en: (show|list) [me] [all] [my|the] open (tasks|items|todos)",
+                "en: [all] [my|the] open (tasks|todos)",
+                "en: (show|list) [me] [all] [my|the] open (tasks|items|todos) (on|in|from) {note!}",
+                "en: what (is|do i have) [still] to do",
+                "en: what is [still] (open|left to do)",
+                "en: what is [still] (missing|open|left) (on|from|in) {note!}",
+                "en: what's [still] (missing|open|left) (on|from|in) {note!}",
+                "en: what do i [still] need (on|from) {note!}",
+            ])
+            .build(),
+        Describe::new("task.tick", t.task_tick_label(), Effect::Reversible)
+            .description(t.task_tick_description())
+            .sentence(t.task_tick_sentence())
+            .icon("ok")
+            .returns(ValueType::List)
+            .parameter(optional(note.clone()))
+            .parameter(text("text", t.parameter_text()))
+            .parameter(optional(line.clone()))
+            .parameter(optional(parameter("done", t.task_done_flag(), ValueType::Bool)))
+            .phrases(&[
+                "de: (hake|hak) {text} ab",
+                "de: (hake|hak) {text} (auf|in|bei|von) {note!} ab",
+                "de: {text} abhaken",
+                "de: {text} (auf|in|bei|von) {note!} abhaken",
+                "de: (markiere|markier) {text} als (erledigt|abgehakt)",
+                "de: {text} ist (erledigt|abgehakt)",
+                "en: (tick|check|cross) off {text}",
+                "en: (tick|check|cross) {text} off",
+                "en: (tick|check|cross) off {text} (on|in|from) {note!}",
+                "en: (tick|check|cross) {text} off (on|in|from) {note!}",
+                "en: tick {text}",
+                "en: mark {text} [as] done",
+            ])
+            .build(),
+        Describe::new("task.open", t.task_open_label(), Effect::Observe)
+            .description(t.task_open_description())
+            .sentence(t.task_open_sentence())
+            .icon("view")
+            .parameter(note)
+            .parameter(line)
+            .phrases(&["-"])
+            .build(),
+    ])
 }
 
 fn names(info: &Info) -> Vec<&'static str> {

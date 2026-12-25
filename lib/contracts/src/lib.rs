@@ -16,6 +16,7 @@ pub use synordel_idl::{
 };
 
 pub mod content;
+pub mod draft;
 pub mod endpoint;
 
 macro_rules! contracts {
