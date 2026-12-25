@@ -328,13 +328,7 @@ async fn start_over(system: &Desk) {
 /// Name, kind and tags of every object.
 async fn rows(system: &Desk) -> Vec<(String, String, Option<Value>)> {
     let all = present(system).await;
-    let row = |i: &ObjectInfo| {
-        (
-            i.name.clone(),
-            i.kind.clone(),
-            property(i, "tags").cloned(),
-        )
-    };
+    let row = |i: &ObjectInfo| (i.name.clone(), i.kind.clone(), property(i, "tags").cloned());
     all.iter().map(row).collect()
 }
 

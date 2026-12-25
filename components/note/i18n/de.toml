@@ -95,3 +95,13 @@ title = "Text ist nicht gesichert"
 text = "Der Objektspeicher hat den letzten Text nicht angenommen. Wenn du jetzt schließt, geht er verloren."
 stay = "Offen lassen"
 anyway = "Schließen"
+
+[link]
+recovery = "Wiederherstellung"
+in_recovery = "„{name}“ liegt in der Wiederherstellung."
+not_shown = "„{name}“ lässt sich nicht öffnen."
+mentioned = "Erwähnt in"
+more = "und weitere"
+open = "„{name}“ öffnen"
+hint = "{keys} öffnet „{name}“"
+hint_confirm = "{keys} verknüpft „{name}“"

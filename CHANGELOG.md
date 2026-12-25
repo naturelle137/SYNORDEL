@@ -10,6 +10,10 @@ publishes it as release notes. Only what a user notices.
   `Synordel-Austausch`; notes become Markdown, a collection becomes a folder.
   Tags and relations go into one readable file beside them and come back when you
   import again. Nothing on your PC is replaced without asking.
+- Type `@` in a note and choose an object: the note is linked with it. The link
+  opens it (click or Alt+Enter) and follows when it is renamed, and every note
+  lists under "Mentioned in" what refers to it. A note learns only about the
+  objects you choose.
 - Synordel is online. The bar shows the connection, with the machine's address
   and where the time comes from, and Configuration has a page "Netzwerk" with
   address, gateway, name server and a switch. Switched off, nothing leaves the

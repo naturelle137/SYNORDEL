@@ -1,7 +1,14 @@
 # Notes
 
-Editor for objects of kind `text/*`. The only grant besides the window is
-`document`: this one object, for reading and writing. Its name is the title.
+Editor for objects of kind `text/*`. Besides the window it has `document`, this
+one object for reading and writing, and `links`. Its name is the title.
+
+## Links (`src/linking.rs`)
+
+Format and rights: `docs/contracts.md` "Links in text". A link is one unit for
+the caret, selection, search, undo and merging (`lib/ui` atoms). What the note
+knows about a target comes from the `links` service; the text alone tells
+nothing. A link without grant is shown as such and confirmed by the user.
 
 ## How text is kept (`src/keep.rs`)
 
@@ -41,6 +48,7 @@ versions, not how many there are: other branches count, too.
 
 ## Tests
 
+`tests/links.rs` runs note, `links` service and store together.
 `tests/flows.rs` runs everything against the real store in memory, with its
 restarts and errors, and saves pictures to `build/note`. In the machine:
-`tests/system/notes.steps`.
+`tests/system/notes.steps` and `links.steps`.

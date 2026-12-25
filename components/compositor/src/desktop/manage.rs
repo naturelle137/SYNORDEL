@@ -433,6 +433,10 @@ impl Desktop {
         let old = core::mem::replace(&mut self.focus, next);
         self.keys_stop();
         if let Some(old) = old {
+            // Nobody chooses for a window the user has left.
+            if let Some(chooser) = self.chooser_of(old) {
+                self.effects.push_back(Effect::Close(chooser));
+            }
             self.keys_leave(old);
             self.tell_state(old);
         }
@@ -474,6 +478,17 @@ impl Desktop {
             })
         });
         list.take(LISTED).collect()
+    }
+
+    /// Turns to a window of the current context that shows `object`.
+    pub fn focus_object(&mut self, object: ObjectId) -> bool {
+        let found = self.order.iter().rev().find(|id| {
+            let surface = &self.surfaces[*id];
+            let here = |w: &super::Window| w.object == Some(object) && w.context == self.context;
+            surface.mapped && surface.window().is_some_and(here)
+        });
+        let found = found.copied();
+        found.is_some_and(|id| self.activate(u64::from(id)).is_ok())
     }
 
     /// Shows a window and gives it the keyboard, wherever it was.

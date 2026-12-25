@@ -401,8 +401,11 @@ impl Import {
         let (mut there, mut double) = (Vec::new(), Vec::new());
         let (mut inline, mut size) = (0, 0);
         let described = |file: &SharedFile| sides.1.contains(&file.path);
-        let mut files: Vec<&SharedFile> =
-            wanted.files.iter().filter(|file| !described(file)).collect();
+        let mut files: Vec<&SharedFile> = wanted
+            .files
+            .iter()
+            .filter(|file| !described(file))
+            .collect();
         // An object that was renamed between two exports is in two files: the
         // later one is taken first and stands for it.
         files.sort_by_key(|file| sides.0.age(&file.path));

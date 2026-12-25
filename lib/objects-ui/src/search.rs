@@ -5,7 +5,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::ops::Range;
 
-use crate::markup;
+use crate::{links, markup};
 use synordel_appkit::ui::{RichText, TextSpan, Tone, rich_text, span};
 use unicode_normalization::char::{canonical_combining_class, decompose_canonical};
 
@@ -73,6 +73,16 @@ impl Wanted {
         self.0.is_empty()
     }
 
+    /// Whether every word wanted is the beginning of a word of `text`.
+    pub fn covers(&self, text: &str) -> bool {
+        let found: Vec<Folded> = words(text).map(|range| fold(&text[range])).collect();
+        self.0.iter().all(|wanted| {
+            found.iter().any(|word| {
+                word.plain.starts_with(&wanted.plain) || word.spelled.starts_with(&wanted.spelled)
+            })
+        })
+    }
+
     fn fits(&self, word: &str) -> bool {
         let word = fold(word);
         self.0.iter().any(|wanted| {
@@ -93,6 +103,8 @@ impl Wanted {
     /// The line with the most different matches, cut to about `longest`
     /// characters around the first one. `None` if nothing in `text` fits.
     pub fn excerpt(&self, text: &str, longest: usize) -> Option<String> {
+        // Of a link only what it says is read.
+        let text = links::plain(text);
         let mut best: Option<(usize, &str, usize)> = None;
         for line in text.lines() {
             // Without the sign of a heading or list.

@@ -1,0 +1,77 @@
+# Links between notes on the running system: chosen after "@" in the popup of
+# the links service, followed by keyboard, seen from the other side, and ended
+# with the text that made it.
+wait-line "synordel: desktop ready" 60s
+settle
+key esc
+settle
+key ctrl+space
+type "öffne objektraum"
+wait 300ms
+key enter
+wait-line "synordel: ready object-space"
+settle
+key ctrl+n
+wait-line "opened version 1"
+wait 500ms
+type "# Pflanzplan"
+key enter
+type "Lavendel nach links, Thymian in die Mitte."
+wait-line "version 2 saved" 20s
+key alt+f4
+wait-line "exited with code 0"
+settle
+
+# ---- the second note mentions the first
+key ctrl+n
+wait-line "opened version 1"
+wait 500ms
+type "# Einkauf"
+key enter
+type "Erde holen, dann "
+wait 200ms
+type "@Pflanz"
+wait-line "choice for note"
+wait 800ms
+screenshot 01-choice
+key enter
+wait-line "linked for note"
+wait 800ms
+screenshot 02-link
+# The caret is behind the link: one key opens its object.
+key alt+enter
+wait-line "opened version 2" 20s
+wait 1500ms
+screenshot 03-mentioned
+key alt+f4
+wait-line "exited with code 0"
+wait 500ms
+type " ansehen."
+wait-line "version 2 saved" 20s
+key alt+enter
+wait 300ms
+
+# ---- the relation in the object space
+key alt+f4
+wait-line "exited with code 0"
+wait 1500ms
+screenshot 04-object-space
+click 1139 221
+wait 800ms
+screenshot 04-relations
+click 956 221
+wait 500ms
+
+# ---- and it ends with the mention
+# "Öffnen" in the details.
+click 977 180
+wait-line "opened version"
+wait 800ms
+screenshot 05-reopened
+key ctrl+a
+type "# Einkauf"
+key enter
+type "Nur Erde."
+wait-line "a mention has ended" 20s
+wait 500ms
+screenshot 06-ended

@@ -22,6 +22,7 @@ use synordel_i18n::{Language, Locale};
 use synordel_idl::CallError;
 use synordel_objects_ui::content::{self, Decoded, Problem};
 use synordel_objects_ui::drag::Drag;
+use synordel_objects_ui::links;
 use synordel_objects_ui::places::{Places, TILE, key};
 use synordel_objects_ui::search::Wanted;
 use synordel_objects_ui::versions::Versions;
@@ -618,7 +619,10 @@ impl ObjectSpace {
                     Some(_) => content::text(&object, version, MAX_TEXT).await?,
                     None => content::beginning(&object, PREVIEW_FROM).await?,
                 };
-                Preview::Text(TextBuffer::new(&text))
+                let buffer = TextBuffer::new(&text);
+                // A preview shows what links say.
+                buffer.edit(|d| d.set_atoms(Rc::new(links::atoms)));
+                Preview::Text(buffer)
             } else if info.kind.starts_with("image/") {
                 let limit = Some(Size {
                     width: 640,

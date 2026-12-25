@@ -1,6 +1,7 @@
 //! The contracts in front of the desktop: who is connected, and how what the
 //! desktop decides gets to them.
 
+mod chooser;
 mod output;
 mod shell;
 mod sink;
@@ -15,7 +16,7 @@ use core::cell::{Cell, RefCell};
 use synordel_contracts::common::Value;
 use synordel_contracts::compositor::compositor::{self as contract, Options, SurfaceError};
 use synordel_contracts::compositor::surface::EventSender;
-use synordel_contracts::compositor::{Compositor, ShellControl, Surface, shell_control};
+use synordel_contracts::compositor::{Chooser, Compositor, ShellControl, Surface, shell_control};
 use synordel_contracts::input::{Sink, sink as input};
 use synordel_contracts::{ClientEnd, Contract, SendError, ServeError, Subscribers};
 use synordel_rt::sync::Notify;
@@ -269,6 +270,7 @@ async fn serve(
     match client.contract.as_str() {
         Compositor::NAME => contract::serve(client.into_end(), Windows { shared, owner }).await,
         ShellControl::NAME => shell::serve(shared, owner, client.channel.into()).await,
+        Chooser::NAME => chooser::serve(shared, owner, client.channel.into()).await,
         Sink::NAME => sink::serve(shared, client.channel.into()).await,
         // The manifest promises something this program lacks.
         _ => Ok(()),

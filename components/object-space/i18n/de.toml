@@ -177,6 +177,8 @@ origin = "Ursprung"
 derived = "daraus entstanden"
 subject = "darauf bezieht es sich"
 about = "bezieht sich darauf"
+mentioned = "darin erwähnt"
+mentioning = "erwähnt es"
 
 [relations]
 own = "Beziehungen"

@@ -203,3 +203,25 @@ contract synordel.desktop.ShellControl version 1 {
     /// `Window.responding` has become false.
     event unresponsive(id: u64);
 }
+
+/// Held only by the service behind `synordel.desktop.Links`: a surface in which
+/// the user chooses something for the window they are typing in. What the
+/// surface shows the component of that window never sees, and the keys that
+/// choose never reach it.
+contract synordel.desktop.Chooser version 1 {
+    error ChooserError {
+        /// That window does not have the keyboard.
+        NoWindow,
+    }
+
+    /// A popup at `anchor`, device pixels relative to the content of the window
+    /// of this component instance. `size` is in logical pixels. It takes no
+    /// keyboard focus: while it has a picture, Up, Down, Page Up, Page Down,
+    /// Enter and Escape without modifiers go to it instead of the window, and
+    /// every other key stays with the window. A click beside it, or the window
+    /// losing the keyboard, is a `close_requested`. One per window.
+    method create(component: string, instance: u64, anchor: Rect, size: Size) -> client<Surface> ! ChooserError;
+    /// Gives the keyboard to a window of the current context that shows this
+    /// object. False: there is none.
+    method focus_object(object: ObjectId) -> bool;
+}

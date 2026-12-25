@@ -1,0 +1,16 @@
+[package]
+name = "synordel-links"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Lets the user choose what a text links to, and grants exactly that"
+
+[package.metadata.synordel]
+name = "links"
+
+[dependencies]
+synordel-appkit.workspace = true
+synordel-i18n.workspace = true
+synordel-idl.workspace = true
+synordel-objects-ui.workspace = true
+synordel-rt.workspace = true
