@@ -47,6 +47,7 @@ Steps, separated by new lines or `;`, `#` starts a comment:
   unplug NAME                           removes it again
   screenshot NAME                       writes OUT/NAME.png
   cut-power                             ends the machine without warning, switches it on again
+  quiet [5s]                            no frame leaves the machine for this long
   put NAME \"text\"                       writes a file into the shared folder
   put-size NAME BYTES                   a file of this size
   put-many NAME COUNT                   files `NAME 1.txt` to `NAME COUNT.txt`
@@ -126,6 +127,7 @@ enum Step {
     Unplug(String),
     Screenshot(String),
     CutPower,
+    Quiet(Duration),
     /// Changes of the shared folder.
     Put(String, Content),
     Remove(String),
@@ -147,6 +149,26 @@ enum Content {
 }
 
 type Point = (u32, u32);
+
+/// `#! network` at the beginning of a script plugs the machine into the
+/// simulated network; `#! network ahead=3600` also sets the clock of its time
+/// server that many seconds ahead. `None`: no network adapter.
+pub fn network(script: &str) -> Result<Option<i64>> {
+    let mut found = None;
+    for line in script.lines().filter_map(|line| line.strip_prefix("#!")) {
+        let mut words = line.split_whitespace();
+        if words.next() != Some("network") {
+            continue;
+        }
+        let mut ahead = 0;
+        for word in words {
+            let seconds = word.strip_prefix("ahead=").and_then(|s| s.parse().ok());
+            ahead = seconds.with_context(|| format!("unknown word `{word}` after network"))?;
+        }
+        found = Some(ahead);
+    }
+    Ok(found)
+}
 
 /// Differences between the system and what a script needs, from the comments
 /// `#! only ID…`, `#! with FILE` and `#! without ID…` at its beginning, applied
@@ -241,6 +263,7 @@ pub fn shot(options: &Options) -> Result<()> {
     let mut session = options.machine.session("shot", &image);
     session.command_line = options.cmdline.clone();
     session.data = options.data.clone();
+    session.network = network(&source)?;
     if session.share.is_none() && wants_share(&source) {
         session.share = Some(new_share(&out.join("share"))?);
     }
@@ -434,6 +457,12 @@ impl Player<'_> {
             Step::CutPower => {
                 self.session.cut_power();
                 self.session.again()?;
+            }
+            &Step::Quiet(time) => {
+                let before = self.session.frames()?;
+                self.session.pause(time);
+                let sent = self.session.frames()? - before;
+                ensure!(sent == 0, "the machine has sent {sent} frames");
             }
             Step::Put(name, content) => put(self.share()?, name, content)?,
             Step::Remove(name) => fs::remove_file(self.share()?.join(name))
@@ -728,6 +757,8 @@ fn step(words: &[String]) -> Result<Step> {
             Step::Screenshot(name.trim_end_matches(".png").to_owned())
         }
         ["cut-power"] => Step::CutPower,
+        ["quiet"] => Step::Quiet(Duration::from_secs(5)),
+        ["quiet", time] => Step::Quiet(duration(time)?),
         _ => bail!("unknown step or wrong arguments, see `cargo xtask shot --help`"),
     })
 }
@@ -790,6 +821,10 @@ mod tests {
         assert_eq!(changes.with, ["a.toml"]);
         assert_eq!(changes.without, ["shell", "note"]);
         assert_eq!(Changes::read("wait 1s # with x"), Changes::default());
+        assert_eq!(network("#! network").unwrap(), Some(0));
+        assert_eq!(network("#! network ahead=60").unwrap(), Some(60));
+        assert_eq!(network("#! only init\n# network").unwrap(), None);
+        assert!(network("#! network now").is_err());
         assert!(parse("#! with a.toml\n").unwrap().is_empty());
     }
 

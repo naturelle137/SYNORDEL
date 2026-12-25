@@ -4,12 +4,52 @@
 use alloc::rc::Rc;
 
 use synordel_appkit::contracts::actions::consent::Event;
+use synordel_appkit::contracts::network::{network_status, time_sync};
 use synordel_rt::exec::{Either, select};
 
 use crate::shell::Shell;
 use crate::state::Opening;
 
 impl Shell {
+    /// The connection, for the bar.
+    pub(crate) async fn follow_network(self: Rc<Self>) {
+        let network = self.links.network.clone();
+        network
+            .serve(|network| {
+                let shell = self.clone();
+                async move {
+                    let mut events = network.events();
+                    let mut state = network.state().await.ok();
+                    while let Some(known) = state {
+                        shell.change(|state| state.network = Some(known));
+                        state = events.next().await.map(|event| match event {
+                            network_status::Event::Changed { state } => state,
+                        });
+                    }
+                }
+            })
+            .await;
+    }
+
+    /// Where the time comes from. A new time is also a change of the clock.
+    pub(crate) async fn follow_time(self: Rc<Self>) {
+        let time = self.links.time.clone();
+        time.serve(|time| {
+            let shell = self.clone();
+            async move {
+                let mut events = time.events();
+                let mut state = time.state().await.ok();
+                while let Some(known) = state {
+                    shell.change(|state| state.time = Some(known));
+                    state = events.next().await.map(|event| match event {
+                        time_sync::Event::Changed { state } => state,
+                    });
+                }
+            }
+        })
+        .await;
+    }
+
     pub(crate) async fn follow_actions(self: Rc<Self>) {
         let actions = self.links.actions.clone();
         actions

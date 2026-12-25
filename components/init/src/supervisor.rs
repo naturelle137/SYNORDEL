@@ -244,7 +244,7 @@ impl Manager {
         for grant in &spec.grants {
             let capability = match grant.kind {
                 // Opened through `Host.connect` when the component wants it.
-                GrantKind::Service => None,
+                GrantKind::Service | GrantKind::Network => None,
                 GrantKind::Device => match instance.purpose {
                     Purpose::Device(address) => Some(self.open_device(address).await?),
                     _ => None,

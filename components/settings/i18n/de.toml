@@ -52,3 +52,6 @@ label = "Zeitzone"
 description = "Für Uhr, Datumsangaben und Wörter wie „heute“."
 central_europe = "Mitteleuropa (Berlin, Wien, Zürich)"
 utc = "Weltzeit (UTC)"
+[network]
+label = "Netzwerk"
+description = "Aus heißt: Es verlässt kein Datenpaket den Rechner."

@@ -16,6 +16,8 @@ enum GrantKind {
     Document,
     /// Boot information (ACPI, PCIe configuration space address).
     BootInfo,
+    /// Connections of the network service `provider` to the `hosts`.
+    Network,
 }
 
 struct GrantSpec {
@@ -23,6 +25,8 @@ struct GrantSpec {
     provider: string, contract: string, mask: u32,
     /// For the desktop: what this allows, in German and English.
     description_de: string, description_en: string,
+    /// `name:port/tcp` or `name:port/udp`, only for `Network`.
+    hosts: list<string>,
 }
 
 enum Restart { Never, Always }

@@ -8,6 +8,7 @@ mod gpt;
 mod image;
 mod keyboard;
 mod paths;
+mod peer;
 mod qemu;
 mod qmp;
 mod run;

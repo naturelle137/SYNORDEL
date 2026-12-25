@@ -139,7 +139,7 @@ fn the_history_shows_what_would_change() {
         let inner = system.clone();
         play(&system, setup(), async move |mut app| {
             let service = service(&inner);
-            app.keys("Ctrl+6").await;
+            app.keys("Ctrl+7").await;
             app.expect("Noch keine Änderungen").await;
             app.save("configuration", "no-history");
             service
@@ -228,7 +228,7 @@ fn the_system_and_its_licences() {
     block_on(async {
         let system = Rc::new(System::new().await);
         play(&system, setup(), async move |mut app| {
-            app.keys("Ctrl+7").await;
+            app.keys("Ctrl+8").await;
             app.expect("4 Kerne").await;
             app.save("configuration", "about");
             app.press("Lizenz lesen").await;
@@ -266,7 +266,7 @@ fn pictures_of_all_variants() {
                 ..setup()
             };
             play(&system, setup, async move |mut app| {
-                for (key, page) in [("3", "input"), ("4", "intelligence"), ("6", "history")] {
+                for (key, page) in [("3", "input"), ("4", "intelligence"), ("7", "history")] {
                     app.keys(&format!("Ctrl+{key}")).await;
                     app.save("configuration", &format!("{name}-{page}"));
                 }

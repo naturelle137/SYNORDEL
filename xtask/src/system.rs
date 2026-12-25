@@ -12,10 +12,12 @@ use std::process::Command;
 use anyhow::{Context, Result, bail, ensure};
 use serde::Deserialize;
 use synordel_abi::authority;
-use synordel_contracts::DOCUMENT_WRITE;
+use synordel_contracts::endpoint::Endpoint;
 use synordel_contracts::manifest::{
     ComponentSpec, GrantKind, GrantSpec, Manifest, PciMatch, Restart,
 };
+use synordel_contracts::network::Network;
+use synordel_contracts::{Contract, DOCUMENT_WRITE};
 use synordel_idl::wire::{self, Encode, Encoder};
 
 use crate::bundle::Contents;
@@ -88,6 +90,9 @@ struct Grant {
     rights: Vec<String>,
     #[serde(default)]
     description: Text,
+    /// Network: `name:port/tcp` or `name:port/udp`.
+    #[serde(default)]
+    hosts: Vec<String>,
 }
 
 #[derive(Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -100,6 +105,7 @@ enum Kind {
     Device,
     Document,
     BootInfo,
+    Network,
 }
 
 #[derive(Deserialize)]
@@ -316,8 +322,15 @@ fn compile_grant(
     allowed(
         "provider",
         provider.is_some(),
-        &[Kind::Service, Kind::Bundle],
+        &[Kind::Service, Kind::Bundle, Kind::Network],
     )?;
+    allowed("hosts", !grant.hosts.is_empty(), &[Kind::Network])?;
+    for host in &grant.hosts {
+        ensure!(
+            Endpoint::parse(host).is_some(),
+            "`{host}` is not `name:port/tcp` or `name:port/udp` with a host name"
+        );
+    }
     allowed("contract", contract.is_some(), &[Kind::Service])?;
     // A document can always be read, so it may have none.
     let has_rights = !grant.rights.is_empty();
@@ -352,7 +365,18 @@ fn compile_grant(
         (Kind::Framebuffer, ..) => GrantKind::Framebuffer,
         (Kind::Document, ..) => GrantKind::Document,
         (Kind::BootInfo, ..) => GrantKind::BootInfo,
-        (Kind::Service | Kind::Bundle, ..) => bail!("incomplete"),
+        (Kind::Network, Some(provider), _) => {
+            let contracts = provided
+                .get(provider)
+                .with_context(|| format!("there is no component {provider}"))?;
+            ensure!(
+                contracts.iter().any(|other| other == Network::NAME),
+                "component {provider} does not provide {}",
+                Network::NAME
+            );
+            GrantKind::Network
+        }
+        (Kind::Service | Kind::Bundle | Kind::Network, ..) => bail!("incomplete"),
     };
     let mut mask = 0;
     for name in &grant.rights {
@@ -365,7 +389,11 @@ fn compile_grant(
         name: grant.name.clone(),
         kind,
         provider: provider.unwrap_or_default().to_owned(),
-        contract: contract.unwrap_or_default().to_owned(),
+        contract: match grant.kind {
+            Kind::Network => Network::NAME.to_owned(),
+            _ => contract.unwrap_or_default().to_owned(),
+        },
+        hosts: grant.hosts.clone(),
         mask,
         description_de: grant.description.de.clone(),
         description_en: grant.description.en.clone(),

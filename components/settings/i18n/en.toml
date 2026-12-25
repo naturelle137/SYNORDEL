@@ -52,3 +52,6 @@ label = "Time zone"
 description = "For the clock, dates and words such as “today”."
 central_europe = "Central Europe (Berlin, Vienna, Zurich)"
 utc = "Coordinated Universal Time (UTC)"
+[network]
+label = "Network"
+description = "Off means that no packet leaves the computer."

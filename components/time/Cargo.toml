@@ -1,0 +1,20 @@
+[package]
+name = "synordel-time"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Sets the clock from the network"
+
+[package.metadata.synordel]
+name = "time"
+
+[dependencies]
+synordel-contracts.workspace = true
+synordel-rt.workspace = true
+
+[dev-dependencies]
+synordel-idl.workspace = true
+
+[lints.clippy]
+await_holding_refcell_ref = "deny"
+undocumented_unsafe_blocks = "deny"

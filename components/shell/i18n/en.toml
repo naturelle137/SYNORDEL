@@ -52,6 +52,7 @@ minimize_description = "Moves the window in front out of the way. It stays open.
 minimize_sentence = "Minimise window"
 
 [bar]
+network = "Network"
 ask = "What would you like to do?"
 goal = "Say what you would like to do"
 overview = "Overview"
@@ -245,3 +246,16 @@ read_only = "The disk cannot be written. Your objects can be read, changes are n
 [problem]
 gone = "The service was interrupted. Please try again."
 setting = "The setting could not be saved."
+
+[network]
+online = "Connected"
+off = "Network off"
+down = "No connection"
+configuring = "Connecting"
+missing = "No network adapter"
+time_network = "Time from the network"
+time_machine = "Computer's clock"
+state = "State"
+address = "Address"
+time = "Clock"
+open = "Network settings"

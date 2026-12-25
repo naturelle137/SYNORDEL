@@ -14,6 +14,7 @@ use synordel_appkit::contracts::actions::consent::Request;
 use synordel_appkit::contracts::common::ObjectId;
 use synordel_appkit::contracts::components::components::Info;
 use synordel_appkit::contracts::compositor::shell_control::Window;
+use synordel_appkit::contracts::network::{network_status, time_sync};
 use synordel_appkit::contracts::storage::ObjectInfo;
 use synordel_appkit::contracts::storage::object_store::{Medium, Place};
 use synordel_appkit::ui::Task;
@@ -136,6 +137,7 @@ pub enum Opening {
     Calendar(Anchor),
     Activity(Anchor),
     Keymap(Anchor),
+    Network(Anchor),
     /// An action that has questions, on an object.
     Prompt(ActionDescriptor, Option<Rc<ObjectInfo>>),
     Consent(Request),
@@ -195,6 +197,9 @@ pub struct State {
     pub components: Rc<Vec<Info>>,
     pub actions: ActionList,
     pub medium: Option<Medium>,
+    /// `None` until the services have answered.
+    pub network: Option<network_status::State>,
+    pub time: Option<time_sync::State>,
     pub reports: Vec<Report>,
     pub jobs: Vec<Job>,
     /// Questions of others that wait for the user's word.
