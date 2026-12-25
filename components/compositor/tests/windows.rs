@@ -3,7 +3,7 @@
 mod common;
 
 use common::Stage;
-use synordel_compositor::desktop::{Desktop, Format, Snap, Source};
+use synordel_compositor::desktop::{Desktop, Format, Owner, Snap, Source};
 use synordel_contracts::common::Size;
 use synordel_contracts::compositor::SurfaceRole;
 use synordel_contracts::compositor::shell_control::{Edge, Layer, ShellError};
@@ -677,6 +677,67 @@ fn a_mouse_moves_the_pointer() {
     stage.act(|desktop| desktop.pointer_relative(i32::MIN, i32::MAX));
     stage.settle();
     stage.check("in the corner");
+}
+
+/// The chooser gets the keys that choose, the window all others; only the
+/// window that is being typed in can have one.
+#[test]
+fn a_chooser_takes_the_keys_that_choose() {
+    let mut stage = Stage::with_shell();
+    let id = stage.window("note", 600, 400);
+    let trusted = Owner {
+        component: "links".into(),
+        instance: 1,
+        connection: 99,
+    };
+    let anchor = Rect::new(20, 30, 1, 20);
+    let size = Size {
+        width: 200,
+        height: 100,
+    };
+    let create = |stage: &mut Stage, component: &str, instance| {
+        stage
+            .desktop
+            .create_chooser(trusted.clone(), component, instance, anchor, size)
+    };
+        assert_eq!(create(&mut stage, "shell", 2), None);
+    assert_eq!(create(&mut stage, "component-2", 3), None);
+    let chooser = create(&mut stage, "component-2", 2).unwrap();
+    stage.admit(chooser);
+
+    // Without a picture it gets nothing: nobody has seen it yet.
+    press(&mut stage, ENTER);
+    assert_eq!(keys_of(&stage, chooser), 0);
+    let before = keys_of(&stage, id);
+    stage.draw(chooser);
+    for key in [DOWN, UP, ENTER, ESCAPE] {
+        press(&mut stage, key);
+    }
+    assert_eq!(keys_of(&stage, chooser), 4);
+    assert_eq!(keys_of(&stage, id), before);
+    press(&mut stage, LEFT);
+    assert_eq!(keys_of(&stage, id), before + 1);
+    assert_eq!(keys_of(&stage, chooser), 4);
+
+    // Another window: the chooser is asked to close, a new one is refused.
+    let other = stage.window_of(3, "other", 300, 200, SurfaceRole::Window);
+    assert_eq!(stage.clients[&chooser].close, 1);
+    assert_eq!(create(&mut stage, "component-2", 2), None);
+    press(&mut stage, ENTER);
+    assert_eq!(keys_of(&stage, chooser), 4);
+    assert!(keys_of(&stage, other) > 0);
+}
+
+fn keys_of(stage: &Stage, id: u32) -> usize {
+    let keys = stage.clients[&id].keys.iter();
+    keys.filter(|key| key.down).count()
+}
+
+fn press(stage: &mut Stage, usage: u16) {
+    stage.act(|desktop| {
+        desktop.key(usage, true);
+        desktop.key(usage, false);
+    });
 }
 
 #[test]

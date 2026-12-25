@@ -56,6 +56,10 @@ impl Server for Control {
         self.manager.launch(&id, object, arguments).await
     }
 
+    async fn document(&self, _: &Context, id: String, instance: u64) -> Option<ObjectId> {
+        self.manager.document(&id, instance)
+    }
+
     async fn restart(&self, _: &Context, id: String) -> Result<(), ComponentError> {
         self.manager.restart(&id).await
     }

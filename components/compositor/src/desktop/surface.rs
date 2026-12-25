@@ -148,6 +148,8 @@ pub struct Popup {
     /// Relative to the content of the parent.
     pub offset: (i32, i32),
     pub size: (i32, i32),
+    /// Gets the keys that choose, see `synordel.desktop.Chooser`.
+    pub chooser: bool,
 }
 
 impl Surface {

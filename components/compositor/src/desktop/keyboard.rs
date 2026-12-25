@@ -157,6 +157,15 @@ impl Desktop {
         let Some(id) = self.focus else { return };
         let modifiers = self.keys.keyboard.modifiers();
         let now = self.now;
+        if let Some(chooser) = self.chooser_of(id).filter(|chooser| self.is_shown(*chooser))
+            && chooses(&stroke, modifiers)
+        {
+            if !repeat {
+                self.keys.delivered.push((usage, stroke.usage, chooser));
+            }
+            self.keys.typing = None;
+            return self.send_key(chooser, stroke, true, repeat);
+        }
         if let Some(surface) = self.surfaces.get_mut(&id)
             && !usage::is_modifier(usage)
         {
@@ -581,4 +590,26 @@ fn volume_shortcut(usage: u16) -> Option<&'static str> {
         VOLUME_DOWN => Some("volume-down"),
         _ => None,
     }
+}
+
+/// A key that belongs to an open chooser.
+fn chooses(stroke: &Stroke, modifiers: Modifiers) -> bool {
+    let Modifiers {
+        shift,
+        control,
+        alt,
+        super_key,
+        ..
+    } = modifiers;
+    !(shift || control || alt || super_key)
+        && matches!(
+            stroke.usage,
+            usage::UP
+                | usage::DOWN
+                | usage::PAGE_UP
+                | usage::PAGE_DOWN
+                | usage::ENTER
+                | usage::PAD_ENTER
+                | usage::ESCAPE
+        )
 }

@@ -347,7 +347,7 @@ class = "deadline"
 memory = "512 MiB"
 restart = "always"
 autostart = true
-provides = ["synordel.desktop.Compositor", "synordel.desktop.ShellControl", "synordel.input.Sink"]
+provides = ["synordel.desktop.Compositor", "synordel.desktop.ShellControl", "synordel.desktop.Chooser", "synordel.input.Sink"]
 
 [[component.grant]]
 name = "display"
