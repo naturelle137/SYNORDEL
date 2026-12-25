@@ -11,6 +11,7 @@ synordel-boot = { path = "../boot" }
 synordel-contracts.workspace = true
 synordel-idl.workspace = true
 synordel-netpeer.workspace = true
+synordel-semantics.workspace = true
 synordel-store.workspace = true
 synordel-update.workspace = true
 anyhow = "1"
