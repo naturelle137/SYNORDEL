@@ -4,6 +4,7 @@ pub use super::rows::Row;
 use super::rows::{RowKey, Rows};
 use crate::element::{Element, Role};
 use crate::input::Key;
+use alloc::boxed::Box;
 use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::vec::Vec;

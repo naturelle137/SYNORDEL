@@ -1,0 +1,46 @@
+# Open tasks (issue 39): the nine of the example shopping list are found by a
+# goal, ticked off by a goal and in the object space, and taken back there.
+wait-line "synordel: desktop ready" 60s
+settle
+key esc
+settle
+
+# ---- "show me all open tasks" answers with them
+key ctrl+space
+wait 300ms
+type "zeig mir alle offenen Aufgaben"
+wait 500ms
+key enter
+wait-line "synordel_intent::service: 1 steps done"
+wait 1500ms
+screenshot 01-all
+key esc
+wait 800ms
+
+# ---- the shopping list alone, then one of its lines is ticked by name
+key ctrl+space
+wait 300ms
+type "was fehlt noch auf der Einkaufsliste"
+wait 500ms
+key enter
+wait 1500ms
+screenshot 02-shopping
+key esc
+wait 800ms
+key ctrl+space
+wait 300ms
+type "hake Rosmarin ab"
+wait 500ms
+key enter
+wait 1500ms
+screenshot 03-ticked
+
+# ---- the place in the object space
+key ctrl+space
+wait 300ms
+type "öffne Objektraum"
+wait 500ms
+key enter
+wait-line "synordel: ready object-space"
+settle
+screenshot 04-object-space
