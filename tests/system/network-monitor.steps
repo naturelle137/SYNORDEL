@@ -54,3 +54,18 @@ click 955 312
 wait-line "reach: holding" 60s
 wait 2s
 screenshot 06-given-back
+# The console has the same as typed values.
+key alt+f4
+settle
+key ctrl+space
+type "starte konsole"
+key enter
+wait-line "synordel: ready console"
+wait 2s
+type "netz | wo sent > 0"
+key enter
+wait 2s
+type "verbindungen"
+key enter
+wait 3s
+screenshot 07-console

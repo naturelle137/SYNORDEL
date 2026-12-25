@@ -32,6 +32,10 @@ completion and argument checks are shared.
   `mandate all`.
 - Irreversible actions wait for the consent of the user in the dialog of the
   desktop.
+- `network`/`netz` lists what every component with a network grant may reach,
+  has reached and was refused; `connections`/`verbindungen` the open
+  connections. Both read `NetworkActivity`; changes are the actions
+  `network.*`.
 - History: object of kind `console/history`, one command per line, written two
   seconds after the last command and on closing. The newest 1000 commands within
   48 KiB; a command over 4 KiB is not kept.
