@@ -118,6 +118,10 @@ contract synordel.desktop.ShellControl version 1 {
         Overlay,
         /// Above windows, for short reports. Never takes the keyboard.
         Notice,
+        /// Above everything, overlays too, for the short display of what a
+        /// key has changed. Takes neither keyboard nor pointer; placed like a
+        /// notice.
+        Display,
     }
     enum Edge { Top, Bottom, Left, Right, Fill, Center }
     struct Window {

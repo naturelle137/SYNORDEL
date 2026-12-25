@@ -10,7 +10,7 @@ all of them show one `State` and are told when it changes.
 | panel top, left | `Bar`, `Rail` |
 | background | `Plane`: tiles of the current context |
 | notice | `Notices`: reports, 8 s each; only as large as they are |
-| notice, centre | `Volume`: the level after a volume key |
+| display, centre | `Volume`: the level after a volume key |
 | overlay, whole screen | `Stage`: the one thing that is open (goal, overview, menu, question, greeting). A press beside it closes it |
 
 ## Contexts

@@ -25,7 +25,8 @@ Looks: `docs/design.md`.
   once. The reply to `commit` comes when the picture is on screen; one picture
   per surface at a time; hidden surfaces wait 200 ms.
 - **Order from below:** background, windows, panels, popups, notices, overlays,
-  cursor. What an opaque surface covers is not drawn.
+  displays, cursor. What an opaque surface covers is not drawn. The pointer
+  passes through a display.
 - **New sizes:** a window keeps its frame until the component has drawn the new
   size, at most 100 ms; while an edge is dragged any size on the way is shown.
 - **Keyboard:** the visible overlay, else the surface the user has chosen, else

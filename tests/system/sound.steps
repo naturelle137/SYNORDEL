@@ -2,6 +2,37 @@
 # sounds that are off until chosen, and sound that returns by itself.
 wait-line "synordel: desktop ready" 60s
 settle
+# ---- the display lies above the greeting, the goal and the overview
+# Mute twice leaves the volume as it was.
+key mute
+wait-line "sound.muted changed by audio"
+wait 200ms
+screenshot 00-over-greeting
+key mute
+wait-line "sound.muted changed by audio"
+wait 2s
+key esc
+settle
+key ctrl+space
+wait 500ms
+key mute
+wait-line "sound.muted changed by audio"
+wait 200ms
+screenshot 00-over-goal
+key mute
+wait-line "sound.muted changed by audio"
+wait 2s
+key esc
+settle
+key super
+wait 1s
+key mute
+wait-line "sound.muted changed by audio"
+wait 200ms
+screenshot 00-over-overview
+key mute
+wait-line "sound.muted changed by audio"
+wait 2s
 key esc
 settle
 

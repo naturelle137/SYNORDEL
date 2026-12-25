@@ -102,7 +102,7 @@ antialiasing, kerning on, tabular figures in tables and the clock.
   pictures of its views; arrows choose, Enter shows. After Ctrl+Tab letting go
   of Ctrl shows the chosen one.
 - **Volume keys** (louder, quieter, mute) show the level in the middle of the
-  screen for 1.6 s. Louder and quieter end the silence.
+  screen for 1.6 s, above whatever is open. Louder and quieter end the silence.
 - **System sounds** (notice, refusal, finished task): short, soft sine tones,
   off until the user switches them on; each can be heard in Configuration.
 - **Consent:** somebody else wants something irreversible: a dialog with who and

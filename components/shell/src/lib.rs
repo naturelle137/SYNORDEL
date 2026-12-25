@@ -84,7 +84,7 @@ pub async fn run(startup: Startup) -> Result<(), Failure> {
     let plane = layer(Layer::Background, Edge::Fill, (0, 0), true).after(&rail);
     let notices = layer(Layer::Notice, Edge::Bottom, (NOTICE as u32, 44), false).after(&plane);
     let stage = layer(Layer::Overlay, Edge::Fill, (0, 0), false).after(&plane);
-    let volume = layer(Layer::Notice, Edge::Center, VOLUME, false).after(&plane);
+    let volume = layer(Layer::Display, Edge::Center, VOLUME, false).after(&plane);
 
     // The appearance is set before anything is drawn.
     let windows = spawn(shell.clone().follow_windows());
