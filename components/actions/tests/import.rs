@@ -6,7 +6,8 @@ mod common;
 use common::*;
 use synordel_contracts::actions::ActionError;
 use synordel_contracts::common::{ObjectId, Value};
-use synordel_contracts::exchange::exchange::{ExchangeError, Problem};
+use synordel_contracts::exchange::exchange::Problem;
+use synordel_contracts::exchange::ExchangeError;
 use synordel_contracts::import_mark;
 use synordel_rt::exec::block_on;
 

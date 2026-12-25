@@ -14,7 +14,9 @@ use synordel_contracts::components::components::{
     self, ComponentError, Context, Info, State, System,
 };
 use synordel_contracts::exchange::Exchange;
-use synordel_contracts::exchange::exchange::{self, ExchangeError, Problem, SharedFile};
+use synordel_contracts::exchange::exchange::{self, Problem, SharedFile};
+use synordel_contracts::exchange::exchange_writer::{self, Found, LookResult};
+use synordel_contracts::exchange::{ExchangeError, ExchangeWriter};
 use synordel_contracts::settings::Settings;
 use synordel_contracts::{Contract, ServerEnd};
 use synordel_rt::testing::{Builder, Component};
@@ -159,6 +161,11 @@ pub struct Shared {
 #[derive(Clone, Default)]
 pub struct Folder {
     pub files: Rc<RefCell<BTreeMap<String, Shared>>>,
+    /// Staged and not yet published: path, content, replace.
+    staged: Rc<RefCell<Vec<(String, Vec<u8>, bool)>>>,
+    /// Bytes that still fit.
+    pub room: Rc<std::cell::Cell<Option<u64>>>,
+    pub read_only: Rc<std::cell::Cell<bool>>,
 }
 
 impl Folder {
@@ -169,6 +176,26 @@ impl Folder {
             ..Shared::default()
         };
         self.files.borrow_mut().insert(path.into(), file);
+    }
+
+    pub fn content(&self, path: &str) -> Vec<u8> {
+        self.files.borrow()[path].content.clone()
+    }
+
+    pub fn text(&self, path: &str) -> String {
+        String::from_utf8(self.content(path)).unwrap()
+    }
+
+    pub fn paths(&self) -> Vec<String> {
+        self.files.borrow().keys().cloned().collect()
+    }
+
+    fn writer(&self) -> impl Fn(Channel) + 'static {
+        let folder = self.clone();
+        move |channel| {
+            let end: ServerEnd<ExchangeWriter> = channel.into();
+            exec::spawn(exchange_writer::serve(end, folder.clone()));
+        }
     }
 
     pub fn change(&self, path: &str, change: impl FnOnce(&mut Shared)) {
@@ -182,6 +209,74 @@ impl Folder {
             exec::spawn(exchange::serve(end, folder.clone()));
         }
     }
+}
+
+impl exchange_writer::Server for Folder {
+    async fn look(
+        &self,
+        _: &exchange_writer::Context,
+        path: String,
+    ) -> Result<LookResult, ExchangeError> {
+        let files = self.files.borrow();
+        let folder = alloc_prefix(&path);
+        let (found, size) = match files.get(&path) {
+            Some(file) => (Found::File, file.content.len() as u64),
+            None if files.keys().any(|known| known.starts_with(&folder)) => (Found::Folder, 0),
+            None => (Found::Nothing, 0),
+        };
+        Ok(LookResult { found, size })
+    }
+
+    async fn stage(
+        &self,
+        _: &exchange_writer::Context,
+        path: String,
+        data: Memory,
+        size: u64,
+        replace: bool,
+    ) -> Result<(), ExchangeError> {
+        if self.read_only.get() {
+            return Err(ExchangeError::ReadOnly);
+        }
+        if let Some(room) = self.room.get() {
+            if size > room {
+                return Err(ExchangeError::NoSpace);
+            }
+            self.room.set(Some(room - size));
+        }
+        let mut content = vec![0; size as usize];
+        data.read(0, &mut content).unwrap();
+        self.staged.borrow_mut().push((path, content, replace));
+        Ok(())
+    }
+
+    async fn publish(&self, _: &exchange_writer::Context) -> Result<(), ExchangeError> {
+        let staged = self.staged.take();
+        let mut files = self.files.borrow_mut();
+        if staged
+            .iter()
+            .any(|(path, _, replace)| !replace && files.contains_key(path))
+        {
+            return Err(ExchangeError::Exists);
+        }
+        for (path, content, _) in staged {
+            let file = Shared {
+                content,
+                modified: 1_700_000_000_000_000_000,
+                ..Shared::default()
+            };
+            files.insert(path, file);
+        }
+        Ok(())
+    }
+
+    async fn discard(&self, _: &exchange_writer::Context) {
+        self.staged.borrow_mut().clear();
+    }
+}
+
+fn alloc_prefix(path: &str) -> String {
+    format!("{path}/")
 }
 
 impl exchange::Server for Folder {
@@ -259,7 +354,9 @@ impl Desk {
         settings.ready().await;
         let mut actions = Builder::new();
         if shared {
-            actions = actions.connection("exchange", folder.provider());
+            actions = actions
+                .connection("exchange", folder.provider())
+                .connection("exchange-write", folder.writer());
         }
         let actions = actions
             .connection("storage", store.provider())
