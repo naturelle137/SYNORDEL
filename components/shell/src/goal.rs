@@ -71,8 +71,13 @@ pub fn is_abridged(arguments: &[Property]) -> bool {
     values.any(|value| matches!(value, Value::List(all) if all.len() > NAMED))
 }
 
-/// Objects a sentence names at least.
-const NAMED: usize = 2;
+/// Objects a sentence names; of more it says how many and why. Also the steps
+/// that are shown one by one.
+pub const NAMED: usize = 8;
+
+/// Lines of `Intent.objects` at once, and how many such pages are asked for.
+const PAGE: usize = 200;
+const PAGES: u32 = 10;
 
 /// Whether a plan runs without being shown before.
 pub fn runs_at_once(plans: &[Plan]) -> bool {
@@ -84,7 +89,9 @@ pub fn runs_at_once(plans: &[Plan]) -> bool {
         [plan] => {
             let one = plan.steps.len() == 1 && plan.max_effect == Effect::Reversible;
             let one = one && plan.steps.iter().all(is_small);
-            plan.confidence >= CERTAIN && (one || plan.max_effect == Effect::Observe)
+            // Not a window for each of a hundred objects without a look.
+            let seen = plan.max_effect == Effect::Observe && plan.steps.len() <= NAMED;
+            plan.confidence >= CERTAIN && (one || seen)
         }
         _ => false,
     }
@@ -136,14 +143,24 @@ impl Shell {
         }
     }
 
-    /// The objects of a step, one line each.
-    pub async fn step_items(&self, plan: u64, step: u32) -> Vec<String> {
+    /// The objects of a step, or of all, one line each.
+    pub async fn step_items(&self, plan: u64, step: Option<u32>) -> Vec<String> {
         let code = self.locale().language.code();
-        let ask = |intent: Client| async move {
-            let _ = intent.set_locale(code);
-            intent.items(plan, step).await
-        };
-        self.links.intent.call(ask).await.unwrap_or_default()
+        let mut all = Vec::new();
+        for page in 0..PAGES {
+            let from = page * PAGE as u32;
+            let ask = |intent: Client| async move {
+                let _ = intent.set_locale(code);
+                intent.objects(plan, step, from).await
+            };
+            let lines = self.links.intent.call(ask).await.unwrap_or_default();
+            let full = lines.len() == PAGE;
+            all.extend(lines);
+            if !full {
+                break;
+            }
+        }
+        all
     }
 
     /// The objects a request is about, one line each.
@@ -407,5 +424,6 @@ mod tests {
         assert!(!runs_at_once(&[many.clone()]));
         many.max_effect = Observe;
         assert!(runs_at_once(&[many]));
+        assert!(!runs_at_once(&[plan(NAMED + 1, Observe, 100)]));
     }
 }

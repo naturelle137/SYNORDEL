@@ -567,11 +567,25 @@ impl Shell {
         self.queue(context, TILES, Value::Bytes(write_tiles(&tiles)));
         let store = self.links.storage.client().await;
         let store = store.ok_or(CallError::Disconnected)?;
+        // What was read may be behind: an action has often put its new object
+        // here already. Relating it again would rewrite that relation, and
+        // the action could no longer be taken back.
+        let mut unrelated = Vec::new();
+        for object in new {
+            let relations = store.relations(object).await?;
+            let held = |r: &Relation| r.kind == CONTAINS && r.source == context;
+            if !relations.iter().any(held) {
+                unrelated.push(object);
+            }
+        }
+        if unrelated.is_empty() {
+            return Ok(None);
+        }
         let texts = self.texts();
         let message = texts.context_added();
         let transaction = store.begin(Origin::User, AUTHOR, message).await?;
         let transaction = transaction.into_client();
-        for object in &new {
+        for object in &unrelated {
             transaction.relate(&contains(context, *object)).await?;
         }
         Ok(Some(transaction.commit().await?.undo))

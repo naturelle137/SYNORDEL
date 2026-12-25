@@ -1,0 +1,56 @@
+# Conditions (issue 23), written before the rules. The world of the corpus
+# with the objects of `CONDITIONS` in `corpus.rs`.
+# --- older, newer
+Lösche alle Notizen älter als eine Woche => object.discard(object=[Shopping List, Flight Plan, Tragflächen, Strömungslehre, Apfelkuchen Rezept, Packliste])
+Lösche alle Notizen, die älter als zwei Wochen sind => object.discard(object=[Flight Plan, Tragflächen, Strömungslehre, Apfelkuchen Rezept])
+Lösche alle Notizen die älter sind als drei Wochen => object.discard(object=Apfelkuchen Rezept)
+Lösche alles, was älter als ein Monat ist => object.discard(object=[Arbeit, Rezepte, Archiv, Reisen, Urlaub, Apfelkuchen Rezept, Logo, Steuererklärung 2025])
+Lösche alle Notizen, die mehr als vier Wochen alt sind => object.discard(object=Apfelkuchen Rezept)
+Lösche alle Notizen neuer als zwei Tage => object.discard(object=[Einkauf, Ideen, Urlaubsplan])
+Lösche alle Notizen, die seit zwei Wochen nicht geändert wurden => object.discard(object=[Flight Plan, Tragflächen, Strömungslehre, Apfelkuchen Rezept])
+# --- all except
+Lösche alles außer den Bildern => object.discard(object=[Arbeit, Rezepte, Archiv, Reisen, Urlaub, Einkauf, Ideen, Urlaubsplan, Meeting Protokoll, Shopping List, Flight Plan, Tragflächen, Strömungslehre, Apfelkuchen Rezept, Steuererklärung 2025, Packliste])
+Lösche alle Notizen außer Einkauf => object.discard(object=[Ideen, Urlaubsplan, Meeting Protokoll, Shopping List, Flight Plan, Tragflächen, Strömungslehre, Apfelkuchen Rezept, Packliste])
+Lösche alle Notizen außer Einkauf und Ideen => object.discard(object=[Urlaubsplan, Meeting Protokoll, Shopping List, Flight Plan, Tragflächen, Strömungslehre, Apfelkuchen Rezept, Packliste])
+Lösche alle Notizen bis auf die in Arbeit => object.discard(object=[Einkauf, Ideen, Urlaubsplan, Shopping List, Apfelkuchen Rezept, Packliste])
+Lösche alle Notizen mit Ausnahme der letzten drei => object.discard(object=[Meeting Protokoll, Shopping List, Flight Plan, Tragflächen, Strömungslehre, Apfelkuchen Rezept, Packliste])
+Lösche alle Notizen in Arbeit außer Tragflächen => object.discard(object=[Meeting Protokoll, Flight Plan, Strömungslehre])
+Entferne alle Notizen außer Einkauf aus Reisen => collection.remove(object=Urlaubsplan, collection=Reisen)
+Lösche alle Notizen, aber nicht die in Arbeit => object.discard(object=[Einkauf, Ideen, Urlaubsplan, Shopping List, Apfelkuchen Rezept, Packliste])
+Lösche alle Bilder außer denen in Urlaub => object.discard(object=[Logo, Strand])
+# --- the largest, the smallest
+Lösche die drei größten Objekte => object.discard(object=[Strand, Meer, Berg])
+Lösche die zwei kleinsten Notizen => object.discard(object=[Einkauf, Ideen])
+Lösche die größte Notiz => object.discard(object=Apfelkuchen Rezept)
+# --- tags
+Lösche alle Notizen ohne Schlagwort => object.discard(object=[Einkauf, Ideen, Urlaubsplan, Shopping List, Flight Plan, Tragflächen, Strömungslehre, Apfelkuchen Rezept, Packliste])
+Lösche alle Notizen, die kein Schlagwort haben => object.discard(object=[Einkauf, Ideen, Urlaubsplan, Shopping List, Flight Plan, Tragflächen, Strömungslehre, Apfelkuchen Rezept, Packliste])
+# --- collections
+Lösche alle Bilder in Urlaub, die nicht in Archiv sind => object.discard(object=Meer)
+Lösche alle Notizen, die nicht in Arbeit liegen => object.discard(object=[Einkauf, Ideen, Urlaubsplan, Shopping List, Apfelkuchen Rezept, Packliste])
+# --- combined
+Lösche alle Notizen ohne Schlagwort und älter als zwei Wochen => object.discard(object=[Flight Plan, Tragflächen, Strömungslehre, Apfelkuchen Rezept])
+Lösche alle Notizen, die älter als eine Woche sind und nicht in Arbeit liegen => object.discard(object=[Shopping List, Apfelkuchen Rezept, Packliste])
+Verschiebe alle Notizen, die älter als zwei Wochen sind, nach Archiv => collection.move(object=[Flight Plan, Tragflächen, Strömungslehre, Apfelkuchen Rezept], collection=Archiv)
+Markiere alle Notizen ohne Schlagwort, die älter als zwei Wochen sind, mit alt => object.tag(object=[Flight Plan, Tragflächen, Strömungslehre, Apfelkuchen Rezept], tag="alt")
+# --- only half understood: never dropped
+Lösche alle Notizen älter als eine Woche, die wichtig klingen => -
+Lösche alle Notizen älter als ein paar Tage => -
+Lösche alle Notizen außer den schönen => -
+Lösche alle Notizen außer Nirgendwo => -
+Lösche alle Notizen außer Einkauf und Nirgendwo => -
+Lösche alle Notizen ohne Rechtschreibfehler => -
+Lösche alle Notizen, die nicht fertig sind => -
+Lösche die größten Objekte => -
+Lösche alle Notizen größer als ein Buch => -
+Verschiebe alle Notizen nach Archiv außer Einkauf => -
+Markiere alle Notizen mit alt außer Einkauf => -
+Lösche alle Notizen außer Einkauf in Arbeit => -
+Lösche keine Notizen => -
+# --- nothing fits
+Lösche alle Notizen älter als ein Jahr => -
+Lösche alle Videos außer den neuesten => -
+# --- found while probing
+Lösche alle Notizen, nicht aber die von gestern => object.discard(object=[Einkauf, Ideen, Shopping List, Flight Plan, Tragflächen, Strömungslehre, Apfelkuchen Rezept, Packliste, Meeting Protokoll])
+Entferne alle Notizen, die älter als zwei Wochen sind, aus Arbeit => collection.remove(object=[Flight Plan, Tragflächen, Strömungslehre], collection=Arbeit)
+Lösche alles außer Arbeit => object.discard(object=[Rezepte, Archiv, Reisen, Urlaub, Einkauf, Ideen, Urlaubsplan, Strand, Meer, Berg, Shopping List, Apfelkuchen Rezept, Steuererklärung 2025, Packliste])

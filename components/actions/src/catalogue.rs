@@ -703,7 +703,7 @@ fn objects(t: &Texts) -> Vec<ActionDescriptor> {
             .description(t.recover_description())
             .sentence(t.recover_sentence())
             .icon("restore")
-            .parameter(several)
+            .parameter(several.clone())
             .phrases(&[
                 "de: (stelle|stell) {object^} wieder her",
                 "de: (hole|hol|bring|bringe) {object^} [aus der Wiederherstellung|aus dem Papierkorb] (zurück|wieder zurück|wieder)",
@@ -836,6 +836,9 @@ fn objects(t: &Texts) -> Vec<ActionDescriptor> {
                 t.parameter_limit(),
                 ValueType::Int,
             )))
+            // The result of conditions a search cannot say, worked out when
+            // the plan was made.
+            .parameter(optional(several))
             .phrases(&[
                 "de: (suche|such|finde|find) [nach] {?}",
                 "de: (zeige|zeig|liste) {?} [auf|an]",

@@ -14,7 +14,7 @@ use synordel_appkit::{effect_badge, glyph};
 
 use super::stage::Message as Outer;
 use super::widgets::solid;
-use crate::goal::{Achieved, Understanding, is_abridged, runs_at_once};
+use crate::goal::{Achieved, NAMED, Understanding, is_abridged, runs_at_once};
 use crate::shell::Shell;
 use crate::texts::Texts;
 
@@ -55,9 +55,9 @@ pub enum Message {
     Achieved(Result<Rc<Achieved>, String>),
     Open(usize),
     History(Vec<String>),
-    /// Shows or hides the objects of a step.
-    List(usize),
-    Listed(u64, usize, Vec<String>),
+    /// Shows or hides the objects of a step, or of all.
+    List(Option<usize>),
+    Listed(u64, Option<usize>, Vec<String>),
 }
 
 pub struct Goal {
@@ -72,8 +72,8 @@ pub struct Goal {
     history: Vec<String>,
     at: Option<usize>,
     draft: String,
-    /// The objects of one step of the plan shown, by plan and step.
-    listed: Option<(u64, usize, Rc<Vec<String>>)>,
+    /// The objects of the plan shown, by plan and step.
+    listed: Option<Listed>,
 }
 
 fn wrap(message: Message) -> Outer {
@@ -149,8 +149,8 @@ impl Goal {
             .keyed("understand")
     }
 
-    /// Asks for the objects of a step of the chosen plan, or hides them.
-    fn list(&mut self, step: usize) -> Task<Outer> {
+    /// Asks for the objects of the chosen plan, or hides them.
+    fn list(&mut self, step: Option<usize>) -> Task<Outer> {
         let Phase::Plans(plans, at) = &self.phase else {
             return Task::none();
         };
@@ -166,16 +166,21 @@ impl Goal {
         }
         self.listed = Some((id, step, Rc::default()));
         let shell = self.shell.clone();
-        let ask = async move { shell.step_items(id, step as u32).await };
+        let ask = async move { shell.step_items(id, step.map(|step| step as u32)).await };
         let done = move |lines| wrap(Message::Listed(id, step, lines));
         Task::perform(ask, done).and(Task::focus(INPUT))
     }
 
-    /// The first step with objects that the sentence does not name.
-    fn abridged(plan: &Plan) -> Option<usize> {
+    /// Whether there are objects that the sentence does not name: those of the
+    /// first such step, or of the whole plan if it has too many steps to show.
+    fn abridged(plan: &Plan) -> Option<Option<usize>> {
+        if plan.steps.len() > NAMED {
+            return Some(None);
+        }
         plan.steps
             .iter()
             .position(|step| is_abridged(&step.arguments))
+            .map(Some)
     }
 
     fn run(&mut self, plans: Rc<Vec<Plan>>, at: usize) -> Task<Outer> {
@@ -599,7 +604,7 @@ pub(super) fn keys(list: &[(&str, &str)]) -> Element<Outer> {
     row(pairs).gap(16).padding_xy(20, 0).height(36)
 }
 
-type Listed = (u64, usize, Rc<Vec<String>>);
+type Listed = (u64, Option<usize>, Rc<Vec<String>>);
 
 fn view_plans(
     plans: &[Plan],
@@ -636,10 +641,14 @@ fn view_plans(
                 .padding_each(24, 6, 20, 2)
         });
         // The plan chosen may stand for more objects than it names.
-        let steps = plans[at].steps.iter().enumerate();
+        let plan = &plans[at];
+        let long = plan.steps.len() > NAMED;
+        let steps = plan.steps.iter().enumerate();
         let details = steps
-            .filter(|(_, step)| is_abridged(&step.arguments))
-            .map(|(index, _)| view_listed(plans[at].id, index, listed, t));
+            .filter(|(_, step)| !long && is_abridged(&step.arguments))
+            .map(|(index, _)| Some(index))
+            .chain(long.then_some(None))
+            .map(|step| view_listed(plan.id, step, listed, t));
         return col![heading.padding_each(24, 10, 20, 4), column(rows)]
             .push_some(more)
             .push(column(details))
@@ -647,9 +656,21 @@ fn view_plans(
     }
     let plan = &plans[at];
     let one = plan.steps.len() == 1;
-    let steps = plan.steps.iter().enumerate().map(|(index, step)| {
-        let line = view_step(index + 1, step, one, cx);
-        let more = is_abridged(&step.arguments).then(|| view_listed(plan.id, index, listed, t));
+    // A hundred like steps are one sentence.
+    let whole = (plan.steps.len() > NAMED).then(|| Step {
+        description: plan.understanding.clone(),
+        effect: plan.max_effect,
+        ..Step::default()
+    });
+    let shown = match &whole {
+        Some(step) => core::slice::from_ref(step),
+        None => &plan.steps[..],
+    };
+    let steps = shown.iter().enumerate().map(|(index, step)| {
+        let line = view_step(index + 1, step, one || whole.is_some(), cx);
+        let step_of = whole.is_none().then_some(index);
+        let more = (whole.is_some() || is_abridged(&step.arguments))
+            .then(|| view_listed(plan.id, step_of, listed, t));
         col![line].push_some(more).into()
     });
     // The understanding of several steps is only all of them in one sentence.
@@ -685,7 +706,12 @@ fn view_step(number: usize, step: &Step, one: bool, cx: &Cx) -> Element<Outer> {
 }
 
 /// The button under a step that names not all of its objects, and the list.
-fn view_listed(plan: u64, step: usize, listed: Option<&Listed>, t: &Texts) -> Element<Outer> {
+fn view_listed(
+    plan: u64,
+    step: Option<usize>,
+    listed: Option<&Listed>,
+    t: &Texts,
+) -> Element<Outer> {
     let lines = listed
         .filter(|(shown, at, _)| (*shown, *at) == (plan, step))
         .map(|(_, _, lines)| lines);

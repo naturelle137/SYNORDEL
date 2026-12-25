@@ -1,3 +1,6 @@
+done = "Erledigt: {what}"
+taken_back = "{count:number} Schritte zurückgenommen."
+
 [failed]
 unreachable = "Der Aktionsdienst antwortet nicht."
 result = "Ein Schritt davor hat kein Objekt geliefert."

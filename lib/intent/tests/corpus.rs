@@ -5,13 +5,24 @@ mod common;
 use common::{Fixture, Row, locale};
 use synordel_contracts::common::{ObjectId, Value};
 use synordel_i18n::{DateTime, Zone};
-use synordel_interpreter::{COLLECTION, Proposal, items, step_of};
+use synordel_interpreter::{COLLECTION, Missing, Misunderstanding, Proposal, items, step_of};
 
 const GERMAN: &str = include_str!("corpus/german.txt");
 const ENGLISH: &str = include_str!("corpus/english.txt");
 const FRESH: &str = include_str!("corpus/fresh.txt");
 const GERMAN_COLLECTIONS: &str = include_str!("corpus/collections-de.txt");
 const ENGLISH_COLLECTIONS: &str = include_str!("corpus/collections-en.txt");
+const GERMAN_CONDITIONS: &str = include_str!("corpus/conditions-de.txt");
+const ENGLISH_CONDITIONS: &str = include_str!("corpus/conditions-en.txt");
+
+/// What the goals with conditions need on top: a place for pictures, one of
+/// them also in the archive.
+const CONDITIONS: &[Row] = &[
+    ("Urlaub", COLLECTION, 90.0, 60.0, "", "", ""),
+    ("Meer", "image/jpeg", 3.0, 3.0, "Urlaub", "", ""),
+    ("Berg", "image/jpeg", 4.0, 4.0, "Urlaub", "", ""),
+    ("Packliste", "text/note", 10.0, 10.0, "", "", "Koffer"),
+];
 
 /// What the goals about collections need on top.
 const MORE: &[Row] = &[
@@ -232,6 +243,16 @@ fn collections_english() {
     report_in("Collections", ENGLISH_COLLECTIONS, "en-US", MORE, 1.0);
 }
 
+#[test]
+fn conditions_german() {
+    report_in("Conditions", GERMAN_CONDITIONS, "de-DE", CONDITIONS, 1.0);
+}
+
+#[test]
+fn conditions_english() {
+    report_in("Conditions", ENGLISH_CONDITIONS, "en-US", CONDITIONS, 1.0);
+}
+
 fn plans(fixture: &Fixture, text: &str) -> Vec<Proposal> {
     let goal = fixture.goal(text, None, "de-DE");
     fixture
@@ -271,16 +292,119 @@ fn collections_of_one_name_keep_their_own() {
 }
 
 #[test]
-fn abridged_objects_can_be_listed() {
+fn up_to_eight_objects_are_named() {
     let fixture = Fixture::new("de-DE");
     let plan = plans(&fixture, "Lösche alle Notizen aus Arbeit").remove(0);
+    for name in [
+        "Tragflächen",
+        "Strömungslehre",
+        "Meeting Protokoll",
+        "Flight Plan",
+    ] {
+        assert!(plan.understanding.contains(name), "{}", plan.understanding);
+    }
+}
+
+#[test]
+fn more_than_eight_are_counted_with_their_condition() {
+    let fixture = Fixture::with("de-DE", CONDITIONS);
+    for (goal, told) in [
+        (
+            "Lösche alle Notizen ohne Schlagwort",
+            "9 Notizen (ohne Schlagwort)",
+        ),
+        (
+            "Lösche alle Notizen außer Einkauf",
+            "9 Notizen (außer „Einkauf“)",
+        ),
+    ] {
+        let plan = plans(&fixture, goal).remove(0);
+        assert!(plan.understanding.contains(told), "{}", plan.understanding);
+        let lines = items(&plan.steps[0], &fixture.index, locale("de-DE"));
+        assert_eq!(lines.len(), 9, "{lines:?}");
+    }
+}
+
+/// An action for one object is repeated, and the sentence stays one.
+#[test]
+fn many_objects_for_an_action_that_takes_one() {
+    let fixture = Fixture::with("de-DE", CONDITIONS);
+    let plan = plans(&fixture, "Dupliziere alle Notizen ohne Schlagwort").remove(0);
+    assert_eq!(plan.steps.len(), 9, "{plan:#?}");
     assert!(
-        plan.understanding.contains("und 3 weitere"),
+        plan.understanding
+            .starts_with("9 Notizen (ohne Schlagwort)"),
+        "{}",
+        plan.understanding
+    );
+    plan.check(&fixture.catalogue, locale("de-DE")).unwrap();
+}
+
+/// A condition that is not understood is named, and nothing else is offered to
+/// be done in its place.
+#[test]
+fn what_is_not_understood_is_said() {
+    let fixture = Fixture::with("de-DE", CONDITIONS);
+    for (goal, part) in [
+        (
+            "Lösche alle Notizen älter als eine Woche, die wichtig klingen",
+            "die wichtig klingen",
+        ),
+        ("Lösche alle Notizen außer den schönen", "den schönen"),
+        (
+            "Lösche alle Notizen ohne Rechtschreibfehler",
+            "ohne Rechtschreibfehler",
+        ),
+        (
+            "Lösche alle Notizen außer Einkauf und Nirgendwo",
+            "Nirgendwo",
+        ),
+    ] {
+        let why = fixture
+            .read(&fixture.goal(goal, None, "de-DE"))
+            .expect_err(goal);
+        let Misunderstanding::Object(Missing::Condition(said)) = &why else {
+            panic!("{goal}: {why:?}");
+        };
+        assert!(said.ends_with(part), "{goal}: {said}");
+    }
+}
+
+#[test]
+fn a_search_finds_what_a_condition_says() {
+    let fixture = Fixture::with("de-DE", CONDITIONS);
+    for (goal, count) in [
+        ("Zeige die drei größten Objekte", 3),
+        ("Zeige alle Notizen ohne Schlagwort", 9),
+        ("Zeige alle Notizen älter als zwei Wochen", 4),
+    ] {
+        let plan = plans(&fixture, goal).remove(0);
+        assert_eq!(plan.steps[0].action, "object.find", "{goal}: {plan:#?}");
+        let [argument] = &plan.steps[0].arguments[..] else {
+            panic!("{goal}: {plan:#?}");
+        };
+        let Value::List(found) = &argument.value else {
+            panic!("{goal}: {plan:#?}");
+        };
+        assert_eq!(found.len(), count, "{goal}");
+    }
+}
+
+#[test]
+fn abridged_objects_can_be_listed() {
+    let mut more = MORE.to_vec();
+    for name in ["A1", "A2", "A3", "A4", "A5"] {
+        more.push((name, "text/note", 30.0, 30.0, "Arbeit", "", ""));
+    }
+    let fixture = Fixture::with("de-DE", &more);
+    let plan = plans(&fixture, "Lösche alle Notizen aus Arbeit").remove(0);
+    assert!(
+        plan.understanding.contains("9 Notizen (in „Arbeit“)"),
         "{}",
         plan.understanding
     );
     let lines = items(&plan.steps[0], &fixture.index, locale("de-DE"));
-    assert_eq!(lines.len(), 4, "{lines:?}");
+    assert_eq!(lines.len(), 9, "{lines:?}");
     for name in [
         "Tragflächen",
         "Strömungslehre",

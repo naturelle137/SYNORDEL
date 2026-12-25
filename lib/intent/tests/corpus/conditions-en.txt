@@ -1,0 +1,18 @@
+# Conditions (issue 23), written before the rules.
+Delete all notes older than a week => object.discard(object=[Shopping List, Flight Plan, Tragflächen, Strömungslehre, Apfelkuchen Rezept, Packliste])
+Delete all notes that are more than two weeks old => object.discard(object=[Flight Plan, Tragflächen, Strömungslehre, Apfelkuchen Rezept])
+Delete everything except the pictures => object.discard(object=[Arbeit, Rezepte, Archiv, Reisen, Urlaub, Einkauf, Ideen, Urlaubsplan, Meeting Protokoll, Shopping List, Flight Plan, Tragflächen, Strömungslehre, Apfelkuchen Rezept, Steuererklärung 2025, Packliste])
+Delete all notes except Einkauf and Ideen => object.discard(object=[Urlaubsplan, Meeting Protokoll, Shopping List, Flight Plan, Tragflächen, Strömungslehre, Apfelkuchen Rezept, Packliste])
+Delete all notes but not the ones in Arbeit => object.discard(object=[Einkauf, Ideen, Urlaubsplan, Shopping List, Apfelkuchen Rezept, Packliste])
+Delete the three largest objects => object.discard(object=[Strand, Meer, Berg])
+Delete all notes without a tag => object.discard(object=[Einkauf, Ideen, Urlaubsplan, Shopping List, Flight Plan, Tragflächen, Strömungslehre, Apfelkuchen Rezept, Packliste])
+Delete all untagged notes older than two weeks => object.discard(object=[Flight Plan, Tragflächen, Strömungslehre, Apfelkuchen Rezept])
+Delete all pictures in Urlaub that are not in Archiv => object.discard(object=Meer)
+Delete all notes that aren't in Arbeit and are older than a week => object.discard(object=[Shopping List, Apfelkuchen Rezept, Packliste])
+Delete all notes that haven't been changed for two weeks => object.discard(object=[Flight Plan, Tragflächen, Strömungslehre, Apfelkuchen Rezept])
+Delete all notes older than a week that sound important => -
+Delete all notes except the nice ones => -
+Delete all notes without spelling mistakes => -
+Move all notes into Archiv except Einkauf => -
+Delete the largest objects => -
+Delete all notes not tagged wichtig => object.discard(object=[Einkauf, Ideen, Urlaubsplan, Shopping List, Flight Plan, Tragflächen, Strömungslehre, Apfelkuchen Rezept, Packliste])

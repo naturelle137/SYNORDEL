@@ -429,8 +429,9 @@ fn a_plan_names_everything_it_erases() {
     let names = "„Rom 0“, „Rom 1“, „Rom 2“, „Rom 3“ und „Rom 4“";
     let erase = read("Lösche alle Notizen namens Rom endgültig");
     assert_eq!(erase, format!("{names} endgültig löschen"));
+    // Up to eight are named, whatever the plan does with them.
     let discard = read("Lösche alle Notizen namens Rom");
-    assert!(discard.contains("„Rom 0“ und 4 weitere"), "{discard}");
+    assert!(discard.starts_with(names), "{discard}");
 }
 
 #[test]
