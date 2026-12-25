@@ -417,6 +417,7 @@ impl Walk<'_> {
         }
         links.sort_by(|a, b| (a.from, a.to, &a.kind).cmp(&(b.from, b.to, &b.kind)));
         let side = Side {
+            exported: self.call.now,
             entries: self.entries,
             links,
         };
@@ -485,22 +486,20 @@ impl Export {
         Ok(memory.map(|memory| (memory, size)))
     }
 
-    /// Whether the file at `path` holds exactly this.
-    async fn holds(&self, path: &str, size: u64, hash: blake3::Hash) -> bool {
+    /// The content of the file at `path`, if it has this size.
+    async fn read(&self, path: &str, size: u64) -> Option<Vec<u8>> {
         if size > LARGEST_IMPORT {
-            return false;
+            return None;
         }
-        let Ok(folder) = self.exchange.client().await else {
-            return false;
-        };
-        let Ok(memory) = Memory::create((size as usize).max(1)) else {
-            return false;
-        };
-        let Ok(shared) = memory.duplicate(Rights::SAME) else {
-            return false;
-        };
-        let read = folder.read_into(path, shared).await;
-        read.is_ok_and(|read| read == size && hash_of(&memory, size) == Some(hash))
+        let folder = self.exchange.client().await.ok()?;
+        let memory = Memory::create((size as usize).max(1)).ok()?;
+        let shared = memory.duplicate(Rights::SAME).ok()?;
+        if folder.read_into(path, shared).await.ok()? != size {
+            return None;
+        }
+        let mut content = alloc::vec![0; size as usize];
+        memory.read(0, &mut content).ok()?;
+        Some(content)
     }
 
     /// What would be written, and what is there already.
@@ -581,7 +580,16 @@ impl Export {
                 Found::Other => file.replace = true,
                 Found::File => {
                     let own = match &file.source {
-                        Source::Text(text) => Some(blake3::hash(text.as_bytes())),
+                        // The side file: its own if only the time differs.
+                        Source::Text(text) => {
+                            file.same = there.size == file.size
+                                && self
+                                    .read(&file.path, there.size)
+                                    .await
+                                    .is_some_and(|old| side::same_but_time(&old, text.as_bytes()));
+                            file.replace = !file.same;
+                            continue;
+                        }
                         Source::Object(id) if there.size == file.size => {
                             let content = self.content(call, &store, *id).await;
                             content
@@ -592,9 +600,10 @@ impl Export {
                         Source::Object(_) => None,
                     };
                     file.same = match own {
-                        Some(hash) if there.size == file.size => {
-                            self.holds(&file.path, there.size, hash).await
-                        }
+                        Some(hash) if there.size == file.size => self
+                            .read(&file.path, there.size)
+                            .await
+                            .is_some_and(|old| blake3::hash(&old) == hash),
                         _ => false,
                     };
                     file.replace = !file.same;
@@ -687,7 +696,10 @@ impl Export {
     ) -> Result<(Vec<&'a File>, Vec<String>), Failure> {
         let texts = call.texts();
         let (mut written, mut unread) = (Vec::new(), Vec::new());
-        for file in plan.files.iter().filter(|file| !file.same) {
+        // The side file is written even if only its time changes: it says what
+        // was exported last.
+        let due = |file: &&File| !file.same || matches!(file.source, Source::Text(_));
+        for file in plan.files.iter().filter(due) {
             let content = match &file.source {
                 Source::Text(text) => filled(text.as_bytes()).map(|m| (m, file.size)),
                 Source::Object(id) => match self.content(call, store, *id).await {
@@ -703,9 +715,12 @@ impl Export {
                 unread.push(file.path.clone());
                 continue;
             };
-            let staged = writer.stage(&file.path, memory, size, file.replace).await;
+            let replace = file.replace || file.same;
+            let staged = writer.stage(&file.path, memory, size, replace).await;
             staged.map_err(|error| self.refused(call, error))?;
-            written.push(file);
+            if !file.same {
+                written.push(file);
+            }
         }
         let objects = plan
             .files
@@ -729,10 +744,10 @@ impl Export {
         let mut sentences = Vec::new();
         sentences.push(match (&plan.collection, objects.as_slice()) {
             _ if written.is_empty() => texts.export_there(FOLDER),
+            (_, []) => texts.export_details(FOLDER),
             (Some(name), all) => {
                 texts.export_collection(all.len() as i64, call.quote(name), target, size)
             }
-            (None, []) => texts.export_details(FOLDER),
             (None, [one]) => {
                 let name = one.path.rsplit('/').next().unwrap_or(&one.path);
                 texts.export_one(call.quote(name), target, size)

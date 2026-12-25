@@ -313,7 +313,7 @@ one = "Wrote {name} to {target} ({size})."
 done = "Wrote {count:number} files to {target} ({size})."
 collection = { one = "Wrote {name} with {count} file to {target} ({size}).", other = "Wrote {name} with {count} files to {target} ({size})." }
 details = "Updated the details in {folder}."
-there = "{folder} has this already; nothing was written."
+there = "{folder} has this already."
 nothing = "There is nothing here that can be exported."
 too_many = "More than {count:number} objects cannot be exported at once."
 full = "{folder} does not have enough space; nothing was written."

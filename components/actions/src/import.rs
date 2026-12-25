@@ -401,7 +401,12 @@ impl Import {
         let (mut there, mut double) = (Vec::new(), Vec::new());
         let (mut inline, mut size) = (0, 0);
         let described = |file: &SharedFile| sides.1.contains(&file.path);
-        for file in wanted.files.iter().filter(|file| !described(file)) {
+        let mut files: Vec<&SharedFile> =
+            wanted.files.iter().filter(|file| !described(file)).collect();
+        // An object that was renamed between two exports is in two files: the
+        // later one is taken first and stands for it.
+        files.sort_by_key(|file| sides.0.age(&file.path));
+        for file in files {
             let entry = sides.0.entry(&file.path);
             // The same object in a second folder.
             if entry.is_some_and(|entry| ends.contains_key(&entry.id)) {
@@ -625,7 +630,7 @@ impl Import {
         folder: &exchange::Client,
         files: &[SharedFile],
     ) -> (Sides, BTreeSet<String>) {
-        let (mut sides, mut read) = (Sides::default(), BTreeSet::new());
+        let (mut sides, mut read) = (Vec::new(), BTreeSet::new());
         for file in files.iter().filter(|file| file.size <= side::LARGEST) {
             let Ok(content) = self.take(call, folder, file).await else {
                 continue;
@@ -633,11 +638,11 @@ impl Import {
             // What cannot be read as one is a file like others.
             let text = core::str::from_utf8(&content).ok();
             if let Some(side) = text.and_then(side::read) {
-                sides.add(&file.path, side);
+                sides.push((file.path.clone(), side));
                 read.insert(file.path.clone());
             }
         }
-        (sides, read)
+        (Sides::new(sides), read)
     }
 
     /// The relations of the side files of which one end is new. Nothing

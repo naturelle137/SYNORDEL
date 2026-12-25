@@ -16,37 +16,66 @@ pub fn is_container(kind: &str) -> bool {
     kind == COLLECTION || kind == CONTEXT
 }
 
-/// The side files of one listing.
+/// What the side files of one listing say. Where several describe a file, a
+/// collection or a relation, the latest export holds.
 #[derive(Default)]
 pub struct Sides {
-    /// By the path of the file from the shared folder on.
-    files: BTreeMap<String, Entry>,
+    /// By the path of the file from the shared folder on, with the place of
+    /// its export: 0 is the latest.
+    files: BTreeMap<String, (Entry, usize)>,
     /// Collections by their former id, with the side file that names them.
     pub collections: BTreeMap<ObjectId, (Entry, String)>,
     pub links: Vec<Link>,
 }
 
 impl Sides {
-    /// Takes the side file at `path`.
-    pub fn add(&mut self, path: &str, side: Side) {
-        let base = path.rsplit_once('/').map_or("", |(base, _)| base);
-        for entry in side.entries {
-            if is_container(&entry.kind) {
-                let found = (entry, String::from(path));
-                self.collections.entry(found.0.id).or_insert(found);
-                continue;
+    /// Takes all side files with their paths, in the order of those.
+    pub fn new(mut all: Vec<(String, Side)>) -> Sides {
+        // Stable: of two from the same moment the first path holds.
+        all.sort_by_key(|(_, side)| core::cmp::Reverse(side.exported));
+        let mut sides = Sides::default();
+        // The latest export that describes each object. It names all relations
+        // the object had then.
+        let mut latest: BTreeMap<ObjectId, usize> = BTreeMap::new();
+        let mut links = Vec::new();
+        for (place, (path, side)) in all.into_iter().enumerate() {
+            let base = path.rsplit_once('/').map_or("", |(base, _)| base);
+            for entry in side.entries {
+                latest.entry(entry.id).or_insert(place);
+                if is_container(&entry.kind) {
+                    let found = (entry, path.clone());
+                    sides.collections.entry(found.0.id).or_insert(found);
+                    continue;
+                }
+                let file = match base {
+                    "" => entry.file.clone(),
+                    base => alloc::format!("{base}/{}", entry.file),
+                };
+                sides.files.entry(file).or_insert((entry, place));
             }
-            let file = match base {
-                "" => entry.file.clone(),
-                base => alloc::format!("{base}/{}", entry.file),
-            };
-            self.files.entry(file).or_insert(entry);
+            links.extend(side.links.into_iter().map(|link| (place, link)));
         }
-        self.links.extend(side.links);
+        let holds = |(place, link): &(usize, Link)| {
+            let ends = [link.from, link.to];
+            let described = ends.iter().filter_map(|id| latest.get(id)).min();
+            described.is_none_or(|latest| latest == place)
+        };
+        sides.links = links
+            .into_iter()
+            .filter(holds)
+            .map(|(_, link)| link)
+            .collect();
+        sides
     }
 
     pub fn entry(&self, path: &str) -> Option<&Entry> {
-        self.files.get(path)
+        self.files.get(path).map(|(entry, _)| entry)
+    }
+
+    /// How old the description of a file is among the exports: the smaller, the
+    /// later. Files without one come last.
+    pub fn age(&self, path: &str) -> usize {
+        self.files.get(path).map_or(usize::MAX, |(_, place)| *place)
     }
 
     /// The collections that come with these objects: those that hold one of

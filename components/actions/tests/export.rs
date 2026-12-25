@@ -124,7 +124,7 @@ fn a_collection_comes_back_as_it_left() {
         // Once more: nothing to do, nothing to ask.
         assert_eq!(
             export(&user, &[outer]).await,
-            "In Synordel-Austausch liegt das schon; es wurde nichts geschrieben."
+            "In Synordel-Austausch liegt das schon."
         );
         // All that is there is not made again.
         run(&user, IMPORT, &[]).await;
@@ -314,5 +314,159 @@ fn without_a_folder_and_without_rights_nothing_happens() {
         let (error, _) = refused(&agent, EXPORT, &[("object", Value::Object(id))]).await;
         assert_eq!(error, ActionError::Denied);
         assert_eq!(system.folder.text("a.md"), "theirs");
+    });
+}
+
+/// Discards everything and imports the whole folder.
+async fn start_over(system: &Desk) {
+    let user = system.user();
+    let all: Vec<ObjectId> = present(system).await.iter().map(|i| i.id).collect();
+    run(&user, "object.discard", &[("object", list(&all))]).await;
+    run(&user, IMPORT, &[]).await;
+}
+
+/// Name, kind and tags of every object.
+async fn rows(system: &Desk) -> Vec<(String, String, Option<Value>)> {
+    let all = present(system).await;
+    let row = |i: &ObjectInfo| {
+        (
+            i.name.clone(),
+            i.kind.clone(),
+            property(i, "tags").cloned(),
+        )
+    };
+    all.iter().map(row).collect()
+}
+
+/// Exports, agreeing to what has to be replaced.
+async fn export_over(system: &Desk, all: &[ObjectId]) {
+    let call = arguments(&[("object", list(all))]);
+    let user = system.user();
+    if user.effect(EXPORT, &call).await.unwrap() == Effect::Reversible {
+        export(&user, all).await;
+        return;
+    }
+    let token = system.consent().grant(EXPORT, &call).await.unwrap();
+    user.invoke_with_consent(EXPORT, &call, token)
+        .await
+        .unwrap();
+}
+
+async fn tag(user: &Client, id: ObjectId, tag: &str) {
+    let tags = [("object", Value::Object(id)), ("tag", text(tag))];
+    run(user, "object.tag", &tags).await;
+}
+
+#[test]
+fn a_later_export_of_a_part_holds_over_an_earlier_one() {
+    block_on(async {
+        let system = Desk::start().await;
+        let user = system.user();
+        // The first path is the one of the earlier side file.
+        let a = note(&user, "a", "1").await;
+        let b = note(&user, "b", "2").await;
+        let relate = [("object", Value::Object(a)), ("target", Value::Object(b))];
+        run(&user, "object.relate", &relate).await;
+        export(&user, &[a, b]).await;
+        tag(&user, b, "neu").await;
+        run(&user, "object.unrelate", &relate).await;
+        export_over(&system, &[b]).await;
+        let (before, related) = (rows(&system).await, relations(&system).await);
+
+        start_over(&system).await;
+        assert_eq!(rows(&system).await, before);
+        assert_eq!(relations(&system).await, related);
+    });
+}
+
+#[test]
+fn a_new_object_does_not_get_the_tags_of_a_deleted_one() {
+    block_on(async {
+        let system = Desk::start().await;
+        let user = system.user();
+        let other = note(&user, "0", "0").await;
+        let old = note(&user, "b", "alt").await;
+        tag(&user, old, "alt").await;
+        export(&user, &[other, old]).await;
+        run(&user, "object.discard", &[("object", list(&[old]))]).await;
+        let new = note(&user, "b", "neu").await;
+        export_over(&system, &[new]).await;
+        let before = rows(&system).await;
+
+        start_over(&system).await;
+        assert_eq!(rows(&system).await, before);
+    });
+}
+
+#[test]
+fn a_collection_exported_alone_later_is_as_it_was_then() {
+    block_on(async {
+        let system = Desk::start().await;
+        let user = system.user();
+        let first = note(&user, "Anfang", "1").await;
+        let stays = note(&user, "bleibt", "2").await;
+        let goes = note(&user, "geht", "3").await;
+        let trip = collection(&user, "Urlaub", &[stays, goes]).await;
+        export(&user, &[first, trip]).await;
+        tag(&user, trip, "neu").await;
+        let out = [
+            ("object", list(&[goes])),
+            ("collection", Value::Object(trip)),
+        ];
+        run(&user, "collection.remove", &out).await;
+        export_over(&system, &[trip]).await;
+        let (before, related) = (rows(&system).await, relations(&system).await);
+
+        start_over(&system).await;
+        assert_eq!(rows(&system).await, before);
+        assert_eq!(relations(&system).await, related);
+    });
+}
+
+#[test]
+fn changed_back_and_exported_again_is_the_last_export() {
+    block_on(async {
+        let system = Desk::start().await;
+        let user = system.user();
+        let a = note(&user, "a", "1").await;
+        let b = note(&user, "b", "2").await;
+        let relate = [("object", Value::Object(a)), ("target", Value::Object(b))];
+        run(&user, "object.relate", &relate).await;
+        export(&user, &[a, b]).await;
+        // A later export of one of them alone, then everything as before: the
+        // first side file says the same as it did.
+        run(&user, "object.unrelate", &relate).await;
+        export_over(&system, &[b]).await;
+        run(&user, "object.relate", &relate).await;
+        let call = arguments(&[("object", list(&[a, b]))]);
+        assert_eq!(
+            user.effect(EXPORT, &call).await.unwrap(),
+            Effect::Reversible
+        );
+        assert_eq!(
+            export(&user, &[a, b]).await,
+            "In Synordel-Austausch liegt das schon."
+        );
+        let related = relations(&system).await;
+
+        start_over(&system).await;
+        assert_eq!(relations(&system).await, related);
+    });
+}
+
+#[test]
+fn an_object_renamed_between_two_exports_comes_back_once() {
+    block_on(async {
+        let system = Desk::start().await;
+        let user = system.user();
+        let id = note(&user, "a", "1").await;
+        export(&user, &[id]).await;
+        let rename = [("object", Value::Object(id)), ("name", text("z"))];
+        run(&user, "object.rename", &rename).await;
+        export(&user, &[id]).await;
+
+        start_over(&system).await;
+        let names: Vec<String> = rows(&system).await.into_iter().map(|row| row.0).collect();
+        assert_eq!(names, ["z"]);
     });
 }

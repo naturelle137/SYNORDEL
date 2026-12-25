@@ -55,7 +55,9 @@ A side file (`*.synordel.toml`, `src/side.rs`) restores name, kind, tags, text
 properties, time, collections and relations of the files it describes
 (`src/restore.rs`); it is not imported itself. A described file counts as there
 already only if name and kind agree too. Relations are restored only where one
-end is new.
+end is new. Of several descriptions of one path or collection the latest export
+holds; a relation comes back only if the latest export that describes one of its
+ends names it.
 
 ## Export
 
@@ -64,7 +66,8 @@ end is new.
 collection as a folder (3 levels; deeper ones are flattened). Names are valid on
 Linux and Windows; equal names get a number. One side file per call:
 `<folder>/<folder>.synordel.toml` for one collection, else
-`<first file>.synordel.toml`. A file with the same content is left alone. One
+`<first file>.synordel.toml`. A file with the same content is left alone; the side file is
+written anew, for it holds the time of the export (`exported`). One
 with other content makes the call irreversible: the preview names it, and the
 argument `replace`, set by the service, binds the consent to these files. All
 files are staged before any gets its name. No undo: files stay on the host.

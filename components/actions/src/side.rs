@@ -52,6 +52,9 @@ pub struct Link {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Side {
+    /// When it was written last, in nanoseconds since 1970-01-01 UTC. Of two
+    /// descriptions of one thing the later one holds.
+    pub exported: i64,
     pub entries: Vec<Entry>,
     pub links: Vec<Link>,
 }
@@ -150,12 +153,24 @@ fn read_time(text: &str) -> Option<i64> {
     seconds.checked_mul(SECOND)?.checked_add(number(20, 29)?)
 }
 
+const STAMP: &str = "exported";
+
+/// Whether two side files differ in nothing but the time of their export.
+pub fn same_but_time(one: &[u8], other: &[u8]) -> bool {
+    fn rest(text: &[u8]) -> impl Iterator<Item = &[u8]> {
+        let lines = text.split(|&byte| byte == b'\n');
+        lines.filter(|line| !line.starts_with(STAMP.as_bytes()))
+    }
+    rest(one).eq(rest(other))
+}
+
 pub fn write(side: &Side) -> String {
     let mut out = String::from(
         "# Synordel export: names, kinds, tags, relations and times of the files\n\
          # beside this one. Importing them again reads it.\n",
     );
     let _ = writeln!(out, "version = {VERSION}");
+    line(&mut out, STAMP, &time(side.exported));
     for entry in &side.entries {
         out.push_str("\n[[object]]\n");
         line(&mut out, "file", &entry.file);
@@ -370,6 +385,8 @@ fn set(
         Table::Top => {
             if key == "version" {
                 *version = number(value).and_then(|n| i64::try_from(n).ok());
+            } else if key == STAMP {
+                side.exported = read_time(&text(value)?)?;
             }
         }
         Table::Object => {
@@ -422,6 +439,7 @@ mod tests {
     fn sample() -> Side {
         let id = |n| ObjectId { bytes: [n; 16] };
         Side {
+            exported: 1_798_200_000_000_000_007,
             entries: Vec::from([Entry {
                 id: id(0xab),
                 file: "Grüße \"1\".md".into(),
@@ -449,7 +467,14 @@ mod tests {
         let side = sample();
         let text = write(&side);
         assert!(text.contains("modified = \"2026-12-25T"), "{text}");
-        assert_eq!(read(&text), Some(side));
+        assert_eq!(read(&text), Some(side.clone()));
+        let later = write(&Side {
+            exported: side.exported + 1,
+            ..side.clone()
+        });
+        assert!(same_but_time(text.as_bytes(), later.as_bytes()));
+        let other = text.replace("size = 12", "size = 13");
+        assert!(!same_but_time(other.as_bytes(), later.as_bytes()));
     }
 
     #[test]
