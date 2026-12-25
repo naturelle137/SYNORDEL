@@ -109,4 +109,23 @@ impl Server for Connection {
         self.screen.show(&buffer.pixels, buffer.stride, &damage);
         Ok(())
     }
+
+    async fn detach_buffer(&self, _: &Context, buffer: u32) -> Result<(), DisplayError> {
+        let removed = self.buffers.borrow_mut().remove(&buffer);
+        removed.map(|_| ()).ok_or(DisplayError::BadBuffer)
+    }
+
+    async fn set_cursor(
+        &self,
+        _: &Context,
+        _: Memory,
+        _: u32,
+        _: u32,
+        _: u32,
+        _: u32,
+    ) -> Result<(), DisplayError> {
+        Err(DisplayError::Unsupported)
+    }
+
+    async fn move_cursor(&self, _: &Context, _: u32, _: u32) {}
 }

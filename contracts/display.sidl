@@ -4,7 +4,7 @@ use "common.sidl";
 contract synordel.device.Display version 1 {
     /// `refresh_millihertz` 0: unknown.
     struct Mode { width: u32, height: u32, refresh_millihertz: u32 }
-    error DisplayError { BadBuffer, BadMode, Device }
+    error DisplayError { BadBuffer, BadMode, Device, Unsupported }
 
     method mode() -> Mode;
     method modes() -> list<Mode>;
@@ -16,4 +16,13 @@ contract synordel.device.Display version 1 {
     method present(buffer: u32, damage: list<Rect>) ! DisplayError;
     /// The host or a monitor asks for another size.
     event preferred_mode(mode: Mode);
+    /// Gives a buffer back. `set_mode` alone changes nothing on screen: the
+    /// picture of the old mode stays until a buffer of the new one is presented.
+    method detach_buffer(buffer: u32) ! DisplayError;
+    /// Image of the hardware pointer, B8G8R8A8 with straight alpha, rows of
+    /// `width` pixels; `width` 0 hides it. `Unsupported` without a hardware
+    /// pointer or for a larger image than it takes: draw it into the picture.
+    method set_cursor(image: memory, width: u32, height: u32, hot_x: u32, hot_y: u32) ! DisplayError;
+    /// Position of the hot spot in pixels.
+    oneway move_cursor(x: u32, y: u32);
 }
