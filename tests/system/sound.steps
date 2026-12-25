@@ -102,8 +102,12 @@ key enter
 wait-line "synordel: ready console"
 wait 1s
 type "component.restart hda"
+# The question is heard, too. It is answered when its sound is over, or the
+# restart would cut it off.
+listen
 key enter
 wait-line "consent dialog open for component.restart"
+heard 0.27s 0.29s 21 25
 key tab
 key enter
 wait-line "synordel: ready hda"
@@ -117,8 +121,10 @@ heard 0.38s 0.41s 21 25
 key alt+f4
 settle
 type "component.restart audio"
+listen
 key enter
 wait-line "consent dialog open for component.restart"
+heard 0.27s 0.29s 21 25
 key tab
 key enter
 wait-line "synordel: ready audio"
