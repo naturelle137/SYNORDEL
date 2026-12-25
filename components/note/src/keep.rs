@@ -7,25 +7,24 @@
 //! start finds the draft and goes on from there.
 
 use alloc::rc::Rc;
-use alloc::vec;
 use core::time::Duration;
 
 use synordel_appkit::Link;
-use synordel_appkit::contracts::common::{ContentHash, Property, Value};
+use synordel_appkit::contracts::common::{Property, Value};
 use synordel_appkit::contracts::storage::{
     DataObject, ObjectInfo, StoreError, VersionId, data_object,
 };
 use synordel_idl::CallError;
 use synordel_objects_ui::content::{self, Problem};
-use synordel_objects_ui::difference::{self, Change};
+use synordel_objects_ui::difference;
+use synordel_objects_ui::draft::Draft;
 use synordel_objects_ui::versions;
 use synordel_rt::Memory;
 
-/// Property that holds what is not a version yet.
-pub const DRAFT: &str = "draft";
+pub use synordel_objects_ui::draft::DRAFT;
 /// Pause after which the draft is written, and the longest time without it.
 pub const JOURNAL_PAUSE: Duration = Duration::from_millis(500);
-pub const JOURNAL_LIMIT: Duration = Duration::from_millis(1200);
+pub const JOURNAL_LIMIT: Duration = Duration::from_millis(800);
 /// Pause after which a version is made, and the longest time without one.
 pub const VERSION_PAUSE: Duration = Duration::from_secs(8);
 pub const VERSION_LIMIT: Duration = Duration::from_secs(90);
@@ -61,55 +60,6 @@ pub struct Opened {
     pub elsewhere: Option<Saved>,
     /// There is a draft of a text that became a version: it has to go.
     pub stale: bool,
-}
-
-/// The difference between a version and the text of the user.
-#[derive(Clone, Debug, PartialEq)]
-struct Draft {
-    base: VersionId,
-    change: Change,
-}
-
-impl Draft {
-    fn property(&self) -> Property {
-        let Change { range, text } = &self.change;
-        Property {
-            name: DRAFT.into(),
-            value: Value::List(vec![
-                Value::Bytes(self.base.hash.bytes.to_vec()),
-                Value::Int(range.start as i64),
-                Value::Int(range.end as i64),
-                Value::Text(text.clone()),
-            ]),
-        }
-    }
-
-    fn of(info: &ObjectInfo) -> Option<Draft> {
-        let property = info.properties.iter().find(|p| p.name == DRAFT)?;
-        let Value::List(parts) = &property.value else {
-            return None;
-        };
-        let [
-            Value::Bytes(base),
-            Value::Int(start),
-            Value::Int(end),
-            Value::Text(text),
-        ] = parts.as_slice()
-        else {
-            return None;
-        };
-        Some(Draft {
-            base: VersionId {
-                hash: ContentHash {
-                    bytes: base.as_slice().try_into().ok()?,
-                },
-            },
-            change: Change {
-                range: usize::try_from(*start).ok()?..usize::try_from(*end).ok()?,
-                text: text.clone(),
-            },
-        })
-    }
 }
 
 async fn version(object: &data_object::Client, id: VersionId) -> Result<Rc<str>, Problem> {
@@ -387,48 +337,4 @@ const UNNAMED: [&str; 2] = ["Neue Notiz", "New note"];
 
 pub fn is_unnamed(name: &str) -> bool {
     UNNAMED.contains(&name)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_draft_survives_as_a_property() {
-        let draft = Draft {
-            base: VersionId {
-                hash: ContentHash { bytes: [7; 32] },
-            },
-            change: Change {
-                range: 3..9,
-                text: "Größe".into(),
-            },
-        };
-        let info = |value| ObjectInfo {
-            properties: vec![Property {
-                name: DRAFT.into(),
-                value,
-            }],
-            ..ObjectInfo::default()
-        };
-        assert_eq!(Draft::of(&info(draft.property().value)), Some(draft));
-        for value in [
-            Value::Int(4),
-            Value::List(vec![]),
-            Value::List(vec![
-                Value::Bytes(vec![1; 5]),
-                Value::Int(0),
-                Value::Int(0),
-                Value::Text("x".into()),
-            ]),
-            Value::List(vec![
-                Value::Bytes(vec![1; 32]),
-                Value::Int(-1),
-                Value::Int(0),
-                Value::Text("x".into()),
-            ]),
-        ] {
-            assert_eq!(Draft::of(&info(value)), None);
-        }
-    }
 }

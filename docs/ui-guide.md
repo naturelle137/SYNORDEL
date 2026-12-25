@@ -119,7 +119,8 @@ too little, the longest children give way first and texts end with "…";
 | Actions | `button`, `icon_button`, `menu_button`, `pressable`, `.context_menu(…)`, `.on_context_menu(…)` (another surface shows it), `.shortcut(…)` |
 | Values | `toggle`, `checkbox`, `radio`, `segmented`, `select`, `slider`, `text_field` |
 | Long texts | `editor` with a `TextBuffer` the application keeps |
-| Collections | `list`, `table`, `tree`, `field` (free placement, relations), `timeline` (versions) |
+| Collections | `list`, `table`, `tree`, `field` (free placement, relations; `on_resize`, `on_view`), `timeline` (versions) |
+| Excerpt | `excerpt`: the beginning of a text, styled like the editor, cut between lines |
 | Values over time | `area_chart`, `bar_chart`, `sparkline`, `progress`, `working` |
 | Structure | `tabs`, `split`, `divider`, `empty_state` |
 | Interruptions | `dialog`, `Task::toast` |
