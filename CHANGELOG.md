@@ -5,6 +5,10 @@ publishes it as release notes. Only what a user notices.
 
 ## Unreleased
 
+- Type `@` in a note and choose an object: the note is linked with it. The link
+  opens it (click or Alt+Enter) and follows when it is renamed, and every note
+  lists under "Mentioned in" what refers to it. A note learns only about the
+  objects you choose.
 - Make a tile on the desktop larger (drag its edge, Ctrl+Shift+arrows, or
   "Size" in its menu) and see what is in it: the text of a note, the picture,
   the first objects of a collection, or "3 of 9 done" with the open tasks.
