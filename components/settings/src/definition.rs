@@ -11,11 +11,15 @@ synordel_i18n::catalogue!(pub Texts, "i18n");
 
 /// Longest text a user can enter.
 const MAX_TEXT: usize = 64;
+/// Longest list of component ids.
+const MAX_NAMES: usize = 4096;
 
 #[derive(Clone, Copy)]
 enum Kind {
     Free,
     Switch,
+    /// Component ids separated by commas.
+    Names,
     /// Percent from 0 to 100.
     Percent,
     /// Value and label; a label of `None` is made from the number.
@@ -198,6 +202,16 @@ pub const ALL: &[Definition] = &[
         kind: Kind::Switch,
         default: Initial::Switch(true),
     },
+    // Changed in the system monitor; no control of its own on a page, but in
+    // the history, so that a restored configuration says what it gives back.
+    Definition {
+        key: "network.blocked",
+        group: Group::Network,
+        label: |t| t.network_blocked_label(),
+        description: |t| t.network_blocked_description(),
+        kind: Kind::Names,
+        default: Initial::Text(""),
+    },
 ];
 
 /// The volume of one component: there is one for each of them, so it is not
@@ -247,6 +261,12 @@ impl Definition {
                 let good = text.chars().count() <= MAX_TEXT && !text.chars().any(char::is_control);
                 return good.then(|| Value::Text(text.into()));
             }
+            (Kind::Names, Value::Text(text)) => {
+                text.len() <= MAX_NAMES
+                    && text.bytes().all(|b| {
+                        b.is_ascii_lowercase() || b.is_ascii_digit() || b"-_,".contains(&b)
+                    })
+            }
             (Kind::Switch, Value::Bool(_)) => true,
             (Kind::Percent, Value::Int(number)) => (0..=100).contains(number),
             (Kind::Texts(all), Value::Text(text)) => all.iter().any(|(v, _)| v == text),
@@ -259,7 +279,7 @@ impl Definition {
     fn choices(&self, texts: &Texts) -> Vec<Choice> {
         let choice = |value, label| Choice { value, label };
         match self.kind {
-            Kind::Free | Kind::Switch | Kind::Percent => Vec::new(),
+            Kind::Free | Kind::Names | Kind::Switch | Kind::Percent => Vec::new(),
             Kind::Texts(all) => all
                 .iter()
                 .map(|(v, label)| choice(Value::Text((*v).into()), label(texts, 0)))

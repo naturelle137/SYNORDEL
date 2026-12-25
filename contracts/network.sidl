@@ -46,6 +46,8 @@ error NetworkError {
     Busy,
     /// More than fits into one datagram.
     TooLarge,
+    /// The user has taken the network access of the caller away.
+    Blocked,
 }
 
 /// Grant of kind `network`: connections to the hosts the manifest names for
@@ -110,4 +112,67 @@ contract synordel.system.TimeSync version 1 {
     method state() -> State;
 
     event changed(state: State);
+}
+
+/// Host, port and protocol, as a component has asked for them.
+struct Target { host: string, port: u16, protocol: Protocol }
+
+/// Why a request was turned away.
+enum Refusal { NotGranted, Blocked, LocalAddress }
+
+/// Traffic with one granted host since the start of the service. Bytes are
+/// what the component has sent and received, without protocol headers.
+struct Reached { target: Target, sent: u64, received: u64, last: i64 }
+
+/// Requests for one target that were turned away.
+struct Refused { target: Target, reason: Refusal, count: u32, last: i64 }
+
+/// What one component with a network grant may do and has done. Times are
+/// nanoseconds since 1970; 0 = never.
+struct Usage {
+    component: string,
+    /// The user has taken its network access away.
+    blocked: bool,
+    granted: list<Target>,
+    reached: list<Reached>,
+    /// The newest targets only; `refused_total` counts every request.
+    refused: list<Refused>,
+    refused_total: u64,
+    sent: u64,
+    received: u64,
+    last: i64,
+}
+
+/// A connection that is open now.
+struct OpenConnection {
+    id: u64,
+    component: string,
+    target: Target,
+    sent: u64,
+    received: u64,
+    since: i64,
+}
+
+/// What goes over the network, to look at. Counted since the service started.
+contract synordel.network.NetworkActivity version 1 {
+    method usage() -> list<Usage>;
+    method connections() -> list<OpenConnection>;
+}
+
+error ControlError {
+    /// No such connection, or no component with a network grant of that name.
+    Unknown,
+    /// The change holds now but could not be saved.
+    Storage,
+}
+
+/// The user's hand on the network. Taking access away holds across restarts
+/// (setting `network.blocked`).
+contract synordel.network.NetworkControl version 1 {
+    method end(id: u64) ! ControlError;
+    method set_blocked(component: string, blocked: bool) ! ControlError;
+    /// Asks whoever shows the activity to show it.
+    method show();
+
+    event show_requested();
 }

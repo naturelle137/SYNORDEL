@@ -22,6 +22,7 @@ pub mod catalogue;
 mod consent;
 mod import;
 mod mandate;
+mod network;
 mod objects;
 mod policy;
 mod registry;

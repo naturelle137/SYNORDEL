@@ -16,6 +16,7 @@ pub mod view;
 use alloc::rc::Rc;
 
 use synordel_appkit::Failure;
+use synordel_appkit::contracts::common::Value;
 use synordel_rt::Startup;
 
 pub use view::Monitor;
@@ -26,7 +27,17 @@ pub async fn run(startup: Startup) -> Result<(), Failure> {
         kit.options.size = (1080, 700);
         kit.options.min_size = (760, 480);
         let connections = kit.connections().clone();
-        Monitor::new(Rc::new(source::Services::new(kit)), connections)
+        // Opened on one page from elsewhere, such as a goal.
+        let network = matches!(
+            kit.startup().argument("page"),
+            Some(Value::Text(page)) if page == "network"
+        );
+        let monitor = Monitor::new(Rc::new(source::Services::new(kit)), connections);
+        if network {
+            monitor.on(view::Tab::Network)
+        } else {
+            monitor
+        }
     })
     .await
 }
