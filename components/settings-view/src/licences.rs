@@ -54,6 +54,8 @@ pub const SOFTWARE: &[Work] = works![
     "uguid" "MIT" "../licences/uguid.txt",
     "unicode-normalization" "MIT AND Unicode-3.0" "../licences/unicode-normalization.txt",
     "unicode-segmentation" "MIT" "../licences/unicode-segmentation.txt",
+    "zune-core" "MIT" "../licences/zune-core.txt",
+    "zune-jpeg" "MIT" "../licences/zune-jpeg.txt",
 ];
 
 #[cfg(test)]
@@ -69,6 +71,7 @@ mod tests {
         "fdeflate",
         "flate2",
         "find-msvc-tools",
+        "jpeg-encoder",
         "libc",
         "png",
         "proc-macro2",

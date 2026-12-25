@@ -11,6 +11,7 @@ try_again = "Noch einmal versuchen"
 gone = "Dieses Bild wurde endgültig gelöscht."
 recovery = "Dieses Bild liegt in der Wiederherstellung. Im Objektraum kannst du es zurückholen."
 damaged = "Das Bild ist beschädigt. Lesbar sind {rows:number} von {all:number} Zeilen."
+damaged_coarse = "Das Bild ist beschädigt und nur unvollständig lesbar."
 
 [none]
 title = "Kein Bild geöffnet"

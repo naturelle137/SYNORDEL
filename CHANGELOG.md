@@ -5,6 +5,8 @@ publishes it as release notes. Only what a user notices.
 
 ## Unreleased
 
+- Photos from a phone or camera (JPEG) open in Pictures and show on the desktop
+  and in the object space, the right way up.
 - Make a tile on the desktop larger (drag its edge, Ctrl+Shift+arrows, or
   "Size" in its menu) and see what is in it: the text of a note, the picture,
   the first objects of a collection, or "3 of 9 done" with the open tasks.

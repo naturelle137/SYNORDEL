@@ -7,13 +7,12 @@ use core::cell::Cell;
 use core::time::Duration;
 
 use synordel_appkit::contracts::common::Value;
-use synordel_appkit::contracts::image::ImageDecoder;
 use synordel_appkit::contracts::image::image_decoder::Colors;
 use synordel_appkit::contracts::storage::{DataObject, ObjectInfo, StoreError, data_object};
 use synordel_appkit::ui::*;
 use synordel_appkit::{Connections, Explain, Kit, Link, WindowHandle, glyph, kind_name};
 use synordel_idl::CallError;
-use synordel_objects_ui::content::{self, Decoded, Problem};
+use synordel_objects_ui::content::{self, Decoded, Decoders, Problem};
 use synordel_rt::info;
 
 use crate::canvas::{Canvas, Frame, Zoom};
@@ -49,7 +48,7 @@ pub struct Viewer {
     connections: Connections,
     window: WindowHandle,
     link: Option<Link<DataObject>>,
-    decoder: Link<ImageDecoder>,
+    decoders: Decoders,
     phase: Phase,
     info: ObjectInfo,
     transparent: bool,
@@ -70,7 +69,7 @@ impl Viewer {
                 None => Phase::Empty,
             },
             link,
-            decoder: kit.link("decoder"),
+            decoders: Decoders::new(kit),
             info: ObjectInfo::default(),
             transparent: false,
             zoom: Zoom::default(),
@@ -103,11 +102,11 @@ impl Viewer {
         let Some(link) = self.link.clone() else {
             return Task::none();
         };
-        let (decoder, version) = (self.decoder.clone(), self.info.head);
+        let (decoders, version) = (self.decoders.clone(), self.info.head);
         let read = async move {
             let object = link.client().await;
             let object = object.ok_or(Problem::Store(CallError::Disconnected))?;
-            content::decode(&decoder, &object, Some(version), None).await
+            content::decode(&decoders, &object, Some(version), None).await
         };
         Task::perform(read, |result| Message::Read(Rc::new(result))).keyed("read")
     }
@@ -309,7 +308,11 @@ impl Viewer {
             _ if self.gone => t.gone().into(),
             _ if self.info.recovery => t.recovery().into(),
             Phase::Shown(decoded) if !decoded.is_complete() => {
-                t.damaged(decoded.rows.into(), decoded.info.size.height.into())
+                // Passes over the whole picture have no rows to count.
+                match decoded.info.interlaced {
+                    true => t.damaged_coarse().into(),
+                    false => t.damaged(decoded.rows.into(), decoded.info.size.height.into()),
+                }
             }
             _ => return None,
         };
@@ -366,7 +369,8 @@ impl App for Viewer {
             Message::Read(result) => {
                 self.phase = match &*result {
                     Ok(decoded) => {
-                        info!("shows a picture");
+                        let size = decoded.info.size;
+                        info!("shows a picture of {} x {}", size.width, size.height);
                         self.transparent = is_transparent(&decoded.picture);
                         Phase::Shown(decoded.clone())
                     }

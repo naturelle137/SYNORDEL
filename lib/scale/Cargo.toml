@@ -1,0 +1,6 @@
+[package]
+name = "synordel-scale"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Makes pictures smaller row by row"

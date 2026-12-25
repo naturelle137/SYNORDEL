@@ -1,0 +1,37 @@
+# JPEG from the shared folder in the running system: imported with all
+# pictures, previewed, and opened the way up the camera held it.
+#! share
+wait-line "synordel: desktop ready" 60s
+settle
+key esc
+settle
+# Stored 64 wide and 48 high; Exif says it was held upright.
+put-copy "Hochkant.jpg" components/decoder-jpeg/tests/files/held-upright.jpg
+put-copy "Strand.jpg" components/decoder-jpeg/tests/files/libjpeg-progressive.jpg
+key ctrl+space
+type "importiere alle Bilder"
+wait 1500ms
+key enter
+wait 2s
+key enter
+wait-line "import: 2 new, 0 known, 0 left out" 30s
+wait 1s
+key esc
+settle
+screenshot 01-desktop
+key ctrl+space
+type "öffne Hochkant"
+wait 1500ms
+key enter
+wait-line "shows a picture of 48 x 64" 30s
+settle
+screenshot 02-upright
+key alt+f4
+settle
+key ctrl+space
+type "öffne Strand"
+wait 1500ms
+key enter
+wait-line "shows a picture of 64 x 48" 30s
+settle
+screenshot 03-progressive

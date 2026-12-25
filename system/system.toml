@@ -587,6 +587,13 @@ contract = "synordel.media.ImageDecoder"
 description = { de = "Kleine Bilder für die Fläche entpacken lassen", en = "Have small pictures for the plane decoded" }
 
 [[component.grant]]
+name = "decoder-jpeg"
+kind = "service"
+provider = "decoder-jpeg"
+contract = "synordel.media.ImageDecoder"
+description = { de = "Kleine Fotos für die Fläche entpacken lassen", en = "Have small photos for the plane decoded" }
+
+[[component.grant]]
 name = "audio"
 kind = "service"
 provider = "audio"
@@ -843,6 +850,13 @@ contract = "synordel.media.ImageDecoder"
 description = { de = "Bilder für die Vorschau entpacken lassen", en = "Have pictures for the preview decoded" }
 
 [[component.grant]]
+name = "decoder-jpeg"
+kind = "service"
+provider = "decoder-jpeg"
+contract = "synordel.media.ImageDecoder"
+description = { de = "Fotos für die Vorschau entpacken lassen", en = "Have photos for the preview decoded" }
+
+[[component.grant]]
 name = "document"
 kind = "document"
 description = { de = "Die Sammlung, die du geöffnet hast", en = "The collection you have opened" }
@@ -958,7 +972,7 @@ memory = "512 MiB"
 class = "interactive"
 application = true
 multiple = true
-opens = ["image/png"]
+opens = ["image/png", "image/jpeg"]
 
 [[component.grant]]
 name = "document"
@@ -971,6 +985,13 @@ kind = "service"
 provider = "decoder-png"
 contract = "synordel.media.ImageDecoder"
 description = { de = "Das Bild entpacken lassen", en = "Have the picture decoded" }
+
+[[component.grant]]
+name = "decoder-jpeg"
+kind = "service"
+provider = "decoder-jpeg"
+contract = "synordel.media.ImageDecoder"
+description = { de = "Das Foto entpacken lassen", en = "Have the photo decoded" }
 
 [[component.grant]]
 name = "compositor"
@@ -1125,6 +1146,21 @@ label = { de = "PNG-Decoder", en = "PNG decoder" }
 icon = "image"
 # The largest file and its pixels.
 memory = "384 MiB"
+restart = "always"
+provides = ["synordel.media.ImageDecoder"]
+
+[[component.grant]]
+name = "log"
+kind = "authority"
+rights = ["log"]
+description = { de = "Ins Systemprotokoll schreiben", en = "Write to the system log" }
+
+[[component]]
+id = "decoder-jpeg"
+label = { de = "JPEG-Decoder", en = "JPEG decoder" }
+icon = "image"
+# The largest file, its coefficients and its pixels twice.
+memory = "768 MiB"
 restart = "always"
 provides = ["synordel.media.ImageDecoder"]
 
