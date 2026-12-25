@@ -61,6 +61,8 @@ pub(super) fn role_name(relation: &Relation, middle: ObjectId, locale: Locale) -
         ("derived-from", false) => t.role_derived().into(),
         ("about", true) => t.role_subject().into(),
         ("about", false) => t.role_about().into(),
+        ("mentions", true) => t.role_mentioned().into(),
+        ("mentions", false) => t.role_mentioning().into(),
         (_, outward) => synordel_appkit::relation_name(&relation.kind, !outward, locale),
     }
 }

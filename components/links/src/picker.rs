@@ -16,8 +16,12 @@ use crate::texts::Texts;
 /// Objects shown at once.
 pub const ROWS: usize = 6;
 const ROW: i32 = 44;
-/// Logical size of the popup.
-pub const SIZE: (u32, u32) = (360, 6 * ROW as u32 + 64);
+/// The size of a popup that begins with `entries` objects. More typing only
+/// narrows them; what does not fit is scrolled.
+pub fn size(entries: usize) -> (u32, u32) {
+    let rows = entries.clamp(2, ROWS) as u32;
+    (360, rows * ROW as u32 + 64)
+}
 
 /// One object to choose.
 #[derive(Clone, Debug, PartialEq)]
@@ -105,7 +109,7 @@ impl App for Picker {
         let body: Element<Message> = if entries.is_empty() {
             col![text(t.picker_nothing()).secondary().wrap()]
                 .padding(12)
-                .height(ROWS as i32 * ROW)
+                .grow(1)
         } else {
             let shown = entries.clone();
             let locale = cx.locale;
@@ -135,7 +139,7 @@ impl App for Picker {
             .selection(&Selection::single(self.0.selected.get()))
             .on_select(|selection| Message::Pick(selection.caret().unwrap_or(0)))
             .element()
-            .height(ROWS as i32 * ROW)
+            .grow(1)
         };
         let hint = text(t.picker_keys())
             .role(TextRole::Small)

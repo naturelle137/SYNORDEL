@@ -25,7 +25,7 @@ use synordel_objects_ui::search::Wanted;
 use synordel_rt::exec::{Either, join, select};
 use synordel_rt::sync::Notify;
 use synordel_rt::time::sleep;
-use synordel_rt::warn;
+use synordel_rt::{info, warn};
 
 use crate::picker::{self, Choice, Entry, Picker};
 
@@ -302,12 +302,13 @@ impl Client {
                 session.changed.notified().await;
                 continue;
             }
+            info!("choice for {}", self.component);
             let popup = run_chooser(
                 &shared.kit,
                 &shared.chooser,
                 (&self.component, self.instance),
                 anchor,
-                picker::SIZE,
+                picker::size(choice.entries.borrow().len()),
                 Picker(choice.clone()),
             );
             // Until the popup ends, or has nothing left to show.
@@ -365,6 +366,7 @@ impl links::Server for Client {
                 return Ok(None);
             };
             self.shared.grant(source, entry.id).await?;
+            info!("linked for {}", self.component);
             Ok(Some(Target {
                 id: entry.id,
                 name: entry.name,
@@ -428,6 +430,7 @@ impl links::Server for Client {
             let store = shared.store().await?;
             let ended = store.unrelate(source, relation.target, KIND).await;
             ended.map_err(failed)?;
+            info!("a mention has ended");
             let mut retired = shared.retired.borrow_mut();
             let own = retired.entry(source).or_default();
             if own.len() < RETIRED {
