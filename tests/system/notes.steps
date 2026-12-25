@@ -145,5 +145,8 @@ key alt+f4
 wait-line "exited with code 0"
 settle
 screenshot 13-closed
+key ctrl+space
+type "öffne Reise nach Rom"
+wait 300ms
 key enter
 wait-line "opened version 9"
