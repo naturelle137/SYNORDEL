@@ -21,6 +21,7 @@ Binding technical decisions. Source of the vision: `docs/concept/`
 | User intent is authority | choosing an object grants exactly that object (`document` grant) |
 | Everything actionable is an API | `Actions`: desktop, console and agents call the same typed actions |
 | Network by name | a grant of kind `network` names hosts and ports; `network` resolves them itself, there are no sockets |
+| Network in sight | `network` counts and logs per component (bounded), ends connections and takes access away (`NetworkControl`, setting `network.blocked`) |
 | Intelligence is not authority | interpreter proposes a plan, `actions` checks the mandate deterministically |
 | Immutable, declarative system | one bundle per generation, `system/system.toml` is the desired state |
 | Crash containment | `init` supervises; a driver or service restarts, clients reconnect |

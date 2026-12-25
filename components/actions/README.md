@@ -84,6 +84,13 @@ The log is in objects of kind `system/audit`: 64 entries each, the newest 16
 objects are kept. It has everything except what the user only looks at, and
 all refusals. No action can change these objects.
 
+## Network
+
+`network.show` (`src/network.rs`) opens the system monitor on the page about
+the network. `network.block` is reversible; its undo exists for the user only,
+so an agent cannot lift a block confirmed since. `network.allow` and
+`network.disconnect` need the user.
+
 ## Actions of other components
 
 `lib/actions` has the provider side with an example. Ids are `noun.verb`; the
