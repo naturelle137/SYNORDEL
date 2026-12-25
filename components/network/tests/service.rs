@@ -262,13 +262,15 @@ impl Machine {
 
     fn look(&self) -> network_activity::Client {
         let (client, server) = Channel::create().unwrap();
-        self.service.deliver(NetworkActivity::NAME, "console", server);
+        self.service
+            .deliver(NetworkActivity::NAME, "console", server);
         client.into()
     }
 
     fn control(&self) -> network_control::Client {
         let (client, server) = Channel::create().unwrap();
-        self.service.deliver(NetworkControl::NAME, "monitor", server);
+        self.service
+            .deliver(NetworkControl::NAME, "monitor", server);
         client.into()
     }
 

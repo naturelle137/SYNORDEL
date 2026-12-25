@@ -118,13 +118,7 @@ impl Activity {
 
     /// Notes a request that was turned away. True while the log may still hear
     /// of it.
-    pub fn refused(
-        &mut self,
-        component: &str,
-        target: Target,
-        reason: Refusal,
-        now: i64,
-    ) -> bool {
+    pub fn refused(&mut self, component: &str, target: Target, reason: Refusal, now: i64) -> bool {
         let record = self.records.entry(component.into()).or_default();
         record.refused_total = record.refused_total.saturating_add(1);
         let known = record
@@ -165,7 +159,9 @@ impl Activity {
     }
 
     pub fn lines_of<'a>(&'a self, component: &'a str) -> impl Iterator<Item = &'a Rc<Line>> {
-        self.lines.values().filter(move |l| l.component == component)
+        self.lines
+            .values()
+            .filter(move |l| l.component == component)
     }
 
     pub fn connections(&self) -> Vec<OpenConnection> {

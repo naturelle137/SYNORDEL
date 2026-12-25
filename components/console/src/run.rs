@@ -6,9 +6,9 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use core::cell::RefCell;
 
-use synordel_appkit::contracts::network::{Protocol, Target};
 use synordel_appkit::contracts::actions::{ActionDescriptor, Effect, Parameter};
 use synordel_appkit::contracts::common::{ObjectId, Property, Value, ValueType};
+use synordel_appkit::contracts::network::{Protocol, Target};
 use synordel_appkit::contracts::storage::object_store::Place;
 use synordel_appkit::contracts::storage::{ObjectInfo, Query};
 use synordel_appkit::values::{kind_accepted, object_id, parse, parse_object_id};
@@ -806,7 +806,8 @@ impl Run<'_> {
         let rows = usage.into_iter().filter_map(|usage| {
             let found = components.iter().find(|info| info.id == usage.component);
             let label = found.map_or(usage.component.clone(), |info| info.label.clone());
-            let wanted = usage.component.contains(&search) || label.to_lowercase().contains(&search);
+            let wanted =
+                usage.component.contains(&search) || label.to_lowercase().contains(&search);
             wanted.then(|| {
                 Vec::from([
                     Value::Text(label),

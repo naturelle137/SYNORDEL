@@ -32,7 +32,6 @@ use synordel_rt::sync::Mutex;
 use synordel_rt::time::Instant;
 use synordel_rt::{Incoming, Service, Startup, exec, info, time, warn};
 
-use crate::network::Network;
 use crate::Texts;
 use crate::alike;
 use crate::audit::{self, Audit, Entry};
@@ -41,6 +40,7 @@ use crate::catalogue;
 use crate::consent::Consents;
 use crate::import::Import;
 use crate::mandate::{Node, Refusal};
+use crate::network::Network;
 use crate::objects::Objects;
 use crate::policy;
 use crate::registry::{Provider, Registry, unknown};

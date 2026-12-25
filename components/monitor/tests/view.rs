@@ -8,10 +8,10 @@ use std::time::Duration;
 use synordel_appkit::contracts::components::components::{
     ComponentError, GrantInfo, Info, State, System,
 };
+use synordel_appkit::contracts::manifest::{ComponentSpec, GrantKind, GrantSpec, Restart};
 use synordel_appkit::contracts::network::{
     ControlError, OpenConnection, Protocol, Reached, Refusal, Refused, Target, Usage as Net,
 };
-use synordel_appkit::contracts::manifest::{ComponentSpec, GrantKind, GrantSpec, Restart};
 use synordel_appkit::contracts::storage::object_store::Stats;
 use synordel_appkit::testing::save;
 use synordel_appkit::ui::testing::{Setup, Stage};
@@ -20,9 +20,7 @@ use synordel_i18n::Language;
 use synordel_idl::CallError;
 use synordel_monitor::Monitor;
 use synordel_monitor::model::{PlaceKind, Sample, Storage, Usage};
-use synordel_monitor::source::{
-    Answer, Event, NetworkProblem, Problem, Report, Source, Traffic,
-};
+use synordel_monitor::source::{Answer, Event, NetworkProblem, Problem, Report, Source, Traffic};
 
 /// id, label, icon, application, uses (component or permission), megabytes
 type Part = (
@@ -323,12 +321,18 @@ impl Source for Handle {
     }
 
     fn end_connection(&self, id: u64) -> Answer<Result<(), NetworkProblem>> {
-        self.0.asked.borrow_mut().push(format!("end connection {id}"));
+        self.0
+            .asked
+            .borrow_mut()
+            .push(format!("end connection {id}"));
         Box::pin(async { Ok(()) })
     }
 
     fn set_blocked(&self, id: &str, blocked: bool) -> Answer<Result<(), NetworkProblem>> {
-        self.0.asked.borrow_mut().push(format!("block {id} {blocked}"));
+        self.0
+            .asked
+            .borrow_mut()
+            .push(format!("block {id} {blocked}"));
         let result = match id {
             "storage" => Err(CallError::Service(ControlError::Storage)),
             _ => Ok(()),
@@ -691,7 +695,11 @@ fn the_network_shows_who_talks_to_whom_and_can_stop_it() {
         let (mut stage, played) = stage(setup(width, height));
         stage.keys("Ctrl+5");
         stage.rest();
-        assert!(stage.outline().contains("Der Netzwerkdienst antwortet nicht."));
+        assert!(
+            stage
+                .outline()
+                .contains("Der Netzwerkdienst antwortet nicht.")
+        );
         show_traffic(&mut stage, &played, false);
         let outline = stage.outline();
         for text in [
@@ -718,7 +726,10 @@ fn connections_are_ended_and_access_is_taken_away() {
     stage.rest();
     stage.click("Netzzugriff entziehen");
     stage.rest();
-    assert_eq!(*played.asked.borrow(), ["end connection 7", "block storage true"]);
+    assert_eq!(
+        *played.asked.borrow(),
+        ["end connection 7", "block storage true"]
+    );
     // The store could not keep it: said as it is.
     let sentence = "Der Netzzugriff ist entzogen, konnte aber nicht gespeichert werden.";
     assert!(stage.outline().contains(sentence), "{}", stage.outline());

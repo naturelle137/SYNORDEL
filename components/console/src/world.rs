@@ -13,9 +13,9 @@ use synordel_appkit::contracts::actions::{
 };
 use synordel_appkit::contracts::common::{ObjectId, Origin, Property};
 use synordel_appkit::contracts::components::Components;
-use synordel_appkit::contracts::network::{NetworkActivity, OpenConnection, Usage};
 use synordel_appkit::contracts::components::components::{Info, System};
 use synordel_appkit::contracts::content::query_all;
+use synordel_appkit::contracts::network::{NetworkActivity, OpenConnection, Usage};
 use synordel_appkit::contracts::storage::object_store::{Access, Medium, Snapshot, Stats};
 use synordel_appkit::contracts::storage::{
     ObjectInfo, ObjectStore, Query, Relation, StoreError, VersionInfo, data_object,
@@ -287,10 +287,7 @@ impl World for Services {
     fn network(&self) -> Answer<Vec<Usage>> {
         self.with(|links, locale| async move {
             let network = connected(&links.network, locale).await?;
-            network
-                .usage()
-                .await
-                .map_err(|error| error.explain(locale))
+            network.usage().await.map_err(|error| error.explain(locale))
         })
     }
 

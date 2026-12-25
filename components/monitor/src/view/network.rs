@@ -89,14 +89,17 @@ impl Monitor {
             return empty_state("network", t.net_empty()).into();
         }
         let details = scroll(self.view_traffic_of(traffic, cx)).element();
-        split(self.view_traffic(traffic, cx), details.background(Tone::Plane))
-            .initial_end(if cx.width < 820 {
-                NARROW_DETAILS
-            } else {
-                DETAILS
-            })
-            .least(400, 280)
-            .into()
+        split(
+            self.view_traffic(traffic, cx),
+            details.background(Tone::Plane),
+        )
+        .initial_end(if cx.width < 820 {
+            NARROW_DETAILS
+        } else {
+            DETAILS
+        })
+        .least(400, 280)
+        .into()
     }
 
     fn view_traffic(&self, traffic: &Traffic, cx: &Cx) -> Element<Message> {
@@ -248,7 +251,10 @@ impl Monitor {
             .map(|reached| {
                 let when = contact(reached.last, locale, now);
                 let traffic = bytes(reached.sent, reached.received);
-                line(address(&reached.target), alloc::format!("{traffic} · {when}"))
+                line(
+                    address(&reached.target),
+                    alloc::format!("{traffic} · {when}"),
+                )
             })
             .collect();
         let open = traffic

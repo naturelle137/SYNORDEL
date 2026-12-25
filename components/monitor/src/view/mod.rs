@@ -360,9 +360,7 @@ impl App for Monitor {
                     return Task::none();
                 }
                 let answer = self.source.set_blocked(&id, blocked);
-                return Task::perform(answer, move |result| {
-                    Message::Blocked(id, blocked, result)
-                });
+                return Task::perform(answer, move |result| Message::Blocked(id, blocked, result));
             }
             Message::Blocked(id, blocked, result) => {
                 self.changing.remove(&id);

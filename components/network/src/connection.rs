@@ -341,9 +341,8 @@ impl network::Server for Connector {
         exec::spawn(async move {
             // Ending it drops the server's end of the channel.
             let serve = connection::serve(server, Served(open));
-            match select(serve, line.stop.notified()).await {
-                Either::First(Err(error)) => warn!("a connection ended: {error}"),
-                _ => {}
+            if let Either::First(Err(error)) = select(serve, line.stop.notified()).await {
+                warn!("a connection ended: {error}");
             }
         });
         Ok(client)

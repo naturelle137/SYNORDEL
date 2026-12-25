@@ -190,7 +190,10 @@ async fn watch_network(network: network_activity::Client, report: Report) {
             report(Event::Network(None));
             return;
         };
-        report(Event::Network(Some(Rc::new(Traffic { usage, connections }))));
+        report(Event::Network(Some(Rc::new(Traffic {
+            usage,
+            connections,
+        }))));
         sleep(PERIOD).await;
     }
 }
@@ -212,8 +215,7 @@ impl Source for Services {
                 watch_components(components, kernel.clone(), language, report.clone())
             });
             let storage = store.serve(|store| watch_store(store, report.clone()));
-            let traffic =
-                activity.serve(|activity| watch_network(activity, report.clone()));
+            let traffic = activity.serve(|activity| watch_network(activity, report.clone()));
             let requests = control.serve(|control| watch_requests(control, report.clone()));
             join(join(states, storage), join(traffic, requests)).await;
         })

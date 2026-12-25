@@ -11,9 +11,7 @@ use synordel_contracts::CallError;
 use synordel_contracts::common::{Origin, Property, Value};
 use synordel_contracts::components::Components;
 use synordel_contracts::components::components::ComponentError;
-use synordel_contracts::network::{
-    ControlError, NetworkActivity, NetworkControl, network_control,
-};
+use synordel_contracts::network::{ControlError, NetworkActivity, NetworkControl, network_control};
 use synordel_rt::Service;
 
 use crate::call::{Call, Done};
@@ -86,12 +84,10 @@ impl Network {
         let control = self.control(texts).await?;
         match control.set_blocked(component, blocked).await {
             Ok(()) => Ok(()),
-            Err(CallError::Service(ControlError::Storage)) => {
-                Err(Failure::failed(match blocked {
-                    true => texts.network_block_unsaved(),
-                    false => texts.network_allow_unsaved(),
-                }))
-            }
+            Err(CallError::Service(ControlError::Storage)) => Err(Failure::failed(match blocked {
+                true => texts.network_block_unsaved(),
+                false => texts.network_allow_unsaved(),
+            })),
             Err(CallError::Service(ControlError::Unknown)) => {
                 Err(Failure::arguments(texts.network_no_access()))
             }

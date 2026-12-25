@@ -119,7 +119,9 @@ const MODELS: &str = "intelligence.enabled";
 fn settings(app: &Configuration, group: Group, cx: &Cx) -> Element<Message> {
     let t = Texts::new(cx.locale);
     let all = app.settings.as_deref().cloned().unwrap_or_default();
-    let shown = |setting: &Setting| setting.group == group && setting.key != MODELS && setting.key != BLOCKED;
+    let shown = |setting: &Setting| {
+        setting.group == group && setting.key != MODELS && setting.key != BLOCKED
+    };
     let own: Vec<Setting> = all.into_iter().filter(shown).collect();
     let mut rows: Vec<Element<Message>> = Vec::new();
     for setting in &own {
