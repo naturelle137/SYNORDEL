@@ -248,7 +248,12 @@ icon = "network"
 memory = "32 MiB"
 restart = "always"
 autostart = true
-provides = ["synordel.network.Network", "synordel.network.NetworkStatus"]
+provides = [
+    "synordel.network.Network",
+    "synordel.network.NetworkStatus",
+    "synordel.network.NetworkActivity",
+    "synordel.network.NetworkControl",
+]
 
 [[component.grant]]
 name = "adapter"
@@ -439,6 +444,20 @@ kind = "service"
 provider = "exchange"
 contract = "synordel.exchange.Exchange"
 description = { de = "Dateien aus dem Austauschordner importieren", en = "Import files from the exchange folder" }
+
+[[component.grant]]
+name = "network"
+kind = "service"
+provider = "network"
+contract = "synordel.network.NetworkControl"
+description = { de = "Netzwerkverbindungen beenden, Netzzugriff entziehen und zurückgeben", en = "End network connections, take network access away and give it back" }
+
+[[component.grant]]
+name = "activity"
+kind = "service"
+provider = "network"
+contract = "synordel.network.NetworkActivity"
+description = { de = "Sehen, wer das Netz nutzt", en = "See who uses the network" }
 
 [[component.grant]]
 name = "log"
@@ -667,6 +686,20 @@ provider = "init"
 contract = "synordel.system.Components"
 description = { de = "Komponenten ansehen, beenden und neu starten", en = "See, end and restart components" }
 
+[[component.grant]]
+name = "activity"
+kind = "service"
+provider = "network"
+contract = "synordel.network.NetworkActivity"
+description = { de = "Sehen, wer das Netz nutzt", en = "See who uses the network" }
+
+[[component.grant]]
+name = "network"
+kind = "service"
+provider = "network"
+contract = "synordel.network.NetworkControl"
+description = { de = "Netzwerkverbindungen beenden, Netzzugriff entziehen und zurückgeben", en = "End network connections, take network access away and give it back" }
+
 # For its fill only. The contract has no smaller part for that.
 [[component.grant]]
 name = "storage"
@@ -753,6 +786,13 @@ kind = "service"
 provider = "storage"
 contract = "synordel.storage.ObjectStore"
 description = { de = "Objekte auflisten und lesen, den Verlauf speichern", en = "List and read objects, keep the history" }
+
+[[component.grant]]
+name = "activity"
+kind = "service"
+provider = "network"
+contract = "synordel.network.NetworkActivity"
+description = { de = "Sehen, wer das Netz nutzt", en = "See who uses the network" }
 
 [[component.grant]]
 name = "components"

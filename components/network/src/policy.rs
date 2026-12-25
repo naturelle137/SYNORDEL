@@ -6,7 +6,9 @@ use alloc::vec::Vec;
 
 use synordel_contracts::endpoint::Endpoint;
 use synordel_contracts::manifest::{GrantKind, Manifest};
-use synordel_contracts::network::Protocol;
+use synordel_contracts::network::{Protocol, Target};
+
+use crate::activity::target;
 
 #[derive(Default)]
 pub struct Policy {
@@ -28,6 +30,21 @@ impl Policy {
             }
         }
         Policy { components }
+    }
+
+    /// Every component with a network grant and what it names.
+    pub fn components(&self) -> impl Iterator<Item = (&str, Vec<Target>)> {
+        self.components.iter().map(|(component, hosts)| {
+            let targets = hosts
+                .iter()
+                .map(|e| target(&e.host, e.port, e.protocol))
+                .collect();
+            (component.as_str(), targets)
+        })
+    }
+
+    pub fn knows(&self, component: &str) -> bool {
+        self.components.contains_key(component)
     }
 
     /// Exactly this name, port and protocol.

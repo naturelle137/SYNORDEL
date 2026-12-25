@@ -9,6 +9,19 @@ publishes it as release notes. Only what a user notices.
   opens it (click or Alt+Enter) and follows when it is renamed, and every note
   lists under "Mentioned in" what refers to it. A note learns only about the
   objects you choose.
+- Synordel is online. The bar shows the connection, with the machine's address
+  and where the time comes from, and Configuration has a page "Netzwerk" with
+  address, gateway, name server and a switch. Switched off, nothing leaves the
+  machine. Needs a network card of the kind Intel 82574/82583 ("e1000e").
+- The clock is set from the network, at the start and then hourly, by the time
+  server `ptbtime1.ptb.de`. Without a network everything works as before.
+- A program may only reach the addresses it has a permission for, each one
+  named by server and port.
+- The system monitor has a page "Netzwerk": for each program the hosts it may
+  reach and has reached, how much was sent and received, and what was refused.
+  You can end a connection there or take a program's network access away, also
+  after a restart. Ask "wer war im Netz" to open it; the console knows `netz`
+  and `verbindungen`.
 - Goals understand conditions, in German and English: “all notes older than a
   week”, “everything except the pictures”, “the three largest objects”, “notes
   without a tag”, “pictures in Holiday that are not in Archive”.

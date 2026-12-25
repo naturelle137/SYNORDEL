@@ -433,7 +433,7 @@ fn the_mandate_is_narrowed_and_lifted() {
 #[test]
 fn help_explains_commands_and_actions() {
     let bench = Bench::new();
-    assert_eq!(bench.names("help").len(), 26);
+    assert_eq!(bench.names("help").len(), 28);
     assert_eq!(bench.names("actions").len(), all_actions().len());
     for name in ["object.tag", "sortiere", "take"] {
         assert!(matches!(
@@ -585,4 +585,19 @@ fn any_line_is_survived() {
             let _ = accept(&line, &completion, suggestion);
         }
     }
+}
+
+#[test]
+fn the_network_is_a_table_of_typed_values() {
+    let bench = Bench::new();
+    assert_eq!(bench.names("netz"), ["time"]);
+    assert_eq!(bench.names("network | where sent > 40"), ["time"]);
+    assert_eq!(bench.names("netz | wo refused > 2"), Vec::<String>::new());
+    let value = |line: &str| bench.run(line).data;
+    assert_eq!(value("netz | get received"), Data::Value(Value::Int(48)));
+    assert_eq!(
+        value("netz | get hosts"),
+        Data::Value(Value::Text("ptbtime1.ptb.de:123/udp".into()))
+    );
+    assert_eq!(value("verbindungen | count"), Data::Value(Value::Int(0)));
 }
