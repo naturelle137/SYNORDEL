@@ -32,6 +32,7 @@ pub enum Message {
     Tabs(TabEvent),
     Calendar(Rect),
     Keymap(Rect),
+    Sound(Rect),
     Activity(Rect),
     Hint(String, Option<Rect>),
 }
@@ -108,6 +109,14 @@ impl Bar {
                 let hint = t.bar_keymap();
                 move |at| Message::Hint(hint.into(), at)
             });
+        let (name, hint) = super::volume::glyph(state.sound.as_ref(), t);
+        let tone = match &state.sound {
+            Some(sound) if sound.device => Tone::Text,
+            _ => Tone::TextDisabled,
+        };
+        let sound = spot(small_icon(name, tone), hint.clone())
+            .on_press(Message::Sound)
+            .on_hover(move |at| Message::Hint(hint.clone(), at));
         let clock = row![
             text(short_date(now, locale)).tone(Tone::TextSecondary),
             text(locale.time(now)).role(TextRole::Label).tabular(),
@@ -119,6 +128,7 @@ impl Bar {
             .push_some(away)
             .push(activity)
             .push(keymap)
+            .push(sound)
             .push(clock)
             .gap(2)
             .padding_each(0, 0, 6, 0)
@@ -248,6 +258,7 @@ impl App for Bar {
             Message::Tabs(event) => self.tabs(event),
             Message::Calendar(r) => shell.open(Opening::Calendar(Anchor::Below(r))),
             Message::Keymap(r) => shell.open(Opening::Keymap(Anchor::Below(r))),
+            Message::Sound(r) => shell.open(Opening::Sound(Anchor::Below(r))),
             Message::Activity(r) => shell.open(Opening::Activity(Anchor::Below(r))),
             Message::Hint(text, at) => shell.hint(text, at, false),
         }

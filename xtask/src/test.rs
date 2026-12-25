@@ -299,7 +299,15 @@ impl Runner<'_> {
         log: &mut String,
         check: impl FnOnce(&mut Session) -> Result<T>,
     ) -> Result<T> {
-        let mut session = self.session("test", image, command_line)?;
+        let session = self.session("test", image, command_line)?;
+        Self::keeping_log(session, log, check)
+    }
+
+    fn keeping_log<T>(
+        mut session: Session,
+        log: &mut String,
+        check: impl FnOnce(&mut Session) -> Result<T>,
+    ) -> Result<T> {
         let result = check(&mut session);
         log.push_str(session.log()?);
         result
@@ -430,8 +438,9 @@ impl Runner<'_> {
             jobs.push(Script { name, text, image });
         }
         // Measurements need the computer for themselves.
-        let (alone, together): (Vec<Script>, Vec<Script>) =
-            jobs.into_iter().partition(|script| script.name == "speed");
+        let (alone, together): (Vec<Script>, Vec<Script>) = jobs
+            .into_iter()
+            .partition(|script| matches!(script.name.as_str(), "speed" | "sound-load"));
         self.scripts(together, self.machines());
         self.scripts(alone, 1);
         Ok(())
@@ -461,7 +470,10 @@ impl Runner<'_> {
                 };
                 boots.push(runner.run(Suite::System, &script.name, |runner, log| {
                     let pictures = runner.directory.join(&script.name);
-                    runner.with_session(&script.image?, None, log, |session| {
+                    let image = script.image?;
+                    let mut options = runner.options.machine.session("test", &image);
+                    options.without_sound = shot::without_sound(&script.text);
+                    Runner::keeping_log(Session::start(&options)?, log, |session| {
                         let patience = runner.options.machine.patience();
                         shot::play(session, &script.text, Layout::De, patience, &pictures)
                     })

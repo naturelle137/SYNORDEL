@@ -22,6 +22,7 @@ use synordel_rt::{info, warn};
 use crate::contexts::VIEWS;
 use crate::layout::{View, write_views};
 use crate::shell::Shell;
+use crate::sound::VOLUME_STEP;
 use crate::state::{Answer, Opening, Report, Weight, number};
 
 /// Views are written when nothing has changed for this long. It is longer than
@@ -207,6 +208,9 @@ impl Shell {
             "previous-window" => self.open(Opening::Step(false)),
             "context-next" => self.step(true),
             "context-previous" => self.step(false),
+            "volume-up" => self.turn_volume(VOLUME_STEP),
+            "volume-down" => self.turn_volume(-VOLUME_STEP),
+            "volume-mute" => self.toggle_mute(),
             _ => {
                 let digit = name.strip_prefix("context-");
                 let digit = digit.and_then(|digit| digit.parse::<usize>().ok());

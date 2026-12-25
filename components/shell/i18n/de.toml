@@ -245,3 +245,13 @@ read_only = "Der Datenträger lässt sich nicht beschreiben. Deine Objekte sind 
 [problem]
 gone = "Der Dienst wurde unterbrochen. Versuche es noch einmal."
 setting = "Die Einstellung konnte nicht gespeichert werden."
+
+[sound]
+title = "Lautstärke"
+percent = "{percent} %"
+muted = "Stumm"
+mute = "Stumm schalten"
+none = "Kein Tongerät"
+none_text = "Synordel findet kein Gerät, das Ton ausgeben kann."
+settings = "Töne einstellen"
+level = "Lautstärke: {percent} %"

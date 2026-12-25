@@ -1,0 +1,23 @@
+#! no-sound-device
+# A machine that cannot make sound: the controls say so, and nothing else
+# changes.
+wait-line "synordel: desktop ready" 60s
+settle
+key esc
+settle
+key volumeup
+wait 300ms
+screenshot 1-key
+wait 3s
+click 1119 17
+settle
+screenshot 2-card
+key esc
+settle
+click 28 728
+wait-line "synordel: ready configuration"
+settle
+key ctrl+4
+settle
+screenshot 3-configuration
+count "sound.volume changed" 0

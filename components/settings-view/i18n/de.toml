@@ -6,6 +6,7 @@ close = "Schließen"
 reset = "Zurück auf Standard: {value}"
 
 [page]
+sound = "Ton"
 general = "Allgemein"
 appearance = "Darstellung"
 input = "Eingabe"
@@ -15,12 +16,16 @@ history = "Verlauf"
 about = "Über dieses System"
 
 [hint]
+sound = "Wie laut Synordel ist und welche Töne es spielt."
 general = "Alles, was du hier änderst, gilt sofort."
 appearance = "Alles, was du hier änderst, gilt sofort im ganzen System."
 input = "Tastatur und Schreiben."
 intelligence = "Was in diesem System für dich mitdenkt und was es darf."
 system = "Uhr und Kalender."
 history = "Jede Änderung der Konfiguration ist eine Version. Wähle eine aus, um zu sehen, was sich ändern würde."
+
+[percent]
+value = "{percent} %"
 
 [value]
 on = "An"
@@ -97,3 +102,15 @@ read_only = "{disk}: nur lesbar, Änderungen werden nicht gespeichert"
 [licence]
 own = "Synordel ist freie Software unter der EUPL-1.2. Du darfst sie benutzen, ansehen, ändern und weitergeben."
 read = "Lizenz lesen"
+
+[sound]
+all = "Gesamt"
+mute = "Stumm schalten"
+programs = "Programme"
+system = "Systemtöne"
+notice = "Hinweis"
+refusal = "Ablehnung"
+done = "Erledigt"
+is_muted = "Der Ton ist stumm geschaltet."
+none = "Kein Tongerät"
+none_text = "Synordel findet kein Gerät, das Ton ausgeben kann."

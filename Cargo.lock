@@ -525,6 +525,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "synordel-audio"
+version = "0.1.0"
+dependencies = [
+ "libm",
+ "synordel-contracts",
+ "synordel-rt",
+]
+
+[[package]]
 name = "synordel-boot"
 version = "0.1.0"
 dependencies = [
@@ -606,6 +615,14 @@ dependencies = [
  "png",
  "ttf-parser",
  "unicode-segmentation",
+]
+
+[[package]]
+name = "synordel-hda"
+version = "0.1.0"
+dependencies = [
+ "synordel-contracts",
+ "synordel-rt",
 ]
 
 [[package]]

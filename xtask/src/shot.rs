@@ -13,6 +13,7 @@ use synordel_boot::config::{BootConfig, Tries};
 use crate::gpt;
 use crate::keyboard::{self, Chord, Layout};
 use crate::qemu::is_success;
+use crate::recording::{self, Stretch};
 use crate::session::{MachineOptions, Session};
 use crate::{bundle, compile, image, paths, system};
 
@@ -46,11 +47,17 @@ Steps, separated by new lines or `;`, `#` starts a comment:
   unplug NAME                           removes it again
   screenshot NAME                       writes OUT/NAME.png
   cut-power                             ends the machine without warning, switches it on again
+  listen                                forget what was played before
+  heard 2s 3s 10 40 [pause] [30s]       one sound without holes or cut waves since `listen`,
+                                        this long, loudest sample this many percent;
+                                        `pause`: it has one silence of its own
+  quiet                                 nothing was played since `listen`
 
 The first lines of a script can change the system it runs on:
   #! only init pci display              keeps these components of the system
   #! with system/test-surfaces.toml     adds the components of a file
   #! without shell                      removes components
+  #! no-sound-device                    a machine that cannot make sound
 
 Example:
   cargo xtask shot -c 'wait-line \"desktop ready\"; key ctrl+space; type \"Notiz\"; settle; screenshot intent'";
@@ -69,7 +76,7 @@ pub struct Options {
     /// Steps on the command line, after those of the script; repeatable.
     #[arg(short = 'c', long = "steps", value_name = "STEPS")]
     steps: Vec<String>,
-    /// Directory for pictures and `serial.log`; default `<target>/synordel/shot`.
+    /// Directory for pictures, `serial.log` and `sound.wav`; default `<target>/synordel/shot`.
     #[arg(long, value_name = "DIR")]
     out: Option<PathBuf>,
     /// Keep this data disk (created if missing) instead of an empty one.
@@ -117,6 +124,15 @@ enum Step {
     Unplug(String),
     Screenshot(String),
     CutPower,
+    Listen,
+    Heard {
+        seconds: (Duration, Duration),
+        peak: (u32, u32),
+        /// The sound has one silence of its own.
+        pause: bool,
+        timeout: Duration,
+    },
+    Quiet,
 }
 
 type Point = (u32, u32);
@@ -183,6 +199,12 @@ impl Changes {
     }
 }
 
+/// Whether the script asks for a machine without a sound device.
+pub fn without_sound(script: &str) -> bool {
+    let mut lines = script.lines().filter_map(|line| line.strip_prefix("#!"));
+    lines.any(|line| line.trim() == "no-sound-device")
+}
+
 pub fn shot(options: &Options) -> Result<()> {
     let mut source = match &options.script {
         Some(path) => {
@@ -214,6 +236,7 @@ pub fn shot(options: &Options) -> Result<()> {
     let mut session = options.machine.session("shot", &image);
     session.command_line = options.cmdline.clone();
     session.data = options.data.clone();
+    session.without_sound = without_sound(&source);
     session.unreadable = options
         .bad_block
         .iter()
@@ -237,6 +260,7 @@ pub fn shot(options: &Options) -> Result<()> {
             &path,
         );
     }
+    session.keep_recording(&out.join("sound.wav"))?;
     let log = session.log()?;
     fs::write(&path, log)?;
     let lines: Vec<&str> = log.lines().collect();
@@ -262,6 +286,7 @@ fn live(
     log: &Path,
 ) -> Result<()> {
     let mut player = Player {
+        mark: 0,
         session,
         layout,
         patience,
@@ -298,6 +323,7 @@ pub fn play(
         layout,
         patience,
         out,
+        mark: 0,
     };
     for (text, step) in &steps {
         let result = player.play(step).with_context(|| format!("step `{text}`"));
@@ -315,6 +341,8 @@ struct Player<'a> {
     layout: Layout,
     patience: u32,
     out: &'a Path,
+    /// Samples of the recording that `listen` has forgotten.
+    mark: usize,
 }
 
 impl Player<'_> {
@@ -404,8 +432,70 @@ impl Player<'_> {
             Step::CutPower => {
                 self.session.cut_power();
                 self.session.again()?;
+                // The recording begins anew.
+                self.mark = 0;
+            }
+            Step::Listen => self.mark = self.session.recording()?.len() / 2 * 2,
+            Step::Heard {
+                seconds,
+                peak,
+                pause,
+                timeout,
+            } => self.heard(*seconds, *peak, *pause, *timeout * self.patience)?,
+            Step::Quiet => {
+                self.session.pause(Duration::from_millis(500));
+                let heard = self.played()?;
+                ensure!(
+                    heard == Stretch::default(),
+                    "something was played: {heard:?}"
+                );
             }
         }
+        Ok(())
+    }
+
+    fn played(&self) -> Result<Stretch> {
+        let samples = self.session.recording()?;
+        Ok(recording::measure(
+            samples.get(self.mark..).unwrap_or_default(),
+        ))
+    }
+
+    /// Waits until a sound of at least `least` is over, then judges it.
+    fn heard(
+        &mut self,
+        (least, most): (Duration, Duration),
+        (low, high): (u32, u32),
+        pause: bool,
+        timeout: Duration,
+    ) -> Result<()> {
+        let end = self.session.now() + timeout;
+        let mut before = 0;
+        let heard = loop {
+            // A device that has stopped writes nothing more.
+            self.session.pause(Duration::from_millis(700));
+            let length = self.session.recording()?.len();
+            let heard = self.played()?;
+            if length == before && heard.seconds >= least.as_secs_f64() {
+                break heard;
+            }
+            before = length;
+            ensure!(
+                self.session.now() < end,
+                "no sound of {least:?} after {timeout:?}, only {heard:?}"
+            );
+        };
+        println!("heard {heard:?}");
+        ensure!(
+            heard.seconds <= most.as_secs_f64()
+                && heard.holes <= usize::from(pause)
+                && heard.clipped == 0,
+            "expected at most {most:?} without holes or cut waves: {heard:?}"
+        );
+        ensure!(
+            (low..=high).contains(&heard.peak),
+            "expected a peak of {low} to {high} percent: {heard:?}"
+        );
         Ok(())
     }
 
@@ -627,6 +717,24 @@ fn step(words: &[String]) -> Result<Step> {
             Step::Screenshot(name.trim_end_matches(".png").to_owned())
         }
         ["cut-power"] => Step::CutPower,
+        ["listen"] => Step::Listen,
+        ["quiet"] => Step::Quiet,
+        ["heard", least, most, low, high, ref rest @ ..] => {
+            let pause = rest.first() == Some(&"pause");
+            let rest = &rest[usize::from(pause)..];
+            ensure!(rest.len() <= 1, "too many arguments");
+            Step::Heard {
+                seconds: (duration(least)?, duration(most)?),
+                peak: (
+                    low.parse().context("expected percent")?,
+                    high.parse().context("expected percent")?,
+                ),
+                pause,
+                timeout: rest
+                    .first()
+                    .map_or(Ok(Duration::from_secs(30)), |t| duration(t))?,
+            }
+        }
         _ => bail!("unknown step or wrong arguments, see `cargo xtask shot --help`"),
     })
 }

@@ -11,6 +11,7 @@ use core::time::Duration;
 use synordel_appkit::ActionList;
 use synordel_appkit::contracts::actions::ActionDescriptor;
 use synordel_appkit::contracts::actions::consent::Request;
+use synordel_appkit::contracts::audio::audio_control;
 use synordel_appkit::contracts::common::ObjectId;
 use synordel_appkit::contracts::components::components::Info;
 use synordel_appkit::contracts::compositor::shell_control::Window;
@@ -136,6 +137,7 @@ pub enum Opening {
     Calendar(Anchor),
     Activity(Anchor),
     Keymap(Anchor),
+    Sound(Anchor),
     /// An action that has questions, on an object.
     Prompt(ActionDescriptor, Option<Rc<ObjectInfo>>),
     Consent(Request),
@@ -165,6 +167,8 @@ pub struct Preferences {
     pub repeat_rate: u32,
     /// Opens the object space when nothing else was open.
     pub start_objects: bool,
+    /// The sounds for notices, refusals and finished tasks are wanted.
+    pub system_sounds: bool,
 }
 
 impl Default for Preferences {
@@ -179,6 +183,7 @@ impl Default for Preferences {
             repeat_delay: 400,
             repeat_rate: 30,
             start_objects: false,
+            system_sounds: false,
         }
     }
 }
@@ -195,6 +200,10 @@ pub struct State {
     pub components: Rc<Vec<Info>>,
     pub actions: ActionList,
     pub medium: Option<Medium>,
+    /// Volume and device, once the mixer has said.
+    pub sound: Option<audio_control::State>,
+    /// Counts the presses of a volume key; each one shows the volume.
+    pub volume_shown: u64,
     pub reports: Vec<Report>,
     pub jobs: Vec<Job>,
     /// Questions of others that wait for the user's word.

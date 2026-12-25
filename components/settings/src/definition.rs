@@ -16,6 +16,8 @@ const MAX_TEXT: usize = 64;
 enum Kind {
     Free,
     Switch,
+    /// Percent from 0 to 100.
+    Percent,
     /// Value and label; a label of `None` is made from the number.
     Texts(&'static [(&'static str, Label)]),
     Numbers(&'static [(i64, Label)]),
@@ -154,6 +156,30 @@ pub const ALL: &[Definition] = &[
         default: Initial::Switch(false),
     },
     Definition {
+        key: "sound.volume",
+        group: Group::Sound,
+        label: |t| t.volume_label(),
+        description: |t| t.volume_description(),
+        kind: Kind::Percent,
+        default: Initial::Number(70),
+    },
+    Definition {
+        key: "sound.muted",
+        group: Group::Sound,
+        label: |t| t.muted_label(),
+        description: |t| t.muted_description(),
+        kind: Kind::Switch,
+        default: Initial::Switch(false),
+    },
+    Definition {
+        key: "sound.system",
+        group: Group::Sound,
+        label: |t| t.sounds_label(),
+        description: |t| t.sounds_description(),
+        kind: Kind::Switch,
+        default: Initial::Switch(false),
+    },
+    Definition {
         key: "system.time_zone",
         group: Group::System,
         label: |t| t.zone_label(),
@@ -166,7 +192,32 @@ pub const ALL: &[Definition] = &[
     },
 ];
 
+/// The volume of one component: there is one for each of them, so it is not
+/// among [`ALL`].
+const COMPONENT_VOLUME: Definition = Definition {
+    key: COMPONENT_PREFIX,
+    group: Group::Sound,
+    label: |t| t.component_volume_label(),
+    description: |t| t.component_volume_description(),
+    kind: Kind::Percent,
+    default: Initial::Number(100),
+};
+const COMPONENT_PREFIX: &str = "sound.volume.";
+/// Longest name of a component.
+const MAX_ID: usize = 32;
+
+/// Whether `key` is the volume of a component.
+pub fn is_component_volume(key: &str) -> bool {
+    key.strip_prefix(COMPONENT_PREFIX).is_some_and(|id| {
+        let is_name = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-';
+        !id.is_empty() && id.len() <= MAX_ID && id.bytes().all(is_name)
+    })
+}
+
 pub fn find(key: &str) -> Option<&'static Definition> {
+    if is_component_volume(key) {
+        return Some(&COMPONENT_VOLUME);
+    }
     ALL.iter().find(|definition| definition.key == key)
 }
 
@@ -189,6 +240,7 @@ impl Definition {
                 return good.then(|| Value::Text(text.into()));
             }
             (Kind::Switch, Value::Bool(_)) => true,
+            (Kind::Percent, Value::Int(number)) => (0..=100).contains(number),
             (Kind::Texts(all), Value::Text(text)) => all.iter().any(|(v, _)| v == text),
             (Kind::Numbers(all), Value::Int(number)) => all.iter().any(|(v, _)| v == number),
             _ => false,
@@ -199,7 +251,7 @@ impl Definition {
     fn choices(&self, texts: &Texts) -> Vec<Choice> {
         let choice = |value, label| Choice { value, label };
         match self.kind {
-            Kind::Free | Kind::Switch => Vec::new(),
+            Kind::Free | Kind::Switch | Kind::Percent => Vec::new(),
             Kind::Texts(all) => all
                 .iter()
                 .map(|(v, label)| choice(Value::Text((*v).into()), label(texts, 0)))
@@ -211,10 +263,10 @@ impl Definition {
         }
     }
 
-    pub fn describe(&self, value: Value, locale: Locale) -> Setting {
+    pub fn describe(&self, key: &str, value: Value, locale: Locale) -> Setting {
         let texts = Texts::new(locale);
         Setting {
-            key: self.key.into(),
+            key: key.into(),
             group: self.group,
             label: (self.label)(&texts).into(),
             description: (self.description)(&texts).into(),
@@ -232,6 +284,7 @@ impl Definition {
         let chosen = choices.into_iter().find(|choice| choice.value == *value);
         let value = match (chosen, value) {
             (Some(choice), _) => choice.label,
+            (None, Value::Int(number)) => texts.percent(*number),
             (None, Value::Bool(true)) => texts.on().into(),
             (None, Value::Bool(false)) => texts.off().into(),
             (None, Value::Text(text)) if !text.is_empty() => text.clone(),

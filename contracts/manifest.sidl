@@ -43,7 +43,7 @@ struct ComponentSpec {
     grants: list<GrantSpec>,
     /// Driver: one instance per matching PCI function.
     pci: option<PciMatch>,
-    /// `deadline`, `interactive`, `normal`, `background`.
+    /// `deadline`, `audio`, `interactive`, `normal`, `background`.
     class: string,
     memory_limit: u64,
     restart: Restart,

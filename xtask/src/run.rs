@@ -11,7 +11,7 @@ use serde_json::json;
 
 use crate::clock::Clock;
 use crate::image::{self, DataOptions};
-use crate::qemu::{Accel, Display, Machine, is_success, parse_size};
+use crate::qemu::{Accel, Display, Machine, Sound, is_success, parse_size};
 use crate::qmp::Qmp;
 use crate::session::{FIRMWARE_ATTEMPTS, FIRMWARE_LIMIT, LOADER, Log, patience};
 use crate::{compile, paths};
@@ -98,6 +98,7 @@ pub fn run(options: &Options) -> Result<()> {
         terminal: true,
         exit_on_reset: false,
         devices: Vec::new(),
+        sound: Sound::of_host(),
     };
     let mut running = machine.start()?;
     let process = running.id();

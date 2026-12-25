@@ -4,6 +4,7 @@
 use alloc::rc::Rc;
 
 use synordel_appkit::contracts::actions::consent::Event;
+use synordel_appkit::contracts::audio::Sound;
 use synordel_rt::exec::{Either, select};
 
 use crate::shell::Shell;
@@ -57,6 +58,7 @@ impl Shell {
                                     state.requests.retain(|other| other.id != request.id);
                                     state.requests.push(request.clone());
                                 });
+                                shell.chime(Sound::Notice);
                                 shell.open(Opening::Consent(request));
                             }
                             Either::Second(()) => {

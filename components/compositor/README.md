@@ -62,6 +62,7 @@ Looks: `docs/design.md`.
 | Ctrl+Tab, Ctrl+Shift+Tab | next, previous window; held 350 ms: event `overview`, `overview-end` with the release of Ctrl |
 | Super | event `overview` |
 | Alt+F4 | close |
+| volume keys, mute | events `volume-up`, `volume-down`, `volume-mute` |
 | Ctrl+Alt or Super + arrows | halves, quarters, full size, minimise |
 | Alt+F7, Alt+F8 | move, resize with arrows (Ctrl: single pixels), Enter, Esc |
 | Ctrl+Alt+Tab | keyboard to background, panels, window in turn |

@@ -1,0 +1,6 @@
+#! only init pci hda audio settings storage nvme
+#! with system/test-sound-load.toml
+# A tone of a minute while all processors are busy: the recording has no hole.
+# Quarter of full scale at the default volume of 70 percent is a peak of 12.
+wait-line "tone: done" 180s
+heard 59.9s 60.1s 11 13 60s

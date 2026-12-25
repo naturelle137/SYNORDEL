@@ -52,3 +52,15 @@ label = "Time zone"
 description = "For the clock, dates and words such as “today”."
 central_europe = "Central Europe (Berlin, Vienna, Zurich)"
 utc = "Coordinated Universal Time (UTC)"
+[volume]
+label = "Volume"
+description = "How loud everything is. The volume keys change it anywhere."
+[muted]
+label = "Muted"
+description = "Nothing is heard, the volume is kept."
+[sounds]
+label = "System sounds"
+description = "Short sounds for notices, refusals and finished tasks."
+[component_volume]
+label = "Volume of a program"
+description = "Share of the overall volume."

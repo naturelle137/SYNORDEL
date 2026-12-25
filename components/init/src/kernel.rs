@@ -17,6 +17,10 @@ use crate::platform::{End, Ended, Platform, Process, Resource, StartError, Usage
 /// One picture at 60 Hz, half of it for the component.
 const DEADLINE_PERIOD_NS: u64 = 16_666_667;
 const DEADLINE_BUDGET_NS: u64 = 8_000_000;
+/// Half a period of the sound device, a fifth of it for the mixer: what it
+/// reserves fits beside the compositor even on one processor.
+const AUDIO_PERIOD_NS: u64 = 5_000_000;
+const AUDIO_BUDGET_NS: u64 = 1_000_000;
 
 pub struct Kernel {
     boot: Boot,
@@ -71,6 +75,11 @@ fn profile(class: &str) -> Profile {
         "deadline" => Profile {
             period_ns: DEADLINE_PERIOD_NS,
             budget_ns: DEADLINE_BUDGET_NS,
+            ..thread::profile(Class::Deadline)
+        },
+        "audio" => Profile {
+            period_ns: AUDIO_PERIOD_NS,
+            budget_ns: AUDIO_BUDGET_NS,
             ..thread::profile(Class::Deadline)
         },
         "interactive" => thread::profile(Class::Interactive),

@@ -1,10 +1,13 @@
 //! The pages: groups of settings, the history, the system.
 
+use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::String;
+use alloc::string::ToString;
 use alloc::vec::Vec;
 
 use synordel_appkit::Explain;
+use synordel_appkit::contracts::audio;
 use synordel_appkit::contracts::common::{Origin, Value};
 use synordel_appkit::contracts::settings::settings::{Group, Setting};
 use synordel_appkit::contracts::storage::object_store::{Health, Place};
@@ -26,6 +29,7 @@ pub fn view(app: &Configuration, cx: &Cx) -> Element<Message> {
     let page: Element<Message> = match app.page {
         Page::Group(group) => match &app.settings {
             None => waiting(cx),
+            Some(_) if group == Group::Sound => sound(app, cx),
             Some(_) => settings(app, group, cx),
         },
         Page::History => history(app, cx),
@@ -39,7 +43,10 @@ pub fn view(app: &Configuration, cx: &Cx) -> Element<Message> {
     let mut view = col![content.grow(1)]
         .push_some(app.connections.notice(cx.locale))
         .element();
-    for (page, digit) in PAGES.into_iter().zip(['1', '2', '3', '4', '5', '6', '7']) {
+    for (page, digit) in PAGES
+        .into_iter()
+        .zip(['1', '2', '3', '4', '5', '6', '7', '8'])
+    {
         view = view.shortcut(Shortcut::ctrl(digit), Message::Show(page));
     }
     stack![view].push_some(reading(app, cx)).into()
@@ -57,6 +64,7 @@ fn name(page: Page, t: &Texts) -> (&'static str, &'static str) {
         Page::Group(Group::Input) => ("keyboard", t.page_input()),
         Page::Group(Group::Intelligence) => ("intelligence", t.page_intelligence()),
         Page::Group(Group::System) => ("clock", t.page_system()),
+        Page::Group(Group::Sound) => ("sound", t.page_sound()),
         Page::History => ("version", t.page_history()),
         Page::About => ("info", t.page_about()),
     }
@@ -122,6 +130,8 @@ fn settings(app: &Configuration, group: Group, cx: &Cx) -> Element<Message> {
         Group::Input => (t.hint_input(), Vec::from([attempt(app, cx)])),
         Group::Intelligence => (t.hint_intelligence(), intelligence(app, cx)),
         Group::System => (t.hint_system(), Vec::from([now(cx)])),
+        // Has a page of its own, see `sound`.
+        Group::Sound => (t.hint_sound(), Vec::new()),
     };
     let (_, title) = name(Page::Group(group), &t);
     page(title, hint, list.into_iter().chain(more))
@@ -217,6 +227,108 @@ fn attempt(app: &Configuration, cx: &Cx) -> Element<Message> {
     ]
     .gap(8)
     .into()
+}
+
+/// Loudness from the mixer, the system sounds with a way to hear them first.
+fn sound(app: &Configuration, cx: &Cx) -> Element<Message> {
+    let t = Texts::new(cx.locale);
+    let section = |title: &'static str, content: Element<Message>| -> Element<Message> {
+        col![text(title).role(TextRole::Heading), content]
+            .gap(12)
+            .into()
+    };
+    let level = |label: String, percent: u32, on_change: Box<dyn Fn(u32) -> Message>| {
+        let bar = slider(percent as f32, 0.0, 100.0)
+            .step(1.0)
+            .label(label.clone())
+            .on_change(move |value| on_change(value as u32));
+        let number = text(t.percent_value(percent.to_string()))
+            .role(TextRole::Label)
+            .tabular();
+        let row: Element<Message> = row![
+            text(label).element().grow(1),
+            bar.width(220),
+            row![spacer(), number].width(48),
+        ]
+        .gap(12)
+        .into();
+        row
+    };
+    let mut parts: Vec<Element<Message>> = Vec::new();
+    match app.sound.as_deref() {
+        None => parts.push(working().label(t.waiting()).into()),
+        Some(sound) if !sound.state.device => {
+            let none = row![
+                icon("sound-off").tone(Tone::Warning),
+                col![
+                    text(t.sound_none()).role(TextRole::Label),
+                    text(t.sound_none_text()).secondary().wrap(),
+                ]
+                .gap(2)
+                .element()
+                .grow(1),
+            ]
+            .align_items(Align::Start)
+            .gap(12);
+            parts.push(none.into());
+        }
+        Some(sound) => {
+            let state = &sound.state;
+            let all = level(
+                t.sound_all().into(),
+                state.volume,
+                Box::new(Message::Volume),
+            );
+            let mute = toggle(t.sound_mute(), state.muted).on_change(Message::Muted);
+            parts.push(col![all, mute].gap(12).into());
+            let sources = state.sources.iter().map(|source| {
+                let name = sound.labels.get(&source.component);
+                let name = name.unwrap_or(&source.component).clone();
+                let id = source.component.clone();
+                let set = move |volume| Message::ComponentVolume(id.clone(), volume);
+                level(name, source.volume, Box::new(set)).key(source.component.as_str())
+            });
+            let sources = col![].extend(sources).gap(12);
+            parts.push(section(t.sound_programs(), sources.into()));
+        }
+    }
+    let on = app.settings.as_deref().and_then(|all| {
+        all.iter()
+            .find(|setting| setting.key == "sound.system")
+            .cloned()
+    });
+    if let Some(setting) = on {
+        let heard = app.sound.as_deref().is_some_and(|s| s.state.device);
+        let tries = [
+            (t.sound_notice(), audio::Sound::Notice),
+            (t.sound_refusal(), audio::Sound::Refusal),
+            (t.sound_done(), audio::Sound::Done),
+        ]
+        .map(|(label, sound)| {
+            button(label)
+                .icon("play")
+                .enabled(heard)
+                .on_press(Message::Preview(sound))
+                .into()
+        });
+        let tries = row![].extend(tries).gap(8).into();
+        let silent = app.sound.as_deref().is_some_and(|s| s.state.muted);
+        let mut content: Vec<Element<Message>> = Vec::from([line(app, &setting, cx), tries]);
+        if silent {
+            content.push(
+                text(t.sound_is_muted())
+                    .role(TextRole::Small)
+                    .secondary()
+                    .into(),
+            );
+        }
+        parts.push(section(
+            t.sound_system(),
+            col![].extend(content).gap(12).into(),
+        ));
+    }
+    let (_, title) = name(Page::Group(Group::Sound), &t);
+    page(title, t.hint_sound(), parts)
 }
 
 /// Clock and date as the time zone makes them.

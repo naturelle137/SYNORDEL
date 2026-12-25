@@ -1,0 +1,7 @@
+#! only init pci hda audio settings storage nvme
+#! with system/test-sound-mix.toml
+# Two components at full scale at once: the sum is turned down, not cut off.
+# At full volume the sum reaches 167 percent of full scale.
+wait-line "tone: done" 90s
+wait-line "tone: done" 30s
+heard 9.9s 12s 99 100 30s

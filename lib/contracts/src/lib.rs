@@ -35,6 +35,7 @@ pub const DOCUMENT_WRITE: u32 = 1;
 
 contracts! {
     actions "actions.sidl",
+    audio "audio.sidl",
     block "block.sidl",
     common "common.sidl",
     components "components.sidl",

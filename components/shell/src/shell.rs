@@ -10,6 +10,7 @@ use core::cell::{Cell, RefCell};
 
 use synordel_action_kit::Offer;
 use synordel_appkit::contracts::actions::{Actions, Consent};
+use synordel_appkit::contracts::audio::{Audio, AudioControl, Sound};
 use synordel_appkit::contracts::common::{ObjectId, Property, Value};
 use synordel_appkit::contracts::components::Components;
 use synordel_appkit::contracts::compositor::ShellControl;
@@ -37,6 +38,8 @@ pub struct Links {
     pub consent: Link<Consent>,
     pub intent: Link<Intent>,
     pub decoder: Link<ImageDecoder>,
+    pub audio: Link<Audio>,
+    pub loudness: Link<AudioControl>,
 }
 
 impl Links {
@@ -50,6 +53,8 @@ impl Links {
             consent: kit.link("consent"),
             intent: kit.link("intent"),
             decoder: kit.link("decoder"),
+            audio: kit.link("audio"),
+            loudness: kit.link("loudness"),
         }
     }
 }
@@ -158,7 +163,12 @@ impl Shell {
 
     // ---- reports ------------------------------------------------------------
 
-    pub fn report(&self, weight: Weight, text: impl Into<String>, answer: Option<Answer>) {
+    pub fn report(
+        self: &Rc<Self>,
+        weight: Weight,
+        text: impl Into<String>,
+        answer: Option<Answer>,
+    ) {
         self.add_report(Report {
             id: 0,
             weight,
@@ -171,12 +181,17 @@ impl Shell {
         });
     }
 
-    pub fn problem(&self, text: impl Into<String>) {
+    pub fn problem(self: &Rc<Self>, text: impl Into<String>) {
         self.report(Weight::Problem, text, None);
     }
 
-    pub fn add_report(&self, report: Report) {
+    pub fn add_report(self: &Rc<Self>, report: Report) {
         let id = self.number();
+        match report.weight {
+            Weight::Problem => self.chime(Sound::Refusal),
+            Weight::News => self.chime(Sound::Notice),
+            Weight::Done => {}
+        }
         if matches!(report.answer, Some(Answer::Undo(_))) {
             self.acted.set(synordel_rt::time::unix_time());
         }

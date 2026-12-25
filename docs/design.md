@@ -59,7 +59,8 @@ antialiasing, kerning on, tabular figures in tables and the clock.
   renames and closes, `+` creates; too many become narrower, then `+n` ·
   centre: title of the focused view, or "What would you like to do?"; a click
   opens the intent overlay · right: running tasks and waiting requests with the
-  log of actions, keyboard layout, clock with calendar.
+  log of actions, keyboard layout, volume (card with level, mute and the way
+  to Configuration; says so without a sound device), clock with calendar.
 - **Rail (left, 56):** Object Space, applications for objects, then those for
   the system; Configuration and power at the bottom. A bar at the edge marks
   what runs: long and blue = focused, short and blue = in this context, short
@@ -99,6 +100,10 @@ antialiasing, kerning on, tabular figures in tables and the clock.
 - **Overview (mark, Super, Ctrl+Tab held):** a lane for each context with live
   pictures of its views; arrows choose, Enter shows. After Ctrl+Tab letting go
   of Ctrl shows the chosen one.
+- **Volume keys** (louder, quieter, mute) show the level in the middle of the
+  screen for 1.6 s. Louder and quieter end the silence.
+- **System sounds** (notice, refusal, finished task): short, soft sine tones,
+  off until the user switches them on; each can be heard in Configuration.
 - **Consent:** somebody else wants something irreversible: a dialog with who and
   what; the first button, Enter and Esc refuse, a click beside it puts it off. Agreed, it happens at once; an
   application does not ask a second time.

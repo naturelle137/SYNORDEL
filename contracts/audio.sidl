@@ -1,0 +1,96 @@
+// Sound: the driver puts out one ring of samples, the mixer (component
+// `audio`) fills it. Everything is 16 bit signed stereo, little endian, so a
+// frame is four bytes.
+
+/// The sounds of the system. The mixer makes them from code.
+enum Sound {
+    /// Something has happened that wants a look.
+    Notice,
+    /// Something was not done.
+    Refusal,
+    /// A task that took a while is finished.
+    Done,
+}
+
+/// One cyclic ring that a device plays. Held only by the mixer.
+contract synordel.device.AudioOutput version 1 {
+    struct Ring {
+        /// DMA memory of `frames` frames, shared with the client. Silent after
+        /// `open` and `stop`.
+        samples: memory,
+        /// Frames per second.
+        rate: u32,
+        frames: u32,
+        /// Frames between two `played` events; `frames` is a multiple of it.
+        period: u32,
+    }
+    error OutputError { Busy, Device }
+
+    /// Takes the output. An earlier owner of the ring loses it.
+    method open() -> Ring ! OutputError;
+    /// Plays the ring from its beginning, over and over, until `stop`.
+    /// `run` tells the events of this start from those of earlier ones.
+    method start() -> u32 ! OutputError;
+    method stop() ! OutputError;
+
+    /// After each period: frames played since the start `run`. What was played is
+    /// silent again before the event is sent, so a client that falls behind
+    /// gives silence and never the same sound twice.
+    event played(run: u32, frames: u64);
+}
+
+/// Given to whoever makes sound. The volume of a client is that of its
+/// component.
+contract synordel.media.Audio version 1 {
+    struct Stream {
+        /// Ring of `frames` frames that the client writes.
+        samples: memory,
+        frames: u32,
+        rate: u32,
+    }
+    error AudioError {
+        NoDevice,
+        /// One stream per connection, a few for the whole system.
+        TooMany,
+        /// More than the ring holds, or less than before.
+        BadPosition,
+    }
+
+    method chime(sound: Sound) ! AudioError;
+    method open_stream() -> Stream ! AudioError;
+    /// `total` frames have been written since `open_stream`; playing begins
+    /// with the first ones. Frame `n` is at `n % frames` of the ring and may
+    /// be overwritten once `consumed` has passed it.
+    method write(total: u64) ! AudioError;
+
+    /// Frames of the stream that have been played.
+    event consumed(frames: u64);
+}
+
+/// Loudness, for the desktop and the configuration.
+contract synordel.media.AudioControl version 1 {
+    struct Source {
+        component: string,
+        /// Percent.
+        volume: u32,
+    }
+    struct State {
+        /// There is a device that can be heard.
+        device: bool,
+        /// Percent.
+        volume: u32,
+        muted: bool,
+        /// Components that can make sound, in the order of their names.
+        sources: list<Source>,
+    }
+
+    method state() -> State;
+    method set_volume(volume: u32);
+    method set_muted(muted: bool);
+    method set_component_volume(component: string, volume: u32);
+    /// The sound as the desktop would play it, also while system sounds are
+    /// off.
+    method preview(sound: Sound) -> bool;
+
+    event changed(state: State);
+}

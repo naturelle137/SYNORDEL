@@ -114,6 +114,8 @@ struct Pci {
 #[serde(rename_all = "kebab-case")]
 enum Class {
     Deadline,
+    /// Deadline with a short period and a small budget, for sound.
+    Audio,
     Interactive,
     #[default]
     Normal,
@@ -275,6 +277,7 @@ fn compile_component(
         }),
         class: match component.class {
             Class::Deadline => "deadline",
+            Class::Audio => "audio",
             Class::Interactive => "interactive",
             Class::Normal => "normal",
             Class::Background => "background",

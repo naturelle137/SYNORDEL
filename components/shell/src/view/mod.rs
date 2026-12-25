@@ -12,6 +12,7 @@ pub mod plane;
 mod popover;
 mod rail;
 mod stage;
+mod volume;
 pub mod widgets;
 
 pub use bar::Bar;
@@ -19,6 +20,7 @@ pub use notice::Notices;
 pub use plane::Plane;
 pub use rail::Rail;
 pub use stage::Stage;
+pub use volume::{SIZE as VOLUME, Volume};
 
 use alloc::rc::Rc;
 

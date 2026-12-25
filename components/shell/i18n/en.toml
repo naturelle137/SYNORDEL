@@ -245,3 +245,13 @@ read_only = "The disk cannot be written. Your objects can be read, changes are n
 [problem]
 gone = "The service was interrupted. Please try again."
 setting = "The setting could not be saved."
+
+[sound]
+title = "Volume"
+percent = "{percent}%"
+muted = "Muted"
+mute = "Mute"
+none = "No sound device"
+none_text = "Synordel finds no device that could put out sound."
+settings = "Sound settings"
+level = "Volume: {percent}%"

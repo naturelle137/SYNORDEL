@@ -211,7 +211,7 @@ fn texts_follow_the_language() {
             assert!(!setting.description.is_empty());
             setting.label
         };
-        assert_eq!(client.all().await.unwrap().len(), 11);
+        assert_eq!(client.all().await.unwrap().len(), 14);
         assert_eq!(label(&client, "input.keymap").await, "Tastaturbelegung");
         client.set("general.locale", &text("en-US")).await.unwrap();
         assert_eq!(label(&client, "input.keymap").await, "Keyboard layout");
@@ -221,6 +221,16 @@ fn texts_follow_the_language() {
         let setting = &german.all().await.unwrap()[3];
         assert_eq!(setting.choices.len(), 9);
         assert_eq!(setting.choices[1].label, "125\u{a0}%");
+        // The volume of a program is a setting once it was chosen.
+        client
+            .set("sound.volume.test-tone", &Value::Int(40))
+            .await
+            .unwrap();
+        let all = client.all().await.unwrap();
+        assert_eq!(all.len(), 15);
+        assert!(all.iter().any(|s| s.key == "sound.volume.test-tone"));
+        let refused = client.set("sound.volume", &Value::Int(101)).await;
+        assert!(refused.is_err());
         // Unused here, but part of the types a client sees.
         let _: Property = Property::default();
     });
