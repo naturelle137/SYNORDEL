@@ -27,7 +27,10 @@ struct GrantSpec {
 
 enum Restart { Never, Always }
 
-struct PciMatch { class: u8, subclass: u8, interface: u8 }
+/// Which PCI functions a driver is for: with `vendor`, those of this vendor
+/// with one of `devices`; otherwise those of the class. Virtio functions cannot
+/// be told apart by their class.
+struct PciMatch { class: u8, subclass: u8, interface: u8, vendor: option<u16>, devices: list<u16> }
 
 struct ComponentSpec {
     id: string,

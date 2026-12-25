@@ -1,0 +1,67 @@
+# The shared folder of the PC: files with difficult names and sizes are shown,
+# imported by a goal and by the object space, taken back, and new ones appear
+# while the system runs.
+#! share
+wait-line "synordel: desktop ready" 60s
+settle
+key esc
+settle
+put "Grüße aus Köln.md" "# Grüße\n\nÄpfel und Öl\n"
+put-copy "Fotos/Schreibtisch.png" docs/screenshots/note.png
+put-size "leer.dat" 0
+put-size "groß.bin" 52428800
+put-many "Messung" 1000
+put "böse\tname.txt" "x"
+put-link "Verweis" /etc/passwd
+put-locked "gesperrt.txt"
+key ctrl+space
+type "importiere alle Bilder"
+wait 1500ms
+screenshot 01-goal
+key enter
+wait 2s
+screenshot 02-preview
+# Enter once more carries it out.
+key enter
+wait-line "import: 1 new, 0 known, 0 left out" 30s
+wait 1s
+screenshot 03-done
+key esc
+settle
+key ctrl+space
+type "öffne objektraum"
+wait 300ms
+key enter
+wait-line "synordel: ready object-space"
+settle
+screenshot 04-space
+click 200 593
+wait 3s
+screenshot 05-folder
+# "Alle importieren" in the heading of the place.
+click 1130 145
+wait-line "import: 1003 new, 1 known, 1 left out" 180s
+wait 1s
+screenshot 06-all
+# The same once more makes nothing twice.
+click 1130 145
+wait-line "import: 0 new, 1004 known, 1 left out" 180s
+wait 1s
+screenshot 07-known
+# A file that appears, one that goes, and names that cannot be used.
+put "AAA neu.txt" "neu\n"
+remove "Fotos/Schreibtisch.png"
+wait 5s
+screenshot 08-changed
+scroll 700 500 400
+wait 1s
+screenshot 09-problems
+# Ctrl+Z takes back the one import that made objects; keys are those of the US
+# keyboard.
+key ctrl+y
+wait 3s
+settle 60s
+screenshot 10-undone
+# What was taken back is not there any more, so it is imported again.
+click 1130 145
+wait-line "import: 1004 new, 0 known, 1 left out" 180s

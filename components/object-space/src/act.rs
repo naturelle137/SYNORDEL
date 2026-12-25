@@ -74,6 +74,8 @@ pub enum Done {
         undo: Option<Undo>,
         /// Object the action has made.
         made: Option<ObjectId>,
+        /// Objects of an action that answers with several.
+        found: Vec<ObjectId>,
         /// The user sees what has happened without a report.
         quiet: bool,
     },
@@ -98,9 +100,10 @@ pub async fn call(link: &Link<Actions>, call: Call, locale: Locale) -> Done {
             undo,
         }) => {
             info!("done: {}", call.action);
-            let made = match value {
-                Value::Object(id) => Some(id),
-                _ => None,
+            let (made, found) = match value {
+                Value::Object(id) => (Some(id), Vec::new()),
+                Value::List(values) => (None, object_ids(&values)),
+                _ => (None, Vec::new()),
             };
             Done::Outcome {
                 summary,
@@ -110,6 +113,7 @@ pub async fn call(link: &Link<Actions>, call: Call, locale: Locale) -> Done {
                     (token, None) => Some(Undo::Action(token)),
                 },
                 made,
+                found,
                 quiet: call.action == "object.open",
             }
         }
@@ -124,6 +128,14 @@ pub async fn call(link: &Link<Actions>, call: Call, locale: Locale) -> Done {
         }
         Err(error) => Done::Failed(error.explain(locale)),
     }
+}
+
+fn object_ids(values: &[Value]) -> Vec<ObjectId> {
+    let ids = values.iter().filter_map(|value| match value {
+        Value::Object(id) => Some(*id),
+        _ => None,
+    });
+    ids.collect()
 }
 
 /// Changes in one transaction of the store, in the name of the user.
@@ -145,6 +157,7 @@ fn done(result: Result<u64, CallError<StoreError>>, summary: &str, locale: Local
             summary: summary.to_string(),
             undo: (token != 0).then_some(Undo::Store(token)),
             made: None,
+            found: Vec::new(),
             quiet: summary.is_empty(),
         },
         Err(error) => Done::Failed(error.explain(locale)),

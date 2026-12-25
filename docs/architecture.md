@@ -30,7 +30,8 @@ Binding technical decisions. Source of the vision: `docs/concept/`
 applications   object-space · note · console · monitor · settings · …
 desktop        shell (bars, intent overlay) · compositor (windows, input, cursor)
 system         actions · intent · settings · storage · audio (mixer)
-drivers        pci · nvme · xhci (keyboard, pointer) · hda (sound) · display
+drivers        pci · nvme · xhci (keyboard, pointer) · hda (sound) · display ·
+               exchange (virtio-9p)
 init           component manager: manifest → domains, grants, supervision
 Synordel Core  objects · capabilities · memory · scheduling · IPC · interrupts
 loader         UEFI: verifies the bundle, picks the generation, enters Core
@@ -45,6 +46,21 @@ x86-64-v3 with NX, SMEP, SMAP, x2APIC or xAPIC, UEFI, ACPI, PCI Express, TSC
 with invariant rate. NVMe for storage, xHCI for input. No BIOS, no 32 bit.
 Reference machine: QEMU q35 + OVMF + KVM (`scripts/vm`); data disk NVMe,
 system disk virtio, which only the firmware reads.
+
+Devices of the virtual machine are virtio 1.x over PCI: `lib/virtio` has the
+capabilities, the feature negotiation and the split queues every such driver
+uses. A manifest binds them by vendor and device (`PciMatch`), because their
+classes are those of real hardware.
+
+## Exchange with the host
+
+`exchange` drives `virtio-9p-pci` (9P2000.L) and offers
+`contracts/exchange.sidl`: list and read files of one folder of the host. No
+path leaves the folder, symbolic links are not followed, and QEMU attaches the
+folder read-only. It holds no grant for the store. Files become objects only
+through the action `exchange.import`, so desktop, console and goals share one
+way with one undo step. A machine without the device has no `exchange`; the
+object space and the action say so.
 
 ## Toolchain
 

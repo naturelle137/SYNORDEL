@@ -21,6 +21,7 @@ pub(crate) fn place_name(space: &ObjectSpace, place: Place, locale: Locale) -> S
         Place::Kind(Kind::Others) => t.place_others(),
         Place::Kind(Kind::Internal) => t.place_internal(),
         Place::Recovery => t.place_recovery(),
+        Place::Exchange => t.place_exchange(),
         Place::In(id) => {
             let library = space.library.as_deref();
             let info = library.and_then(|library| library.get(&id));
@@ -39,6 +40,7 @@ pub(super) fn place_icon(place: Place) -> &'static str {
         Place::Kind(Kind::Others) => "object",
         Place::Kind(Kind::Internal) => "component",
         Place::Recovery => "recovery",
+        Place::Exchange => "remote-resource",
         Place::In(_) => "collection",
     }
 }

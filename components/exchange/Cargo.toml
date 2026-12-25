@@ -1,0 +1,18 @@
+[package]
+name = "synordel-exchange"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Driver for the folder of the host: 9P2000.L over virtio"
+
+[package.metadata.synordel]
+name = "exchange"
+
+[dependencies]
+synordel-contracts.workspace = true
+synordel-rt.workspace = true
+synordel-virtio.workspace = true
+
+[lints.clippy]
+await_holding_refcell_ref = "deny"
+undocumented_unsafe_blocks = "deny"
