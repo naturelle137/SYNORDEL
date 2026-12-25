@@ -1,4 +1,4 @@
-#! only init pci display xhci compositor
+#! only init pci display display-virtio xhci compositor
 #! with system/test-surfaces.toml
 #! without demo-windows demo-bad
 # Time from a key to the picture with six large windows. More than the period
