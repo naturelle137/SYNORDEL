@@ -9,6 +9,8 @@ use core::ops::Range;
 
 use synordel_appkit::ui::{Mark, Sign, TextRole, Tone};
 
+use crate::links;
+
 /// What a line is, by its beginning.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -225,7 +227,8 @@ pub fn title(text: &str) -> Option<String> {
     /// Longer lines are cut at a word.
     const LONGEST: usize = 60;
     let first = text.lines().find(|line| !line.trim().is_empty())?;
-    let first = first[line(first).text..].trim();
+    let first = links::plain(first);
+    let first = first[line(&first).text..].trim();
     let name: String = first
         .chars()
         .filter(|c| !c.is_control() && *c != '*' && *c != '`')
@@ -242,7 +245,8 @@ pub fn title(text: &str) -> Option<String> {
 pub fn flat(text: &str, longest: usize) -> String {
     let mut out = String::new();
     for source in text.lines() {
-        let body = source[line(source).text..].trim();
+        let source = links::plain(source);
+        let body = source[line(&source).text..].trim();
         if body.is_empty() {
             continue;
         }

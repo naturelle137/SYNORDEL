@@ -1,0 +1,5 @@
+[picker]
+title = "Link"
+confirm = "Confirm the link"
+nothing = "No object with this name"
+keys = "↑↓ choose · Enter links · Esc leaves it"

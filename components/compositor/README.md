@@ -37,6 +37,10 @@ Looks: `docs/design.md`.
   that had the keyboard gets it back in any case.
   Who loses it gets releases for all held keys, who gets it presses for held
   modifiers. Panels take it only with Ctrl+Alt+Tab.
+- **Chooser** (`synordel.desktop.Chooser`, for trusted services): a popup at a
+  place in the focused window of another component. While it is shown the keys
+  that choose (Up, Down, PageUp, PageDown, Enter, Escape, unmodified) go to it,
+  everything else on to the window. It closes when the window loses the focus.
 - **Shortcut for an overlay** (`intent`, `overview`): following keys wait up to
   3 s for the overlay, so typing on is safe.
 - **Clipboard:** `copy` within 10 s after a key or click in a window of the same

@@ -4,6 +4,7 @@
 //! | Module | Content |
 //! |---|---|
 //! | [`keep`] | how text gets into the store: journal, versions, conflicts |
+//! | `linking` | links: the choice after `@`, and what mentions the note |
 //! | [`note`] | the application: what happens when |
 //! | `view` | what it looks like |
 //! | [`edit`] | finding, replacing, structure |
@@ -13,6 +14,7 @@ extern crate alloc;
 
 pub mod edit;
 pub mod keep;
+mod linking;
 pub mod note;
 mod texts;
 mod view;

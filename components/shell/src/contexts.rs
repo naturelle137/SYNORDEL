@@ -187,7 +187,12 @@ impl Shell {
         let before = {
             let state = self.state.borrow();
             if state.contexts == contexts && state.current.is_some() {
+                let selected = !state.selected.is_empty();
                 drop(state);
+                if selected {
+                    // Its lines are read again.
+                    self.change(|_| {});
+                }
                 return self.load_previews();
             }
             state.current
