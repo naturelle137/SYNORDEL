@@ -15,7 +15,7 @@ use crate::input::{Button, Cursor, Key, KeyEvent};
 use crate::text::{
     Document, Position, Reaction, Selection, TextBuffer, command, find_in, folded, move_to, react,
 };
-use crate::theme::{TextRole, Tone};
+use crate::theme::{TextRole, Theme, Tone};
 use crate::{Event, EventCx, LayoutCx, PaintCx, UpdateCx};
 use alloc::rc::Rc;
 use alloc::string::String;
@@ -159,6 +159,39 @@ impl<M> EditorView<M> {
 
 super::leaf!(EditorView<M>);
 
+/// Styles of the marked parts of a paragraph in the style `base`.
+pub(super) fn spans(theme: &Theme, base: &TextStyle, marks: Vec<Mark>) -> Vec<Span> {
+    let none = synordel_gfx::Color::TRANSPARENT;
+    let span = |mark: Mark| {
+        // The same room whatever the characters are.
+        let room = |size| TextStyle {
+            size,
+            line_height: base.line_height,
+            ..theme.text(TextRole::Mono)
+        };
+        let own = mark.role.map_or(*base, |role| match role {
+            // Weight and font inside of a line keep its size.
+            TextRole::Strong | TextRole::Mono => TextStyle {
+                size: base.size,
+                line_height: base.line_height,
+                ..theme.text(role)
+            },
+            _ => theme.text(role),
+        });
+        Span {
+            range: mark.range,
+            style: match (mark.sign, mark.tone) {
+                // `- [ ] ` is a long word for a small box.
+                (Some(Sign::Box { .. }), _) => room(base.size / 2.0).color(none),
+                (Some(_), _) => room(base.size).color(none),
+                (None, Some(tone)) => own.color(theme.color(tone)),
+                (None, None) => own,
+            },
+        }
+    };
+    marks.into_iter().map(span).collect()
+}
+
 #[derive(Default)]
 pub struct EditorState {
     size: Size,
@@ -197,43 +230,9 @@ struct View<'a, M> {
 impl<M> EditorView<M> {
     /// Shaped paragraph of `width` pixels.
     fn layout_piece(&self, core: &mut Core, text: &str, width: i32) -> Rc<TextLayout> {
-        let theme = core.theme;
-        let base = theme.text(self.role);
-        let none = synordel_gfx::Color::TRANSPARENT;
-        let spans: Vec<Span> = match &self.style {
-            None => Vec::new(),
-            Some(style) => style(text)
-                .into_iter()
-                .map(|mark| {
-                    // The same room whatever the characters are.
-                    let room = |size| TextStyle {
-                        size,
-                        line_height: base.line_height,
-                        ..theme.text(TextRole::Mono)
-                    };
-                    let role = mark.role;
-                    let own = role.map_or(base, |role| match role {
-                        // Weight and font inside of a line keep its size.
-                        TextRole::Strong | TextRole::Mono => TextStyle {
-                            size: base.size,
-                            line_height: base.line_height,
-                            ..theme.text(role)
-                        },
-                        _ => theme.text(role),
-                    });
-                    Span {
-                        range: mark.range,
-                        style: match (mark.sign, mark.tone) {
-                            // `- [ ] ` is a long word for a small box.
-                            (Some(Sign::Box { .. }), _) => room(base.size / 2.0).color(none),
-                            (Some(_), _) => room(base.size).color(none),
-                            (None, Some(tone)) => own.color(theme.color(tone)),
-                            (None, None) => own,
-                        },
-                    }
-                })
-                .collect(),
-        };
+        let base = core.theme.text(self.role);
+        let marks = self.style.as_ref().map(|style| style(text));
+        let spans = spans(&core.theme, &base, marks.unwrap_or_default());
         let options = LayoutOptions::paragraph(width as f32);
         core.text
             .get(&core.fonts.system, text, &base, &spans, &options)
@@ -824,7 +823,7 @@ impl<M: Clone + 'static> Widget<M> for EditorView<M> {
             }
             cx.draw_text(&layout, x, y, cx.color(Tone::Text));
             for (sign, _, room) in self.signs(&piece.text, &layout) {
-                self.paint_sign(sign, room.translate(x, y), layout.height(), cx);
+                paint_sign::<M>(sign, room.translate(x, y), layout.height(), cx);
             }
             if caret.piece == i {
                 let at = layout.caret(caret.byte);
@@ -987,38 +986,6 @@ impl<M: Clone + 'static> Widget<M> for EditorView<M> {
 }
 
 impl<M: Clone + 'static> EditorView<M> {
-    fn paint_sign(&self, sign: Sign, room: Rect, height: i32, cx: &mut PaintCx<'_>) {
-        match sign {
-            Sign::Bullet => {
-                let center = synordel_gfx::Point::new(
-                    (room.x + cx.px(5)) as f32,
-                    room.y as f32 + room.h as f32 / 2.0,
-                );
-                cx.diamond(center, cx.px(3) as f32, cx.color(Tone::AccentText));
-            }
-            Sign::Bar => {
-                let bar = Rect::new(room.x, room.y, cx.px(2), height);
-                cx.fill(bar, cx.color(Tone::Accent));
-            }
-            // As the widget of that name.
-            Sign::Box { ticked } => {
-                let area = Self::box_in(room, cx.px(BOX));
-                let cut = synordel_gfx::Chamfer::control(cx.px(3));
-                if !ticked {
-                    let edge = (cx.color(Tone::TextDisabled), cx.theme().scale.hairline());
-                    return cx.shape(area, cut, cx.color(Tone::Raised), Some(edge));
-                }
-                cx.shape(area, cut, cx.color(Tone::Accent), None);
-                if let Some(icon) = synordel_gfx::Icon::named("check") {
-                    let side = cx.px(10);
-                    let inset = (area.w - side) / 2;
-                    let color = cx.color(Tone::OnAccent);
-                    cx.icon(&icon, area.x + inset, area.y + inset, side, color, color);
-                }
-            }
-        }
-    }
-
     /// Selects up to the pointer and scrolls while it is outside.
     fn drag(&self, state: &mut EditorState, cx: &mut EventCx<'_, M>) {
         let (x, y) = state.pointer;
@@ -1038,6 +1005,39 @@ impl<M: Clone + 'static> EditorView<M> {
             cx.tick();
         }
         cx.repaint();
+    }
+}
+
+/// What stands for the beginning of a line, in the room of its characters.
+pub(super) fn paint_sign<M: 'static>(sign: Sign, room: Rect, height: i32, cx: &mut PaintCx<'_>) {
+    match sign {
+        Sign::Bullet => {
+            let center = synordel_gfx::Point::new(
+                (room.x + cx.px(5)) as f32,
+                room.y as f32 + room.h as f32 / 2.0,
+            );
+            cx.diamond(center, cx.px(3) as f32, cx.color(Tone::AccentText));
+        }
+        Sign::Bar => {
+            let bar = Rect::new(room.x, room.y, cx.px(2), height);
+            cx.fill(bar, cx.color(Tone::Accent));
+        }
+        // As the widget of that name.
+        Sign::Box { ticked } => {
+            let area = EditorView::<M>::box_in(room, cx.px(BOX));
+            let cut = synordel_gfx::Chamfer::control(cx.px(3));
+            if !ticked {
+                let edge = (cx.color(Tone::TextDisabled), cx.theme().scale.hairline());
+                return cx.shape(area, cut, cx.color(Tone::Raised), Some(edge));
+            }
+            cx.shape(area, cut, cx.color(Tone::Accent), None);
+            if let Some(icon) = synordel_gfx::Icon::named("check") {
+                let side = cx.px(10);
+                let inset = (area.w - side) / 2;
+                let color = cx.color(Tone::OnAccent);
+                cx.icon(&icon, area.x + inset, area.y + inset, side, color, color);
+            }
+        }
     }
 }
 
