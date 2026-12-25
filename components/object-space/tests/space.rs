@@ -693,6 +693,76 @@ fn many_objects() {
     });
 }
 
+/// Every open task of every note in one place, ticked off there.
+#[test]
+fn open_tasks_are_listed_and_ticked() {
+    block_on(async {
+        let (system, example) = system().await;
+        let inner = system.clone();
+        play(&system, setup(), async move |mut app| {
+            app.press("Offene Aufgaben").await;
+            app.expect("2 Aufgaben").await;
+            app.expect("Erde, 40 l").await;
+            assert!(!app.outline().contains("Töpfe"));
+            app.save("object-space", "tasks");
+
+            // New tasks are there at once.
+            let garden = inner.store.add("text/note", "Garten", "- [ ] Gießen").await;
+            app.expect("3 Aufgaben").await;
+
+            app.press("Lavendel abhaken").await;
+            app.expect("„Lavendel“ in „Einkaufsliste Balkon“ abgehakt.")
+                .await;
+            app.expect("2 Aufgaben").await;
+            let ticked = inner.store.text(example.shopping).await;
+            assert!(ticked.starts_with("- [x] Lavendel"), "{ticked}");
+            app.keys("Ctrl+Z").await;
+            app.expect("3 Aufgaben").await;
+            let open = inner.store.text(example.shopping).await;
+            assert!(open.starts_with("- [ ] Lavendel"), "{open}");
+
+            // By keyboard: down to the first task, a space ticks it.
+            app.press("Garten").await;
+            app.keys("Down").await;
+            app.keys("Space").await;
+            app.expect("2 Aufgaben").await;
+            assert_eq!(inner.store.text(garden).await, "- [x] Gießen");
+
+            // Recovery does not count, and nothing open is one sentence.
+            let store = inner.store.client();
+            store.set_recovery(example.shopping, true).await.unwrap();
+            app.expect("Nichts offen.").await;
+            app.save("object-space", "tasks-none");
+        })
+        .await;
+    });
+}
+
+/// Notes with many tasks are listed without a wait.
+#[test]
+fn many_tasks() {
+    block_on(async {
+        let system = Rc::new(System::new().await);
+        let lines = "- [ ] Schraube M4\n".repeat(5);
+        for number in 0..1_000 {
+            let name = format!("Liste {number}");
+            system.store.add("text/note", &name, &lines).await;
+        }
+        play(&system, setup(), async move |mut app| {
+            app.expect("Liste 0").await;
+            let (start, wall) = (processor_time(), std::time::Instant::now());
+            app.click("Offene Aufgaben");
+            app.until("the tasks", |stage| {
+                stage.outline().contains("5.000 Aufgaben")
+            })
+            .await;
+            let taken = processor_time() - start;
+            println!("5000 tasks after {taken:?}, {:?}", wall.elapsed());
+        })
+        .await;
+    });
+}
+
 /// The folder of the host: its files by path.
 #[derive(Clone, Default)]
 struct Folder(Rc<RefCell<Files>>);

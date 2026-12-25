@@ -368,7 +368,10 @@ impl Objects {
         let Some((_, application)) = best else {
             return Err(Failure::failed(texts.open_nothing(&name)));
         };
-        match components.launch(&application.id, Some(id), arguments).await {
+        match components
+            .launch(&application.id, Some(id), arguments)
+            .await
+        {
             Ok(_) => Ok(Done::new(texts.open_done(&name))),
             Err(CallError::Service(ComponentError::AlreadyRunning)) => Ok(Done::new(
                 texts.open_running(call.quote(&application.label)),

@@ -4,8 +4,8 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use synordel_action_kit::{Failure, quote};
 use synordel_action_kit::tasks::{self, Fit, Index, NOTE, Task, Wanted};
+use synordel_action_kit::{Failure, quote};
 use synordel_contracts::CallError;
 use synordel_contracts::common::{ObjectId, Origin, Property, Value};
 use synordel_contracts::content::{fetch, query_all};

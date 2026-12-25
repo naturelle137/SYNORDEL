@@ -58,6 +58,9 @@ budget = "Aufrufe"
 command = "Befehl"
 
 [column]
+note = "Notiz"
+line = "Zeile"
+task = "Aufgabe"
 name = "Name"
 kind = "Art"
 modified = "Geändert"

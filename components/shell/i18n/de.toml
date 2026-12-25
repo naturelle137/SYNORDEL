@@ -180,6 +180,7 @@ enter = "Enter"
 escape = "Esc"
 
 [keys]
+tick = "abhaken"
 run = "ausführen"
 open = "öffnen"
 show = "zeigen"

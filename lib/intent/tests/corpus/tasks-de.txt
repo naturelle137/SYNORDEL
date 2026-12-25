@@ -1,0 +1,13 @@
+# Tasks in notes (issue 39). The world of the corpus with `TASK_NOTES`.
+zeig mir alle offenen Aufgaben => task.find()
+was fehlt noch auf der Einkaufsliste => task.find(note=Einkaufsliste Balkon)
+hake Rosmarin ab => task.tick(text="Rosmarin")
+hake Rosmarin auf der Einkaufsliste ab => task.tick(note=Einkaufsliste Balkon, text="Rosmarin")
+hake Rosmarin ab und hake Basilikum ab => task.tick(text="Rosmarin"); task.tick(text="Basilikum")
+# written before the phrases were looked at again
+was ist noch offen => task.find()
+was muss ich noch erledigen => task.find()
+welche Aufgaben habe ich noch => task.find()
+was steht noch auf der Einkaufsliste => task.find(note=Einkaufsliste Balkon)
+hak den Thymian ab => task.tick(text="den Thymian")
+Rosmarin ist erledigt => task.tick(text="Rosmarin")

@@ -47,7 +47,20 @@ pub struct Achieved {
     pub value: Value,
     /// The objects of the value.
     pub objects: Vec<Rc<ObjectInfo>>,
+    /// The lines of notes of the value.
+    pub tasks: Vec<TaskHit>,
+    /// The tasks are a question: which one of them is to be ticked (`true`)
+    /// or opened again. Nothing has been changed.
+    pub choice: Option<bool>,
     pub undo: Option<Undo>,
+}
+
+/// A task as `task.find` and `task.tick` answer with it.
+#[derive(Clone, Debug)]
+pub struct TaskHit {
+    pub note: Rc<ObjectInfo>,
+    pub line: i64,
+    pub text: String,
 }
 
 impl Achieved {
@@ -228,7 +241,11 @@ impl Shell {
             // Empty: the user wants to write.
             self.open_object(note);
         }
+        let choice = plan.steps.last().filter(|step| step.action == "task.tick");
+        let choice = choice.map(|step| argument(step, "done") != Some(&Value::Bool(false)));
         Ok(Achieved {
+            tasks: self.tasks_of(&result.value).await,
+            choice,
             objects: self.objects_of(&result.value).await,
             summary: result.summary,
             value: result.value,
@@ -312,6 +329,34 @@ impl Shell {
             }
         }
         objects
+    }
+
+    async fn tasks_of(&self, value: &Value) -> Vec<TaskHit> {
+        let Value::List(values) = value else {
+            return Vec::new();
+        };
+        let mut tasks: Vec<TaskHit> = Vec::new();
+        for value in values {
+            let Value::List(row) = value else {
+                continue;
+            };
+            let [Value::Object(id), Value::Int(line), Value::Text(text)] = &row[..] else {
+                continue;
+            };
+            // The rows of one note follow each other.
+            let note = match tasks.last().filter(|last| last.note.id == *id) {
+                Some(last) => Some(last.note.clone()),
+                None => self.object(*id).await,
+            };
+            if let Some(note) = note {
+                tasks.push(TaskHit {
+                    note,
+                    line: *line,
+                    text: text.clone(),
+                });
+            }
+        }
+        tasks
     }
 
     /// Report about a plan whose effect is visible on the desktop.

@@ -36,7 +36,9 @@ pub struct Line {
 pub fn line_of(line: &str) -> Option<Line> {
     let indent = line.len() - line.trim_start_matches([' ', '\t']).len();
     let rest = &line[indent..];
-    let item = rest.strip_prefix("- ").or_else(|| rest.strip_prefix("* "))?;
+    let item = rest
+        .strip_prefix("- ")
+        .or_else(|| rest.strip_prefix("* "))?;
     let done = match item.get(..3)? {
         "[ ]" => false,
         "[x]" | "[X]" => true,
@@ -308,7 +310,8 @@ impl Wanted {
         if self.0.iter().all(|word| own.contains(word)) {
             return Some(Fit::Words);
         }
-        let part = |word: &String| word.chars().count() >= 3 && own.iter().any(|o| o.contains(word));
+        let part =
+            |word: &String| word.chars().count() >= 3 && own.iter().any(|o| o.contains(word));
         self.0.iter().all(part).then_some(Fit::Part)
     }
 }
@@ -318,7 +321,8 @@ mod tests {
     use super::*;
     use alloc::vec;
 
-    const TEXT: &str = "# Liste\n- [ ] Milch\n  * [x] Brot\n- [ ]\nText - [ ] nein\n- [ ] Äpfel\r\n";
+    const TEXT: &str =
+        "# Liste\n- [ ] Milch\n  * [x] Brot\n- [ ]\nText - [ ] nein\n- [ ] Äpfel\r\n";
 
     #[test]
     fn tasks_of_a_text() {

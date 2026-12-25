@@ -97,7 +97,8 @@ pub fn transplant(base: &str, theirs: &str, ours: &str) -> Option<String> {
             continue;
         }
         let (was, is) = (line_of(old)?, line_of(new)?);
-        let around = |line: &str, sign: usize| (line[..sign].len(), line.get(sign + 1..).map(String::from));
+        let around =
+            |line: &str, sign: usize| (line[..sign].len(), line.get(sign + 1..).map(String::from));
         if was.done == is.done || around(old, was.sign) != around(new, is.sign) {
             return None;
         }
@@ -127,7 +128,9 @@ pub fn transplant(base: &str, theirs: &str, ours: &str) -> Option<String> {
                 fits.next().is_none().then_some(first)?
             }
         };
-        let line = mine.get(found).filter(|line| same(line) && words(line) != Some(true))?;
+        let line = mine
+            .get(found)
+            .filter(|line| same(line) && words(line) != Some(true))?;
         let task = line_of(line)?;
         let sign = if done { "x" } else { " " };
         out[found] = [&line[..task.sign], sign, &line[task.sign + 1..]].concat();
@@ -247,7 +250,10 @@ mod tests {
             join("neu\nnoch\na\n- [ ] Milch\n- [ ] Brot\nc").unwrap(),
             "neu\nnoch\na\n- [x] Milch\n- [ ] Brot\nc"
         );
-        assert_eq!(merge(base, ticked, "a\n- [ ] Milch\n- [ ] Brot\nC").unwrap(), "a\n- [x] Milch\n- [ ] Brot\nC");
+        assert_eq!(
+            merge(base, ticked, "a\n- [ ] Milch\n- [ ] Brot\nC").unwrap(),
+            "a\n- [x] Milch\n- [ ] Brot\nC"
+        );
         // The ticked task is another one now, or gone: the user is asked.
         assert_eq!(join("a\n- [ ] Mehl\n- [ ] Brot\nc"), None);
         assert_eq!(join("a\n- [ ] Brot\nc"), None);

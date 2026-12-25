@@ -58,6 +58,9 @@ budget = "Calls"
 command = "Command"
 
 [column]
+note = "Note"
+line = "Line"
+task = "Task"
 name = "Name"
 kind = "Kind"
 modified = "Modified"

@@ -864,6 +864,7 @@ name = "synordel-object-space"
 version = "0.1.0"
 dependencies = [
  "png",
+ "synordel-action-kit",
  "synordel-appkit",
  "synordel-decoder-png",
  "synordel-i18n",
