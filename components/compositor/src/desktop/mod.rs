@@ -20,6 +20,7 @@ mod surface;
 mod texts;
 
 pub use manage::{from_contract, to_contract};
+pub use compose::PointerImage;
 pub use picture::{Format, Source};
 pub use snap::{Placement, Snap};
 pub use surface::{Id, Owner};
@@ -126,6 +127,8 @@ pub struct Desktop {
     cursors: cursor::Cursors,
     /// Cursor as it is on screen.
     cursor: Option<(CursorShape, Rect)>,
+    /// The display draws the pointer; it is not part of the picture.
+    hardware_cursor: bool,
     /// Place for a dragged window as it is on screen.
     place: Option<Rect>,
     /// Something wants a frame besides `damage`: a commit without visible
@@ -168,6 +171,7 @@ impl Desktop {
             ghosts: Vec::new(),
             cursors: cursor::Cursors::default(),
             cursor: None,
+            hardware_cursor: false,
             place: None,
             pending: false,
             started: false,

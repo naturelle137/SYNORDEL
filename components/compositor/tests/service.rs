@@ -30,6 +30,15 @@ struct Screen {
     changed: Notify,
     events: RefCell<Option<display::EventSender>>,
     task: RefCell<Option<exec::JoinHandle<()>>>,
+    /// Number of the buffer that `buffer` maps.
+    current: Cell<u32>,
+    detached: Cell<u32>,
+    connections: Cell<u32>,
+    /// The driver is not there: connections end at once.
+    absent: Cell<bool>,
+    /// Takes a pointer: its size, hot spot and position.
+    hardware_pointer: Cell<bool>,
+    pointer: Cell<((u32, u32), (u32, u32), (u32, u32))>,
 }
 
 struct Server(Rc<Screen>);
@@ -63,7 +72,8 @@ impl display::Server for Server {
             .buffer
             .replace(Some(buffer.map(Access::Read).unwrap()));
         self.0.pixels.replace(vec![0; (width * height) as usize]);
-        Ok(1)
+        self.0.current.set(self.0.current.get() + 1);
+        Ok(self.0.current.get())
     }
 
     async fn present(
@@ -72,7 +82,7 @@ impl display::Server for Server {
         buffer: u32,
         damage: Vec<Rect>,
     ) -> Result<(), DisplayError> {
-        assert_eq!(buffer, 1);
+        assert_eq!(buffer, self.0.current.get());
         let screen = &self.0;
         let mode = screen.mode.get();
         let stride = (mode.width * 4).next_multiple_of(64) as usize / 4;
@@ -94,6 +104,38 @@ impl display::Server for Server {
         screen.changed.notify_all();
         Ok(())
     }
+
+    async fn detach_buffer(&self, _: &display::Context, buffer: u32) -> Result<(), DisplayError> {
+        assert!(buffer <= self.0.current.get());
+        self.0.detached.set(self.0.detached.get() + 1);
+        Ok(())
+    }
+
+    async fn set_cursor(
+        &self,
+        _: &display::Context,
+        image: Memory,
+        width: u32,
+        height: u32,
+        hot_x: u32,
+        hot_y: u32,
+    ) -> Result<(), DisplayError> {
+        if !self.0.hardware_pointer.get() {
+            return Err(DisplayError::Unsupported);
+        }
+        let mut pixels = vec![0; (width * height * 4) as usize];
+        image.read(0, &mut pixels).unwrap();
+        let (_, _, position) = self.0.pointer.get();
+        self.0.pointer.set(((width, height), (hot_x, hot_y), position));
+        self.0.changed.notify_all();
+        Ok(())
+    }
+
+    async fn move_cursor(&self, _: &display::Context, x: u32, y: u32) {
+        let (size, hot, _) = self.0.pointer.get();
+        self.0.pointer.set((size, hot, (x, y)));
+        self.0.changed.notify_all();
+    }
 }
 
 impl Screen {
@@ -111,10 +153,20 @@ impl Screen {
             changed: Notify::new(),
             events: RefCell::default(),
             task: RefCell::default(),
+            current: Cell::new(0),
+            detached: Cell::new(0),
+            connections: Cell::new(0),
+            absent: Cell::new(false),
+            hardware_pointer: Cell::new(false),
+            pointer: Cell::default(),
         })
     }
 
     fn connect(self: &Rc<Self>, channel: Channel) {
+        if self.absent.get() {
+            return;
+        }
+        self.connections.set(self.connections.get() + 1);
         let connection = Connection::<Display>::from(channel);
         self.events.replace(Some(connection.events()));
         let server = Server(self.clone());
@@ -151,7 +203,11 @@ struct Machine {
 }
 
 async fn start() -> Machine {
-    let screen = Screen::new(800, 600);
+    start_with(Screen::new(800, 600), None).await
+}
+
+/// `driver`: the display of a driver of its own, besides that of the firmware.
+async fn start_with(screen: Rc<Screen>, driver: Option<Rc<Screen>>) -> Machine {
     let mut builder = Builder::new();
     for name in ["inter-regular", "inter-medium"] {
         let path = format!(
@@ -166,8 +222,11 @@ async fn start() -> Machine {
             .argument(&format!("font/{name}.size"), Value::Int(data.len() as i64));
     }
     let display = screen.clone();
+    builder = builder.connection("display", move |channel| display.connect(channel));
+    if let Some(driver) = driver {
+        builder = builder.connection("display-virtio", move |channel| driver.connect(channel));
+    }
     let compositor = builder
-        .connection("display", move |channel| display.connect(channel))
         .spawn("compositor", synordel_compositor::run);
     compositor.ready().await;
     Machine { screen, compositor }
@@ -405,6 +464,106 @@ fn survives_the_display() {
         let mut background = Board::new(background.surface).await;
         background.show(0xff66_7788).await.unwrap();
         assert_eq!(screen.at(999, 499), 0x66_7788);
+    });
+}
+
+fn mode(width: u32, height: u32) -> Mode {
+    Mode {
+        width,
+        height,
+        refresh_millihertz: 0,
+    }
+}
+
+/// A component that draws every size it is told.
+async fn follow(mut board: Board, color: u32) {
+    let mut events = board.surface.events();
+    while let Some(event) = events.next().await {
+        if let surface::Event::Configure { state } = event
+            && state.size != board.size
+        {
+            board = Board::new(board.surface).await;
+            board.show(color).await.unwrap();
+        }
+    }
+}
+
+#[test]
+fn a_new_size_keeps_the_connection_and_shows_no_half_picture() {
+    block_on(async {
+        let driver = Screen::new(800, 600);
+        let firmware = Screen::new(640, 480);
+        let machine = start_with(firmware.clone(), Some(driver.clone())).await;
+        let (_shell, background) = machine.background(0xff11_2233).await;
+        let follower = exec::spawn(follow(background, 0xff44_5566));
+        assert_eq!(firmware.presented.get(), 0, "the driver is preferred");
+
+        let shown = driver.presented.get();
+        let sender = driver.events.borrow().clone().unwrap();
+        sender.preferred_mode(mode(1000, 700)).unwrap();
+        driver
+            .until("the new size", |screen| {
+                screen.presented.get() > shown && screen.mode.get().width == 1000
+            })
+            .await;
+        // The first picture of the new size is complete.
+        assert_eq!(driver.at(999, 699), 0x44_5566);
+        assert_eq!(driver.at(10, 10), 0x44_5566);
+        assert_eq!(driver.connections.get(), 1);
+        assert_eq!(driver.detached.get(), 1);
+        follower.cancel();
+    });
+}
+
+#[test]
+fn the_firmware_takes_over_until_the_driver_is_back() {
+    block_on(async {
+        let driver = Screen::new(1000, 700);
+        let firmware = Screen::new(800, 600);
+        let machine = start_with(firmware.clone(), Some(driver.clone())).await;
+        let (_shell, background) = machine.background(0xff11_2233).await;
+        let follower = exec::spawn(follow(background, 0xff11_2233));
+
+        driver.absent.set(true);
+        driver.crash();
+        driver.pixels.borrow_mut().fill(0);
+        firmware
+            .until("the desktop", |screen| {
+                screen.presented.get() > 0 && screen.at(799, 599) == 0x11_2233
+            })
+            .await;
+        // The driver is started again and the compositor connects to it.
+        driver.absent.set(false);
+        driver
+            .until("the desktop again", |screen| {
+                screen.connections.get() == 2 && screen.at(999, 699) == 0x11_2233
+            })
+            .await;
+        follower.cancel();
+    });
+}
+
+#[test]
+fn a_display_with_a_pointer_draws_it_itself() {
+    block_on(async {
+        let driver = Screen::new(800, 600);
+        driver.hardware_pointer.set(true);
+        let machine = start_with(Screen::new(640, 480), Some(driver.clone())).await;
+        let (_shell, _background) = machine.background(0xff11_2233).await;
+        let input = machine.compositor.connect::<Sink>().unwrap();
+        input.pointer_absolute(32768, 32768).unwrap();
+        driver
+            .until("a pointer", |screen| {
+                let ((width, _), _, position) = screen.pointer.get();
+                width > 0 && position == (400, 300)
+            })
+            .await;
+        let ((width, height), hot, _) = driver.pointer.get();
+        assert!(width <= 64 && height <= 64 && hot.0 < width && hot.1 < height);
+        // Nothing of it is in the picture.
+        for (x, y) in [(400, 300), (402, 305), (405, 308)] {
+            assert_eq!(driver.at(x, y), 0x11_2233);
+        }
     });
 }
 

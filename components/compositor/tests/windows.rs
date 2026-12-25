@@ -992,6 +992,53 @@ fn scale_and_display() {
     assert!(area.contains_rect(&stage.frame_of(id)) || stage.frame_of(id).x < 640);
 }
 
+#[test]
+fn a_smaller_display_keeps_windows_in_reach_and_a_larger_one_gives_back_their_places() {
+    let mut stage = Stage::with_shell();
+    let resize = |stage: &mut Stage, width: u32, height: u32| {
+        stage.size = (width, height);
+        stage.screen = vec![0; (width * height) as usize];
+        stage.act(|desktop| desktop.resize(width, height));
+        stage.settle();
+    };
+    let start = stage.size;
+    let free = stage.window("Frei", 300, 200);
+    let full = stage.window("Voll", 300, 200);
+    let dialog = stage.window_of(3, "Frage", 200, 120, SurfaceRole::Dialog);
+    // At the lower right, where a smaller display ends first.
+    let from = stage.frame_of(free);
+    stage.drag((from.x + 20, from.y + 10), (from.x + 520, from.y + 340));
+    stage.settle();
+    stage.act(|desktop| desktop.maximize(full.into(), true)).unwrap();
+    stage.settle();
+    let before = [free, full, dialog].map(|id| stage.frame_of(id));
+
+    for _ in 0..2 {
+        resize(&mut stage, 640, 480);
+        stage.check("a smaller display");
+        let screen = Rect::new(0, 0, 640, 480);
+        for id in [free, full, dialog] {
+            let frame = stage.frame_of(id);
+            let title = Rect::new(frame.x, frame.y, frame.w, 8);
+            assert!(!title.intersect(&screen).is_empty(), "{frame:?}");
+            assert!(frame.w <= 640 && frame.h <= 480, "{frame:?}");
+        }
+        resize(&mut stage, start.0, start.1);
+        stage.check("the former size");
+        assert_eq!([free, full, dialog].map(|id| stage.frame_of(id)), before);
+    }
+    // What the user moves meanwhile is where it belongs now.
+    resize(&mut stage, 640, 480);
+    stage.act(|desktop| desktop.maximize(full.into(), false)).unwrap();
+    stage.settle();
+    let from = stage.frame_of(free);
+    stage.drag((from.x + 20, from.y + 10), (from.x - 40, from.y - 30));
+    stage.settle();
+    let moved = stage.frame_of(free);
+    resize(&mut stage, start.0, start.1);
+    assert_eq!((stage.frame_of(free).x, stage.frame_of(free).y), (moved.x, moved.y));
+}
+
 struct Nothing;
 
 impl Source for Nothing {

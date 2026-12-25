@@ -24,7 +24,6 @@ use synordel_rt::{Startup, exec, warn};
 use synordel_ui::Fonts;
 
 use crate::desktop::{Desktop, Effect, Id, Owner};
-use output::Output;
 
 /// Pictures nobody sees are answered this seldom, so that their components
 /// rest.
@@ -224,8 +223,11 @@ impl contract::Server for Windows {
 
 /// Serves all contracts until the component has to finish.
 pub async fn run(startup: Startup, fonts: Fonts) -> Result<(), synordel_rt::ConnectError> {
-    let display = startup.service("display");
-    let mut output = Output::open(&display).await?;
+    let screens = output::Screens {
+        preferred: startup.service("display-virtio"),
+        firmware: startup.service("display"),
+    };
+    let mut output = screens.open().await?;
     let (width, height) = output.size();
     let mut desktop = Desktop::new(fonts, width, height, now());
     // See `key-repeat-floor` in `docs/contracts.md`.
@@ -239,14 +241,17 @@ pub async fn run(startup: Startup, fonts: Fonts) -> Result<(), synordel_rt::Conn
     let pictures = shared.clone();
     exec::spawn(async move {
         loop {
-            output.show(&pictures).await;
-            output = match Output::open(&display).await {
-                Ok(output) => output,
-                Err(error) => {
-                    // Only if the manifest does not grant it any more.
-                    warn!("no display: {error}");
-                    return;
-                }
+            let next = output.show(&pictures, &screens).await;
+            output = match next {
+                Some(better) => better,
+                None => match screens.open().await {
+                    Ok(output) => output,
+                    Err(error) => {
+                        // Only if the manifest does not grant it any more.
+                        warn!("no display: {error}");
+                        return;
+                    }
+                },
             };
         }
     });

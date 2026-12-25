@@ -102,6 +102,24 @@ impl display::Server for Shown {
         screen.changed.notify_all();
         Ok(())
     }
+
+    async fn detach_buffer(&self, _: &display::Context, _: u32) -> Result<(), DisplayError> {
+        Ok(())
+    }
+
+    async fn set_cursor(
+        &self,
+        _: &display::Context,
+        _: Memory,
+        _: u32,
+        _: u32,
+        _: u32,
+        _: u32,
+    ) -> Result<(), DisplayError> {
+        Err(DisplayError::Unsupported)
+    }
+
+    async fn move_cursor(&self, _: &display::Context, _: u32, _: u32) {}
 }
 
 impl Screen {

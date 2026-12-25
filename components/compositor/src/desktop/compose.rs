@@ -31,6 +31,18 @@ enum Item {
     Cursor(CursorShape),
 }
 
+/// The pointer as a display draws it itself.
+pub struct PointerImage<'a> {
+    pub shape: CursorShape,
+    /// Scale it is drawn for; with `shape` it names the image.
+    pub percent: u32,
+    /// Premultiplied pixels.
+    pub image: &'a Image,
+    /// The point that points, from the corner of the image.
+    pub hot: (u32, u32),
+    pub position: (u32, u32),
+}
+
 /// An item with the area it can change.
 struct Layered {
     item: Item,
@@ -102,11 +114,37 @@ impl Desktop {
             None
         };
         if next != self.cursor {
-            for (_, rect) in [self.cursor, next].into_iter().flatten() {
-                self.add_damage(rect);
+            if !self.hardware_cursor {
+                for (_, rect) in [self.cursor, next].into_iter().flatten() {
+                    self.add_damage(rect);
+                }
             }
             self.cursor = next;
         }
+    }
+
+    /// Whether the display draws the pointer from now on.
+    pub fn set_hardware_cursor(&mut self, hardware: bool) {
+        if hardware != self.hardware_cursor {
+            self.hardware_cursor = hardware;
+            if let Some((_, rect)) = self.cursor {
+                self.add_damage(rect);
+            }
+        }
+    }
+
+    /// The pointer that is visible after the last frame.
+    pub fn pointer_image(&self) -> Option<PointerImage<'_>> {
+        let (shape, rect) = self.cursor?;
+        let cursor = self.cursors.find(shape, self.metrics.scale)?;
+        let (x, y) = (self.pointer.x, self.pointer.y);
+        Some(PointerImage {
+            shape,
+            percent: self.metrics.scale.percent(),
+            image: &cursor.image,
+            hot: ((x - rect.x).max(0) as u32, (y - rect.y).max(0) as u32),
+            position: (x.max(0) as u32, y.max(0) as u32),
+        })
     }
 
     /// Everything visible from bottom to top.
@@ -180,7 +218,8 @@ impl Desktop {
         if leaving {
             items.extend(ghosts(true));
         }
-        if let Some((shape, rect)) = self.cursor.filter(|_| cursor) {
+        let drawn = cursor && !self.hardware_cursor;
+        if let Some((shape, rect)) = self.cursor.filter(|_| drawn) {
             items.push(Layered {
                 item: Item::Cursor(shape),
                 rect,
