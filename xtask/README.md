@@ -21,9 +21,20 @@ parallel use different target directories; machines never share files.
 cargo xtask shot -c 'wait-line "desktop ready"; key ctrl+space; type "Notiz"; settle; screenshot intent'
 ```
 
+The window of `run` is SDL, GTK where QEMU has no SDL (`--display`). Only the
+SDL window can be made smaller again: GTK with `zoom-to-fit=off` keeps the
+size of the guest's picture as its minimum, and with scaling it would not take
+the size asked for at the start. QEMU tells the guest about a new window size
+after 1 s without a further one.
+
 `--share DIR` (`run` and `shot`) lets the guest import the files of a folder;
 it is left out if QEMU has no `virtio-9p-pci`. A script that begins with
 `#! share` gets an empty one and fills it with `put` steps.
+
+The machine has a `virtio-vga` (plain VGA if QEMU has none, or with
+`#! plain-vga`). The step `resize WxH` changes the size of its window over the
+VNC socket of the machine, as a viewer would, and fails if the desktop takes
+more than 100 ms to have it, measured in the guest.
 
 `--live` plays steps from standard input after the script: look at a picture,
 decide, send the next line. Each line is answered with `ok` or `error: …`.

@@ -1,0 +1,41 @@
+# The desktop follows the size of the window: every size is there within
+# 100 ms, windows stay in reach on a smaller screen and are back on a larger
+# one, and a restarted driver takes the screen over again.
+wait-line "synordel: desktop ready" 60s
+settle
+key esc
+settle
+key ctrl+space
+type "starte konsole"
+key enter
+wait-line "synordel: ready console"
+wait 700ms
+drag 600 110 900 330
+wait 500ms
+screenshot 1-before
+resize 1024x700
+settle
+screenshot 2-small
+resize 2560x1440
+settle
+screenshot 3-large
+# Odd sizes, and many after another as while the edge is dragged.
+resize 1001x703
+resize 1100x740
+resize 1600x1000
+settle
+screenshot 4-full
+resize 1280x800
+settle
+screenshot 5-before-again
+# The console is in front and has the keyboard.
+type "component.restart display-virtio"
+key enter
+wait 700ms
+key tab
+key enter
+wait-line "synordel: ready display-virtio" 30s
+wait 2s
+resize 1440x900
+settle
+screenshot 6-restarted

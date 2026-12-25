@@ -30,6 +30,12 @@ provider = "display"
 contract = "synordel.device.Display"
 
 [[component.grant]]
+name = "display-virtio"
+kind = "service"
+provider = "display-virtio"
+contract = "synordel.device.Display"
+
+[[component.grant]]
 name = "bus"
 kind = "service"
 provider = "pci"

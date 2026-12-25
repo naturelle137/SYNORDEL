@@ -11,6 +11,7 @@ use core::cell::{Cell, RefCell};
 use synordel_contracts::common::{ObjectId, Property};
 use synordel_contracts::components::components::{self, ComponentError, Info, State, System};
 use synordel_contracts::components::{self as contract, components::GrantInfo};
+use synordel_contracts::display::Display;
 use synordel_contracts::manifest::{GrantKind, Manifest};
 use synordel_contracts::pci::PciBus;
 use synordel_contracts::startup::host::HostError;
@@ -297,7 +298,12 @@ impl Manager {
             if let Some(chosen) = chosen {
                 match deliver(chosen, client, contract) {
                     Ok(channel) => {
-                        if provider.has_grant(GrantKind::Framebuffer) {
+                        if provider
+                            .spec
+                            .provides
+                            .iter()
+                            .any(|name| name == Display::NAME)
+                        {
                             self.screen_taken.set(true);
                             self.changed.notify_all();
                         }

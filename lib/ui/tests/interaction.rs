@@ -867,6 +867,24 @@ fn the_application_learns_how_far_the_field_has_moved() {
     assert!(s.app().pan.1 < 0, "{:?}", s.app().pan);
 }
 
+#[test]
+fn a_field_that_grows_again_shows_its_tiles_at_their_places() {
+    let mut s = board(vec![(1, 80, 80, 240, 56), (2, 80, 560, 240, 56)]);
+    let size = |s: &mut Stage<Board>, width, height| {
+        s.configure(|surface| (surface.width, surface.height) = (width, height));
+        s.rest();
+    };
+    size(&mut s, 960, 320);
+    s.move_to(600, 100);
+    s.wheel(-3);
+    s.rest();
+    assert!(s.app().pan.1 < 0, "{:?}", s.app().pan);
+    size(&mut s, 960, 640);
+    // The application hears of it with the next input.
+    s.move_to(601, 100);
+    assert_eq!(s.app().pan, (0, 0));
+}
+
 /// Moving, resizing and scrolling among a hundred tiles shapes no text anew.
 #[test]
 fn many_large_tiles_are_not_laid_out_again() {
