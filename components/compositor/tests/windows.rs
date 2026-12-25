@@ -7,7 +7,7 @@ use synordel_compositor::desktop::{Desktop, Format, Snap, Source};
 use synordel_contracts::common::Size;
 use synordel_contracts::compositor::SurfaceRole;
 use synordel_contracts::compositor::shell_control::{Edge, Layer, ShellError};
-use synordel_contracts::compositor::surface::{PointerKind, SurfaceError};
+use synordel_contracts::compositor::surface::{PointerEvent, PointerKind, SurfaceError};
 use synordel_gfx::Rect;
 use synordel_keymap::usage::*;
 
@@ -1249,4 +1249,45 @@ fn repetition_follows_the_settings() {
     stage.wait(270);
     assert_eq!(stage.typed(window), "aaa");
     stage.act(|desktop| desktop.key(A, false));
+}
+
+#[test]
+fn a_display_is_above_overlays_and_takes_nothing() {
+    let mut stage = Stage::with_shell();
+    let window = stage.window("Fenster", 300, 200);
+    // The display exists first: the order comes from the kind.
+    let display = stage.layer(Layer::Display, Edge::Center, 280, 64);
+    let notice = stage.layer(Layer::Notice, Edge::Center, 280, 64);
+    let overlay = stage.layer(Layer::Overlay, Edge::Fill, 0, 0);
+    stage
+        .act(|desktop| desktop.set_layer_visible(overlay, true))
+        .unwrap();
+    stage.settle();
+    let area = stage.desktop.content(display).unwrap();
+    let (x, y) = (area.x + area.w / 2, area.y + area.h / 2);
+    let at = (y * 1000 + x) as usize;
+    let seen = |stage: &mut Stage| stage.whole()[at];
+    for (layer, color) in [(display, 0x00ff_0000), (notice, 0x0000_ff00)] {
+        stage.change(layer, Rect::new(0, 0, 280, 64), 0xff00_0000 | color);
+    }
+    stage.settle();
+    assert_eq!(seen(&mut stage) & 0x00ff_ffff, 0x00ff_0000);
+    // Without the display, the overlay covers the notice as before.
+    stage
+        .act(|desktop| desktop.set_layer_visible(display, false))
+        .unwrap();
+    stage.settle();
+    assert_ne!(seen(&mut stage) & 0x00ff_ffff, 0x0000_ff00);
+    stage
+        .act(|desktop| desktop.set_layer_visible(display, true))
+        .unwrap();
+    stage.settle();
+    assert_eq!(stage.focused(), Some(overlay));
+    stage.click(x, y);
+    assert!(stage.clients[&display].pointer.is_empty());
+    let down = |event: &PointerEvent| event.kind == PointerKind::Down;
+    assert!(stage.clients[&overlay].pointer.iter().any(down));
+    assert_eq!(stage.clients[&overlay].close, 0);
+    assert_eq!(stage.focused(), Some(overlay));
+    assert!(stage.window_info(window).focused);
 }

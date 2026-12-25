@@ -26,6 +26,11 @@ const WAITING_KEYS: usize = 64;
 /// Whoever has typed text within this time goes on typing.
 const TYPING: Duration = Duration::from_secs(1);
 const F10: u16 = 0x43;
+/// Volume keys of the page "Keyboard/Keypad"; the input driver translates
+/// those of the consumer page to these.
+const MUTE: u16 = 0x7f;
+const VOLUME_UP: u16 = 0x80;
+const VOLUME_DOWN: u16 = 0x81;
 const MENU: u16 = 0x65;
 /// Steps of placing with the arrow keys, logical pixels; with Ctrl one pixel.
 const PLACE_STEP: i32 = 16;
@@ -123,6 +128,15 @@ impl Desktop {
         self.keys.super_alone = is_super && !modifiers.control && !modifiers.alt;
         if self.keys.placing.is_some() {
             self.place_with(usage, modifiers);
+            return;
+        }
+        // Wherever the keyboard is: the volume is the desktop's.
+        if let Some(name) = volume_shortcut(usage) {
+            self.keys.repeat = (usage != MUTE).then(|| Repeat {
+                usage,
+                next: self.now + self.keys.repeat_delay.max(self.keys.repeat_floor),
+            });
+            self.announce(name, false);
             return;
         }
         if self.shortcut(&stroke, modifiers) {
@@ -296,8 +310,12 @@ impl Desktop {
             // After a pause of this component keys do not pile up.
             repeat.next = (repeat.next + period).max(now);
             let usage = repeat.usage;
-            let stroke = self.keys.keyboard.repeat(usage);
-            self.deliver(usage, stroke, true);
+            if let Some(name) = volume_shortcut(usage) {
+                self.announce(name, false);
+            } else {
+                let stroke = self.keys.keyboard.repeat(usage);
+                self.deliver(usage, stroke, true);
+            }
         }
     }
 
@@ -553,5 +571,14 @@ fn means_paste(stroke: &Stroke, modifiers: Modifiers, turned: bool) -> bool {
         usage::INSERT => modifiers.shift,
         usage::ENTER | usage::PAD_ENTER | usage::SPACE => turned,
         _ => modifiers.control && !modifiers.alt && stroke.text.eq_ignore_ascii_case("v"),
+    }
+}
+
+fn volume_shortcut(usage: u16) -> Option<&'static str> {
+    match usage {
+        MUTE => Some("volume-mute"),
+        VOLUME_UP => Some("volume-up"),
+        VOLUME_DOWN => Some("volume-down"),
+        _ => None,
     }
 }

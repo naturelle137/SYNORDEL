@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use crate::clock::Clock;
 use crate::image::{self, DataOptions};
 use crate::peer::Cable;
-use crate::qemu::{Accel, Display, Machine, Network, Running};
+use crate::qemu::{Accel, Display, Machine, Network, Running, Sound};
 use crate::qmp::Qmp;
 use crate::{compile, paths, qemu};
 
@@ -70,6 +70,8 @@ pub struct Options {
     pub memory_mib: u32,
     /// Further devices, see `Machine::devices`.
     pub devices: Vec<String>,
+    /// A machine without a sound device; otherwise what it plays is recorded.
+    pub without_sound: bool,
     /// A network adapter wired to a simulated network whose clock is ahead by
     /// this many seconds; `None`: no adapter.
     pub network: Option<i64>,
@@ -93,6 +95,7 @@ impl Options {
             cpus: 4,
             memory_mib: 2048,
             devices: Vec::new(),
+            without_sound: false,
             network: None,
             share: None,
         }
@@ -178,6 +181,10 @@ impl Session {
             File::create(&path)?.set_len(size << 20)?;
             disks.push((path, properties.clone()));
         }
+        let sound = match options.without_sound {
+            true => Sound::Absent,
+            false => Sound::Recorded(directory.join("sound.wav")),
+        };
         let cable = options
             .network
             .map(|ahead| {
@@ -190,6 +197,7 @@ impl Session {
             network: cable
                 .as_ref()
                 .map(|cable| Network::Peer(cable.socket().to_owned())),
+            sound,
             flushes: false,
             directory,
             system,
@@ -284,6 +292,30 @@ impl Session {
     /// Time of the machine since it was switched on.
     pub fn now(&mut self) -> Duration {
         self.clock.now()
+    }
+
+    /// Samples of both channels that have been played since the machine was
+    /// switched on. Empty without a device.
+    pub fn recording(&self) -> Result<Vec<i16>> {
+        /// Header of the file, whose sizes are written only at the end.
+        const HEADER: usize = 44;
+        let Sound::Recorded(path) = &self.machine.sound else {
+            return Ok(Vec::new());
+        };
+        // QEMU creates it a moment after its start.
+        let data = fs::read(path).unwrap_or_default();
+        let (samples, _) = data.get(HEADER..).unwrap_or_default().as_chunks::<2>();
+        Ok(samples.iter().map(|s| i16::from_le_bytes(*s)).collect())
+    }
+
+    /// Keeps the recording, which would go with the working directory.
+    pub fn keep_recording(&self, path: &Path) -> Result<()> {
+        if let Sound::Recorded(recorded) = &self.machine.sound
+            && recorded.exists()
+        {
+            fs::copy(recorded, path)?;
+        }
+        Ok(())
     }
 
     /// Disk the machine was started from, with all changes made so far.

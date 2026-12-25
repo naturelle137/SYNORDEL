@@ -52,6 +52,19 @@ label = "Zeitzone"
 description = "Für Uhr, Datumsangaben und Wörter wie „heute“."
 central_europe = "Mitteleuropa (Berlin, Wien, Zürich)"
 utc = "Weltzeit (UTC)"
+[volume]
+label = "Lautstärke"
+description = "Wie laut alles ist. Die Lautstärketasten ändern sie überall."
+[muted]
+label = "Stumm"
+description = "Nichts ist zu hören, die Lautstärke bleibt gemerkt."
+[sounds]
+label = "Systemtöne"
+description = "Kurze Töne bei Hinweisen, Ablehnungen und erledigten Aufgaben."
+[component_volume]
+label = "Lautstärke eines Programms"
+description = "Anteil an der gesamten Lautstärke."
+
 [network]
 label = "Netzwerk"
 description = "Aus heißt: Es verlässt kein Datenpaket den Rechner."

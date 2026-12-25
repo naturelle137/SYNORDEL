@@ -71,7 +71,7 @@ impl Shell {
             .await;
     }
 
-    fn take_components(&self, list: Vec<Info>) {
+    fn take_components(self: &Rc<Self>, list: Vec<Info>) {
         let before = self.state.borrow().components.clone();
         let found = incidents(&before, &list);
         let is_new = |a: &Info, b: &Info| {
@@ -90,7 +90,7 @@ impl Shell {
         }
     }
 
-    fn report_incident(&self, incident: &Incident) {
+    fn report_incident(self: &Rc<Self>, incident: &Incident) {
         let is_watched = {
             let state = self.state.borrow();
             state
@@ -152,7 +152,7 @@ impl Shell {
 
     /// Says once that nothing survives the end of the machine, or that the
     /// disk is failing.
-    pub(crate) fn warn_medium(&self) {
+    pub(crate) fn warn_medium(self: &Rc<Self>) {
         let medium = self.state.borrow().medium.clone();
         let Some(medium) = medium else {
             return;

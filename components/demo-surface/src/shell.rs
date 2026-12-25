@@ -32,6 +32,7 @@ async fn layer(
         Layer::Panel => "bar",
         Layer::Overlay => "overlay",
         Layer::Notice => "notice",
+        Layer::Display => "display",
     };
     let board = Board::new(name, made.surface.into_client(), font).await?;
     Ok((made.id, board))

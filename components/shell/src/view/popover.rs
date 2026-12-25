@@ -11,7 +11,7 @@ use synordel_appkit::ui::*;
 
 use super::stage::Message as Outer;
 use super::widgets::{anchored, solid};
-use super::{activity, bar, calendar, plane};
+use super::{activity, bar, calendar, plane, volume};
 use crate::health::MONITOR;
 use crate::offers::{CLOSE, CREATE, context_argument, object_argument};
 use crate::shell::Shell;
@@ -35,6 +35,7 @@ pub enum Kind {
     Keymap,
     /// The connection.
     Network,
+    Sound,
 }
 
 pub struct Popover {
@@ -59,6 +60,9 @@ pub enum Message {
     New(String),
     CloseAll(String),
     Keymap(&'static str),
+    Volume(u32),
+    Muted(bool),
+    SoundSettings,
     NetworkSettings,
 }
 
@@ -154,6 +158,16 @@ impl Popover {
                     shell.close_window(window.id);
                 }
             }
+            // The slider and the switch stay open.
+            (Message::Volume(volume), _) => {
+                shell.set_volume(volume);
+                return Task::none();
+            }
+            (Message::Muted(muted), _) => {
+                shell.set_muted(muted);
+                return Task::none();
+            }
+            (Message::SoundSettings, _) => shell.start("configuration"),
             (Message::Keymap(keymap), _) => {
                 shell.set("input.keymap", Value::Text(keymap.into()));
             }
@@ -185,6 +199,7 @@ impl Popover {
                 .into_element(),
             Kind::Calendar(shift) => plate(calendar::view(*shift, cx)),
             Kind::Activity(log) => plate(activity::view(log, state, cx)),
+            Kind::Sound => plate(volume::card(state, &t, send)),
             Kind::Keymap => {
                 let current = state.preferences.keymap.as_str();
                 Menu::new()

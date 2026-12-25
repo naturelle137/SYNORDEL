@@ -8,7 +8,7 @@
 #   program       bundle entry, default "component/<id>"
 #   label         { de, en }, for the desktop
 #   icon          name from the system icon set
-#   class         "deadline" (compositor), "interactive" (on the way from input
+#   class         "deadline" (compositor), "audio" (mixer), "interactive" (on the way from input
 #                 to picture), "normal" (default), "background"
 #   memory        limit, such as "64 MiB"; its use is an error of the component
 #   restart       "always": again after every end, with growing pauses; after
@@ -160,6 +160,29 @@ kind = "service"
 provider = "compositor"
 contract = "synordel.input.Sink"
 description = { de = "Tasten und Zeiger an die Fensterverwaltung melden", en = "Report keys and pointer to the compositor" }
+
+[[component.grant]]
+name = "log"
+kind = "authority"
+rights = ["log"]
+description = { de = "Ins Systemprotokoll schreiben", en = "Write to the system log" }
+
+[[component]]
+id = "hda"
+label = { de = "Tongerät", en = "Sound device" }
+icon = "sound"
+class = "interactive"
+# Memory for transfers belongs to the device bus.
+memory = "8 MiB"
+restart = "always"
+autostart = true
+provides = ["synordel.device.AudioOutput"]
+pci = { class = 4, subclass = 3, interface = 0 }
+
+[[component.grant]]
+name = "device"
+kind = "device"
+description = { de = "Ein Tongerät steuern", en = "Control one sound device" }
 
 [[component.grant]]
 name = "log"
@@ -480,6 +503,38 @@ kind = "authority"
 rights = ["log"]
 description = { de = "Ins Systemprotokoll schreiben", en = "Write to the system log" }
 
+[[component]]
+id = "audio"
+label = { de = "Tonmischer", en = "Sound mixer" }
+icon = "sound"
+# Short periodic work: a small budget ahead of everything that only computes.
+class = "audio"
+# A ring of 64 KiB for each stream.
+memory = "16 MiB"
+restart = "always"
+autostart = true
+provides = ["synordel.media.Audio", "synordel.media.AudioControl"]
+
+[[component.grant]]
+name = "output"
+kind = "service"
+provider = "hda"
+contract = "synordel.device.AudioOutput"
+description = { de = "Ton ausgeben", en = "Put out sound" }
+
+[[component.grant]]
+name = "settings"
+kind = "service"
+provider = "settings"
+contract = "synordel.system.Settings"
+description = { de = "Lautstärken merken", en = "Remember volumes" }
+
+[[component.grant]]
+name = "log"
+kind = "authority"
+rights = ["log"]
+description = { de = "Ins Systemprotokoll schreiben", en = "Write to the system log" }
+
 # ---- the desktop's own parts -------------------------------------------------
 
 [[component]]
@@ -549,6 +604,20 @@ kind = "service"
 provider = "decoder-png"
 contract = "synordel.media.ImageDecoder"
 description = { de = "Kleine Bilder für die Fläche entpacken lassen", en = "Have small pictures for the plane decoded" }
+
+[[component.grant]]
+name = "audio"
+kind = "service"
+provider = "audio"
+contract = "synordel.media.Audio"
+description = { de = "Hinweistöne spielen", en = "Play system sounds" }
+
+[[component.grant]]
+name = "loudness"
+kind = "service"
+provider = "audio"
+contract = "synordel.media.AudioControl"
+description = { de = "Lautstärke zeigen und ändern", en = "Show and change the volume" }
 
 [[component.grant]]
 name = "network"
@@ -1022,6 +1091,13 @@ kind = "service"
 provider = "init"
 contract = "synordel.system.Components"
 description = { de = "Version, Prozessor und Speicher ansehen", en = "See version, processor and memory" }
+
+[[component.grant]]
+name = "loudness"
+kind = "service"
+provider = "audio"
+contract = "synordel.media.AudioControl"
+description = { de = "Lautstärken ändern und Hinweistöne probehören", en = "Change volumes and try out system sounds" }
 
 [[component.grant]]
 name = "network"

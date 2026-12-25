@@ -11,6 +11,7 @@ mod paths;
 mod peer;
 mod qemu;
 mod qmp;
+mod recording;
 mod run;
 mod session;
 mod shot;

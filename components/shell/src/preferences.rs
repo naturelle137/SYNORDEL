@@ -51,6 +51,7 @@ impl Preferences {
             ("desktop.start_view", Value::Text(view)) => {
                 self.start_objects = view == "object-space"
             }
+            ("sound.system", Value::Bool(on)) => self.system_sounds = *on,
             _ => return false,
         }
         true
@@ -207,6 +208,8 @@ mod tests {
         assert!(p.apply("system.time_zone", &text("Europe/Berlin")));
         assert_eq!(p.language, "en-US");
         assert!(p.apply("general.name", &text(" Ada ")) && p.name == "Ada");
+        assert!(!p.system_sounds);
+        assert!(p.apply("sound.system", &Value::Bool(true)) && p.system_sounds);
         assert!(!p.apply("intelligence.enabled", &Value::Bool(true)));
         // A value of another type changes nothing.
         assert!(!p.apply("appearance.motion", &text("no")) && p.motion);

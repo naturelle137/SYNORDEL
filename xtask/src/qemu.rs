@@ -36,6 +36,45 @@ pub enum Display {
     None,
 }
 
+/// Where the sound of the machine goes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Sound {
+    /// The machine has no sound device.
+    Absent,
+    /// A device whose sound goes to this QEMU audio backend.
+    Backend(String),
+    /// A device whose sound is recorded in this file, 48 kHz 16 bit stereo.
+    Recorded(PathBuf),
+}
+
+impl Sound {
+    /// The host's own sound server if this QEMU can reach one, else nowhere.
+    pub fn of_host() -> Self {
+        let help = Command::new("qemu-system-x86_64")
+            .args(["-audiodev", "help"])
+            .output()
+            .map(|output| String::from_utf8_lossy(&output.stdout).into_owned())
+            .unwrap_or_default();
+        let runtime = env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from);
+        let socket = |name: &str| runtime.as_ref().is_some_and(|dir| dir.join(name).exists());
+        let pulse = env::var_os("PULSE_SERVER").is_some() || socket("pulse/native");
+        Sound::Backend(backend(&help, socket("pipewire-0"), pulse).into())
+    }
+}
+
+/// `pipewire` or `pa` if QEMU has it and the server is there, else `none`.
+/// A backend without its server would keep the machine from starting.
+fn backend(help: &str, pipewire: bool, pulse: bool) -> &'static str {
+    let has = |name: &str| help.lines().any(|line| line.trim() == name);
+    if pipewire && has("pipewire") {
+        "pipewire"
+    } else if pulse && has("pa") {
+        "pa"
+    } else {
+        "none"
+    }
+}
+
 /// Where the network adapter of a machine leads.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Network {
@@ -74,6 +113,7 @@ pub struct Machine {
     pub exit_on_reset: bool,
     /// Further devices, as for `-device`.
     pub devices: Vec<String>,
+    pub sound: Sound,
     /// Folder of the host the guest reads through `virtio-9p-pci`; left out if
     /// this QEMU has no such device.
     pub share: Option<PathBuf>,
@@ -183,6 +223,25 @@ impl Machine {
             "-device",
             &format!("VGA,vgamem_mb=64,edid=on,xres={width},yres={height}"),
         ]);
+        let audio = match &self.sound {
+            Sound::Absent => None,
+            Sound::Backend(backend) => Some(format!("{backend},id=snd")),
+            Sound::Recorded(file) => Some(format!(
+                "wav,id=snd,path={},out.frequency=48000,out.channels=2,out.format=s16",
+                option_path(file)?
+            )),
+        };
+        if let Some(audio) = audio {
+            command.args(["-audiodev", &audio]);
+            command.args(["-device", "ich9-intel-hda"]);
+            // A recording has to hold every sample the guest played. The codec
+            // on its own timer drops some when the host is busy.
+            let timer = match self.sound {
+                Sound::Recorded(_) => ",use-timer=off",
+                _ => "",
+            };
+            command.args(["-device", &format!("hda-output,audiodev=snd{timer}")]);
+        }
         if let Some(network) = &self.network {
             let backend = match network {
                 Network::User => "user,id=net".to_owned(),
@@ -368,4 +427,21 @@ pub fn parse_size(text: &str) -> Result<(u32, u32)> {
         "640x480 to 2560x1600, width divisible by 8"
     );
     Ok((width, height))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_sound_server_at_hand_is_chosen() {
+        let host = "Available audio drivers:\nnone\nalsa\npa\npipewire\nwav\n";
+        assert_eq!(backend(host, true, true), "pipewire");
+        assert_eq!(backend(host, false, true), "pa");
+        assert_eq!(backend(host, false, false), "none");
+        assert_eq!(
+            backend("Available audio drivers:\nnone\nwav\n", true, true),
+            "none"
+        );
+    }
 }

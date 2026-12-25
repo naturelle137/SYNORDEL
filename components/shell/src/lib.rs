@@ -9,6 +9,7 @@
 //! | `session` | windows: contexts, opening, coming back after a restart |
 //! | `goal` | goals in the user's words |
 //! | `preferences`, `health`, `services` | what the shell learns from the services |
+//! | `sound` | volume, media keys, system sounds |
 //! | `previews` | pictures in the tiles of images |
 //! | `offers` | contexts as actions for everybody |
 //! | `view` | the parts themselves, one interface for each layer |
@@ -29,6 +30,7 @@ mod previews;
 mod services;
 mod session;
 mod shell;
+mod sound;
 mod state;
 mod texts;
 mod view;
@@ -46,7 +48,7 @@ use synordel_rt::time::{Instant, timeout};
 use synordel_rt::{Startup, info, warn};
 
 use shell::Shell;
-use view::{BAR, Bar, NOTICE, Notices, Plane, RAIL, Rail, Stage};
+use view::{BAR, Bar, NOTICE, Notices, Plane, RAIL, Rail, Stage, VOLUME, Volume};
 
 /// The desktop appears without objects if the store does not answer.
 const PATIENCE: Duration = Duration::from_millis(2500);
@@ -54,7 +56,8 @@ const PATIENCE: Duration = Duration::from_millis(2500);
 type Part<'a> = Pin<Box<dyn Future<Output = Result<(), Failure>> + 'a>>;
 
 /// The component. Grants: `shell`, `storage`, `components`, `settings`,
-/// `actions`, `consent`, `intent`, `network`, `time`, and the fonts.
+/// `actions`, `consent`, `intent`, `audio`, `loudness`, `network`, `time`, and
+/// the fonts.
 pub async fn run(startup: Startup) -> Result<(), Failure> {
     let kit = Kit::new(startup.clone())?;
     let shell = Shell::new(&kit);
@@ -81,6 +84,7 @@ pub async fn run(startup: Startup) -> Result<(), Failure> {
     let plane = layer(Layer::Background, Edge::Fill, (0, 0), true).after(&rail);
     let notices = layer(Layer::Notice, Edge::Bottom, (NOTICE as u32, 44), false).after(&plane);
     let stage = layer(Layer::Overlay, Edge::Fill, (0, 0), false).after(&plane);
+    let volume = layer(Layer::Display, Edge::Center, VOLUME, false).after(&plane);
 
     // The appearance is set before anything is drawn.
     let windows = spawn(shell.clone().follow_windows());
@@ -88,6 +92,7 @@ pub async fn run(startup: Startup) -> Result<(), Failure> {
         windows,
         spawn(shell.clone().follow_preferences()),
         spawn(shell.clone().follow_store()),
+        spawn(shell.clone().follow_loudness()),
         spawn(shell.clone().follow_components()),
         spawn(shell.clone().follow_network()),
         spawn(shell.clone().follow_time()),
@@ -107,6 +112,8 @@ pub async fn run(startup: Startup) -> Result<(), Failure> {
     parts.push(part(&kit, &stage, Stage::new(shell.clone(), stage.clone())));
     let view = Notices::new(shell.clone(), notices.clone());
     parts.push(part(&kit, &notices, view));
+    let view = Volume::new(shell.clone(), volume.clone());
+    parts.push(part(&kit, &volume, view));
     let beside: Pin<Box<dyn Future<Output = _>>> = Box::pin(join(
         shell.run_hints(&kit, &bar, &rail),
         announce(&shell, [&plane, &bar, &rail]),

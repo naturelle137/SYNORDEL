@@ -439,7 +439,7 @@ impl Runner<'_> {
         // thousand files would leave the others none.
         let (alone, together): (Vec<Script>, Vec<Script>) = jobs
             .into_iter()
-            .partition(|script| matches!(script.name.as_str(), "import" | "speed"));
+            .partition(|script| matches!(script.name.as_str(), "import" | "speed" | "sound-load"));
         self.scripts(together, self.machines());
         self.scripts(alone, 1);
         Ok(())
@@ -474,6 +474,7 @@ impl Runner<'_> {
                     if shot::wants_share(&script.text) {
                         session.share = Some(shot::new_share(&pictures.join("share"))?);
                     }
+                    session.without_sound = shot::without_sound(&script.text);
                     run_session(&session, log, |session| {
                         let patience = runner.options.machine.patience();
                         shot::play(session, &script.text, Layout::De, patience, &pictures)
