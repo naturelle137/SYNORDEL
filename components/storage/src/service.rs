@@ -804,6 +804,13 @@ impl transaction::Server for Changes {
         .await
     }
 
+    async fn set_time(&self, _: &transaction::Context, id: ObjectId, time: i64) -> Result<()> {
+        self.add(0, 0, async |transaction| {
+            transaction.set_time(convert::id(id), time)
+        })
+        .await
+    }
+
     async fn commit(&self, _: &transaction::Context) -> Result<transaction::CommitResult> {
         let collected = self.open.lock().await.take();
         let transaction = collected.ok_or(StoreError::Invalid)?.transaction;

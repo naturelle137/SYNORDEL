@@ -28,6 +28,7 @@ use synordel_objects_ui::versions::Versions;
 use synordel_rt::time::sleep;
 
 use crate::act::{self, Call, Done, Undo, objects, property, text};
+use crate::exchange::{self, Listing, Outside};
 use crate::library::{COLLECTION, CONTAINS, CONTEXT, Changed, Library, follow, is_container};
 use crate::place::{COLUMNS, Column, LOOKS, Look, Place, order};
 use crate::texts::Texts;
@@ -85,6 +86,13 @@ pub enum Message {
     Start(ObjectId),
 
     Go(Place),
+    /// What the folder of the host holds now.
+    Folder(Rc<Listing>),
+    ReadFolder,
+    SelectFiles(Selection),
+    /// The chosen files of the folder, or all of them.
+    Import,
+    ImportFile(usize),
     Back,
     Forward,
     Look(Look),
@@ -169,6 +177,8 @@ pub enum After {
     Open,
     /// Selects what was made.
     Select,
+    /// Offers to show what there is already.
+    Offer,
     /// Puts what was made into this context, and opens it.
     Gather(ObjectId),
 }
@@ -217,6 +227,7 @@ pub struct ObjectSpace {
     pub(crate) library: Option<Rc<Library>>,
     pub(crate) medium: Option<Rc<Medium>>,
     pub(crate) descriptors: ActionList,
+    pub(crate) outside: Outside,
 
     pub(crate) place: Place,
     past: Vec<Place>,
@@ -271,6 +282,7 @@ impl ObjectSpace {
             library: None,
             medium: None,
             descriptors: ActionList::default(),
+            outside: Outside::new(kit.startup().service("exchange")),
             place: Place::All,
             past: Vec::new(),
             future: Vec::new(),
@@ -412,8 +424,13 @@ impl ObjectSpace {
             Place::In(id) => Some(id),
             _ => None,
         };
+        self.outside.selection = Selection::none();
         self.arrange_rows();
-        self.after_selection().and(self.load_lines())
+        let folder = match place {
+            Place::Exchange => self.read_folder(),
+            _ => Task::cancel("folder"),
+        };
+        folder.and(self.after_selection()).and(self.load_lines())
     }
 
     fn go(&mut self, place: Place) -> Task<Message> {
@@ -425,6 +442,20 @@ impl ObjectSpace {
             self.future.clear();
         }
         self.enter(place)
+    }
+
+    fn read_folder(&self) -> Task<Message> {
+        let list = exchange::list(self.outside.service());
+        Task::perform(list, |listing| Message::Folder(Rc::new(listing))).keyed("folder")
+    }
+
+    /// Imports the files at these paths.
+    fn import(&self, paths: Vec<String>) -> Task<Message> {
+        if paths.is_empty() {
+            return Task::none();
+        }
+        let call = Call::new("exchange.import", [exchange::chosen_files(paths)]);
+        self.run(call, After::Offer)
     }
 
     /// Opens an object: a collection here, everything else in its application.
@@ -740,6 +771,7 @@ impl ObjectSpace {
                 summary,
                 undo,
                 made,
+                found,
                 quiet,
             } => {
                 if let Some(undo) = undo {
@@ -750,7 +782,7 @@ impl ObjectSpace {
                     self.expected = Some(*id);
                     self.select_ids(&[*id]);
                 }
-                match (made, after) {
+                match (made, after.clone()) {
                     (Some(id), After::Open) => {
                         let call = Call::new("object.open", [objects(&[*id])]);
                         task = self.run(call, After::Nothing);
@@ -767,8 +799,13 @@ impl ObjectSpace {
                     return task;
                 }
                 let mut toast = Toast::new(summary.as_str());
-                if let Some(undo) = undo {
-                    toast = toast.action(t.undo(), Message::UndoThis(*undo));
+                match (undo, found.first()) {
+                    (Some(undo), _) => toast = toast.action(t.undo(), Message::UndoThis(*undo)),
+                    // Nothing new: the object that has the content.
+                    (None, Some(id)) if after == After::Offer => {
+                        toast = toast.action(t.show(), Message::Choose(*id));
+                    }
+                    _ => {}
                 }
                 task.and(Task::toast(toast))
             }
@@ -1102,6 +1139,27 @@ impl ObjectSpace {
             }
 
             Message::Go(place) => return self.go(place),
+            Message::Folder(listing) => {
+                if self.place == Place::Exchange {
+                    self.outside.show((*listing).clone());
+                    return Task::after(exchange::AGAIN, Message::ReadFolder).keyed("folder");
+                }
+            }
+            Message::ReadFolder => {
+                if self.place == Place::Exchange {
+                    return self.read_folder();
+                }
+            }
+            Message::SelectFiles(selection) => self.outside.selection = selection,
+            Message::Import => {
+                let files = self.outside.importable();
+                let paths = files.into_iter().map(|file| file.path.clone()).collect();
+                return self.import(paths);
+            }
+            Message::ImportFile(index) => {
+                let file = self.outside.files().get(index);
+                return self.import(file.map(|file| file.path.clone()).into_iter().collect());
+            }
             Message::Back => {
                 if self.is_searching() {
                     return self.update(Message::LeaveSearch, cx);
@@ -1175,6 +1233,9 @@ impl ObjectSpace {
                 if self.selection.len() > 1 {
                     return self.react(Message::Select(Selection::single(index)), cx);
                 }
+            }
+            Message::SelectAll if self.place == Place::Exchange && !self.is_searching() => {
+                self.outside.selection = Selection::all(self.outside.files().len());
             }
             Message::SelectAll => {
                 let all = Selection::all(self.shown().len());

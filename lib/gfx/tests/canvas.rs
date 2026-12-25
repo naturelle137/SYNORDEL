@@ -289,7 +289,7 @@ fn chamfers_are_symmetric_and_lines_have_one_width() {
 #[test]
 fn icons_are_complete() {
     let names: Vec<&str> = Icon::all().map(|i| i.name()).collect();
-    assert_eq!(names.len(), 72);
+    assert_eq!(names.len(), 73);
     assert_eq!(Icon::named("settings"), Icon::named("configuration"));
     assert_eq!(Icon::named("search"), Icon::named("discovery"));
     assert!(Icon::named("folder").is_none() && Icon::named("").is_none());

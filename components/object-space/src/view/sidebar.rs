@@ -112,6 +112,9 @@ fn entries(space: &ObjectSpace, cx: &Cx) -> Vec<Entry> {
     }
     entries.push(Entry::Heading(""));
     entries.push(place(Place::Recovery));
+    // What is not in the store stands apart from it.
+    entries.push(Entry::Heading(t.group_outside()));
+    entries.push(place(Place::Exchange));
     entries
 }
 

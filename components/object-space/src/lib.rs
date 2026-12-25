@@ -4,6 +4,7 @@
 //! |---|---|
 //! | [`library`] | what the store has, kept up to date |
 //! | [`place`] | what a view shows: a collection, a kind, Recovery, and its order |
+//! | [`exchange`] | the folder of the host, outside of the store |
 //! | [`act`] | actions, changes of places, undo |
 //! | [`space`] | the application: state and messages |
 //! | `view` | sidebar, field, list, days, graph, results, details |
@@ -12,6 +13,7 @@
 extern crate alloc;
 
 pub mod act;
+pub mod exchange;
 pub mod library;
 pub mod place;
 pub mod space;

@@ -41,18 +41,31 @@ pub struct System {
     pub manager: Manager,
     /// Provides the fonts.
     desktop: Desktop,
+    exchange: Option<Rc<dyn Fn(Channel)>>,
 }
 
 impl System {
     pub async fn new() -> System {
+        System::build(None).await
+    }
+
+    /// A system whose host shares a folder, served by `provider`.
+    pub async fn sharing(provider: impl Fn(Channel) + 'static) -> System {
+        System::build(Some(Rc::new(provider))).await
+    }
+
+    async fn build(exchange: Option<Rc<dyn Fn(Channel)>>) -> System {
         let store = TestStore::new().await;
         let manager = Manager::default();
         let settings = Builder::new()
             .connection("storage", store.provider())
             .spawn("settings", synordel_settings::run);
         settings.ready().await;
-        let actions = Builder::new()
-            .connection("storage", store.provider())
+        let mut actions = Builder::new().connection("storage", store.provider());
+        if let Some(provider) = exchange.clone() {
+            actions = actions.connection("exchange", move |channel| provider(channel));
+        }
+        let actions = actions
             .connection("components", manager.provider())
             .service::<Settings>("settings", &settings)
             .spawn("actions", synordel_actions::run);
@@ -63,17 +76,23 @@ impl System {
             actions,
             manager,
             desktop: Desktop::new(64, 64),
+            exchange,
         }
     }
 
     /// The grants of a part of the desktop; add what is special about it.
     pub fn grants(&self) -> Builder {
-        self.desktop
+        let grants = self
+            .desktop
             .grants(Builder::new())
             .connection("storage", self.store.provider())
             .connection("components", self.manager.provider())
             .service::<Settings>("settings", &self.settings)
-            .service::<Actions>("actions", &self.actions)
+            .service::<Actions>("actions", &self.actions);
+        match self.exchange.clone() {
+            Some(provider) => grants.connection("exchange", move |channel| provider(channel)),
+            None => grants,
+        }
     }
 
     /// The grants of an application that shows one object.

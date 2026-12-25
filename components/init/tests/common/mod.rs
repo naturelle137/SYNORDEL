@@ -285,6 +285,8 @@ pub fn driver(id: &str, class: u8) -> ComponentSpec {
             class,
             subclass: 0,
             interface: 0,
+            vendor: None,
+            devices: Vec::new(),
         }),
         grants: vec![GrantSpec {
             name: "device".into(),

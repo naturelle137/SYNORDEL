@@ -532,6 +532,7 @@ enum Op<B: BlockIo> {
     SetRecovery(ObjectId, bool),
     Branch(ObjectId, String, VersionId),
     Switch(ObjectId, String),
+    SetTime(ObjectId, i64),
 }
 
 /// Changes that become visible and durable together or not at all. Arguments
@@ -655,6 +656,12 @@ impl<B: BlockIo> Transaction<B> {
         Ok(())
     }
 
+    /// Makes `time` the time of creation and of the last change. Not undone.
+    pub fn set_time(&mut self, id: ObjectId, time: i64) -> Result<()> {
+        self.ops.push(Op::SetTime(id, time));
+        Ok(())
+    }
+
     pub fn set_recovery(&mut self, id: ObjectId, recovery: bool) -> Result<()> {
         self.ops.push(Op::SetRecovery(id, recovery));
         Ok(())
@@ -744,6 +751,7 @@ impl<B: BlockIo> Transaction<B> {
                         }
                         Op::SetRecovery(id, recovery) => txn.set_recovery(*id, *recovery).await,
                         Op::Branch(id, name, version) => txn.branch(*id, name, *version).await,
+                        Op::SetTime(id, time) => txn.set_time(*id, *time).await,
                         Op::Switch(id, name) => txn.switch_branch(*id, name).await,
                         Op::Create(..) | Op::Commit { .. } | Op::Restore(..) => Ok(()),
                     }?;

@@ -890,7 +890,7 @@ impl Objects {
 }
 
 /// Puts a new object where it belongs, and into the caller's limits.
-async fn place(
+pub(crate) async fn place(
     call: &Call,
     transaction: &transaction::Client,
     id: ObjectId,
