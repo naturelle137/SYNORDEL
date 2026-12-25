@@ -374,6 +374,65 @@ fn a_later_export_of_a_part_holds_over_an_earlier_one() {
 }
 
 #[test]
+fn a_later_export_of_the_first_object_keeps_the_others_described() {
+    block_on(async {
+        let system = Desk::start().await;
+        let user = system.user();
+        let a = note(&user, "a", "1").await;
+        let b = note(&user, "b", "2").await;
+        tag(&user, b, "behalten").await;
+        let relate = [("object", Value::Object(a)), ("target", Value::Object(b))];
+        run(&user, "object.relate", &relate).await;
+        export(&user, &[a, b]).await;
+        tag(&user, a, "neu").await;
+        run(&user, "object.unrelate", &relate).await;
+        export_over(&system, &[a]).await;
+        // Again: the same two side files, nothing more.
+        tag(&user, a, "noch").await;
+        export_over(&system, &[a]).await;
+        assert_eq!(
+            system.folder.paths(),
+            [
+                "a.md",
+                "a.md (2).synordel.toml",
+                "a.md.synordel.toml",
+                "b.md",
+            ]
+        );
+        let (before, related) = (rows(&system).await, relations(&system).await);
+
+        start_over(&system).await;
+        assert_eq!(rows(&system).await, before);
+        assert_eq!(relations(&system).await, related);
+    });
+}
+
+#[test]
+fn a_member_removed_before_the_next_export_stays_described() {
+    block_on(async {
+        let system = Desk::start().await;
+        let user = system.user();
+        let stays = note(&user, "bleibt", "2").await;
+        let goes = note(&user, "geht", "3").await;
+        tag(&user, goes, "behalten").await;
+        let trip = collection(&user, "Urlaub", &[stays, goes]).await;
+        export(&user, &[trip]).await;
+        tag(&user, trip, "neu").await;
+        let out = [
+            ("object", list(&[goes])),
+            ("collection", Value::Object(trip)),
+        ];
+        run(&user, "collection.remove", &out).await;
+        export_over(&system, &[trip]).await;
+        let (before, related) = (rows(&system).await, relations(&system).await);
+
+        start_over(&system).await;
+        assert_eq!(rows(&system).await, before);
+        assert_eq!(relations(&system).await, related);
+    });
+}
+
+#[test]
 fn a_new_object_does_not_get_the_tags_of_a_deleted_one() {
     block_on(async {
         let system = Desk::start().await;

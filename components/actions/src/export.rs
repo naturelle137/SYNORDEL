@@ -1,7 +1,9 @@
 //! `exchange.export`: objects become ordinary files in the folder of the host.
 //!
 //! A note is Markdown, everything else keeps its bytes; a collection is a
-//! folder. What a file cannot say is written to a side file (`side`). Files
+//! folder. What a file cannot say is written to a side file (`side`). A side
+//! file that describes files this export does not write stays, and the new one
+//! gets a number. Files
 //! are staged and get their names together, so a full or read-only folder
 //! changes nothing there. A file with other content at one of the names is
 //! replaced only if the user has agreed: the action is then irreversible, and
@@ -373,7 +375,7 @@ impl Walk<'_> {
 
     /// The side file: entries relative to its folder, and all relations of
     /// what goes out.
-    async fn side(mut self, base: &str) -> Result<(Vec<File>, String), Failure> {
+    async fn side(mut self, base: &str) -> Result<(Vec<File>, Side), Failure> {
         for entry in &mut self.entries {
             entry.file = match entry.file.strip_prefix(base) {
                 Some("") => ".".into(),
@@ -421,7 +423,7 @@ impl Walk<'_> {
             entries: self.entries,
             links,
         };
-        Ok((self.files, side::write(&side)))
+        Ok((self.files, side))
     }
 }
 
@@ -502,6 +504,39 @@ impl Export {
         Some(content)
     }
 
+    /// The name of the side file, from `plain` without its ending: the first
+    /// that does not hold the description of a file outside `side`. Replacing
+    /// that one would leave the file without its name, tags and relations.
+    async fn side_path(
+        &self,
+        call: &Call,
+        writer: &exchange_writer::Client,
+        plain: &str,
+        side: &Side,
+    ) -> Result<String, Failure> {
+        let written: BTreeSet<&str> = side.entries.iter().map(|e| e.file.as_str()).collect();
+        let mut path = alloc::format!("{plain}{}", side::ENDING);
+        // Ends at a free name at the latest.
+        for number in 2_u64.. {
+            let there = writer.look(&path).await;
+            let there = there.map_err(|error| self.refused(call, error))?;
+            if !matches!(there.found, Found::File) || there.size > side::LARGEST {
+                break;
+            }
+            let old = self.read(&path, there.size).await;
+            let old = old.and_then(|old| side::read(core::str::from_utf8(&old).ok()?));
+            let others = |old: Side| {
+                let mut entries = old.entries.iter();
+                entries.any(|entry| !written.contains(entry.file.as_str()))
+            };
+            if !old.is_some_and(others) {
+                break;
+            }
+            path = alloc::format!("{plain} ({number}){}", side::ENDING);
+        }
+        Ok(path)
+    }
+
     /// What would be written, and what is there already.
     pub async fn plan(&self, call: &Call) -> Result<Plan, Failure> {
         let texts = call.texts();
@@ -541,14 +576,13 @@ impl Export {
         let first = first.unwrap_or_default();
         // A collection carries its side file, anything else has it beside.
         let (base, side) = match &only {
-            Some(_) => (
-                first.clone(),
-                alloc::format!("{first}/{first}{}", side::ENDING),
-            ),
-            None => (String::new(), alloc::format!("{first}{}", side::ENDING)),
+            Some(_) => (first.clone(), alloc::format!("{first}/{first}")),
+            None => (String::new(), first),
         };
-        let (mut files, text) = walk.side(&base).await?;
+        let (mut files, described) = walk.side(&base).await?;
+        let text = side::write(&described);
         files.push(File {
+            // Without its ending until the folder is looked at.
             path: side,
             size: text.len() as u64,
             source: Source::Text(text),
@@ -568,6 +602,11 @@ impl Export {
                         return Err(Failure::failed(texts.export_no_folder(name, FOLDER)));
                     }
                 }
+            }
+            if matches!(file.source, Source::Text(_)) {
+                file.path = self
+                    .side_path(call, &writer, &file.path, &described)
+                    .await?;
             }
             let there = writer.look(&file.path).await;
             let there = there.map_err(|error| self.refused(call, error))?;
