@@ -10,6 +10,7 @@
 //! | `test-poor`, `test-failing`, `test-circle-*` | see there |
 //! | `test-edu`, `test-network` | drivers for devices of QEMU |
 //! | `test-reach` | what a network grant reaches |
+//! | `test-tone`, `test-tone-low`, `test-tone-high` | play tones, see `tone` |
 #![no_std]
 
 extern crate alloc;
@@ -25,6 +26,7 @@ mod reach;
 mod storage;
 pub mod store;
 mod suite;
+mod tone;
 
 use alloc::format;
 use alloc::string::String;
@@ -65,6 +67,13 @@ pub async fn run(startup: Startup) -> i32 {
         "test-edu" => drivers::edu(startup).await,
         "test-network" => drivers::network(startup).await,
         "test-reach" => reach::run(startup).await,
+        "test-tone" | "test-tone-low" | "test-tone-high" => {
+            startup.ready();
+            if let Err(reason) = tone::run(&startup).await {
+                error!("tone: {reason}");
+                return 1;
+            }
+        }
         other => {
             error!("unknown role {other}");
             return 1;

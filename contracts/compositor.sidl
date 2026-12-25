@@ -118,6 +118,10 @@ contract synordel.desktop.ShellControl version 1 {
         Overlay,
         /// Above windows, for short reports. Never takes the keyboard.
         Notice,
+        /// Above everything, overlays too, for the short display of what a
+        /// key has changed. Takes neither keyboard nor pointer; placed like a
+        /// notice.
+        Display,
     }
     enum Edge { Top, Bottom, Left, Right, Fill, Center }
     struct Window {
@@ -191,6 +195,8 @@ contract synordel.desktop.ShellControl version 1 {
     ///   user has chosen
     /// - `next-window`, `previous-window`: Ctrl(+Shift)+Tab while an overlay is
     ///   visible; otherwise the compositor changes the window itself
+    /// - `volume-up`, `volume-down` (repeated while held), `volume-mute`: the
+    ///   media keys
     /// - `context-1` … `context-9` (Ctrl+Alt+digit), `context-next` and
     ///   `context-previous` (Ctrl+Alt+PageDown, PageUp)
     event shortcut(name: string);

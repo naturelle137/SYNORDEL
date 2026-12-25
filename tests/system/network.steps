@@ -12,11 +12,11 @@ settle
 # The desktop has not noticed the ends of driver and stack.
 count "synordel: ready shell" 1
 screenshot 01-desktop
-move 1051 17
+move 1018 17
 wait 1s
 settle
 screenshot 02-hint
-click 1051 17
+click 1018 17
 settle
 screenshot 03-popover
 click 1170 175

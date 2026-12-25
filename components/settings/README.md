@@ -14,4 +14,7 @@ The service only keeps and announces values. The desktop applies them from
 `general.locale` and `input.keymap` through `ShellControl`, `input.repeat_*`
 and `desktop.start_view` by itself.
 
+`sound.volume.<component>` exists for a component once a value was set; the
+mixer applies the `sound.*` values.
+
 A new setting: an entry in `src/definition.rs` and its texts in `i18n/`.

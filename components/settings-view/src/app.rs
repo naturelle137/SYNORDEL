@@ -1,5 +1,6 @@
 //! State and messages.
 
+use alloc::collections::BTreeMap;
 use alloc::rc::Rc;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
@@ -7,6 +8,7 @@ use core::time::Duration;
 
 use synordel_appkit::contracts::actions::actions::AuditEntry;
 use synordel_appkit::contracts::actions::{Actions, Outcome};
+use synordel_appkit::contracts::audio::{self, AudioControl, audio_control};
 use synordel_appkit::contracts::common::{ObjectId, Property, Value};
 use synordel_appkit::contracts::components::Components;
 use synordel_appkit::contracts::components::components::System;
@@ -45,10 +47,11 @@ pub enum Page {
     About,
 }
 
-pub const PAGES: [Page; 8] = [
+pub const PAGES: [Page; 9] = [
     Page::Group(Group::General),
     Page::Group(Group::Appearance),
     Page::Group(Group::Input),
+    Page::Group(Group::Sound),
     Page::Group(Group::Intelligence),
     Page::Group(Group::System),
     Page::Group(Group::Network),
@@ -58,6 +61,14 @@ pub const PAGES: [Page; 8] = [
 
 /// Text of a version.
 type Content = Result<Rc<str>, Problem>;
+
+/// What the page about sound shows besides settings.
+#[derive(Clone, Debug)]
+pub struct Sound {
+    pub state: audio_control::State,
+    /// Names of the components, by their id.
+    pub labels: BTreeMap<String, String>,
+}
 
 /// The configuration as an object.
 #[derive(Clone, Debug)]
@@ -102,6 +113,12 @@ pub enum Message {
     Read(&'static str, &'static str),
     CloseReading,
     Closed,
+
+    Sound(Option<Rc<Sound>>),
+    Volume(u32),
+    Muted(bool),
+    ComponentVolume(String, u32),
+    Preview(audio::Sound),
 }
 
 pub struct Configuration {
@@ -110,6 +127,7 @@ pub struct Configuration {
     actions: Link<Actions>,
     store: Link<ObjectStore>,
     components: Link<Components>,
+    loudness: Link<AudioControl>,
     network: Link<NetworkStatus>,
     time: Link<TimeSync>,
     /// `None` before the service has answered.
@@ -133,6 +151,7 @@ pub struct Configuration {
     pub(crate) machine: Rc<Machine>,
     pub(crate) audit: Rc<Vec<AuditEntry>>,
     pub(crate) reading: Option<(&'static str, TextBuffer)>,
+    pub(crate) sound: Option<Rc<Sound>>,
 }
 
 impl Configuration {
@@ -143,6 +162,7 @@ impl Configuration {
             actions: kit.link("actions"),
             store: kit.link("storage"),
             components: kit.link("components"),
+            loudness: kit.link("loudness"),
             network: kit.link("network"),
             time: kit.link("time"),
             link: None,
@@ -164,6 +184,7 @@ impl Configuration {
             machine: Rc::default(),
             audit: Rc::default(),
             reading: None,
+            sound: None,
         }
     }
 
@@ -182,6 +203,55 @@ impl Configuration {
                     }
                 });
         follow.keyed("settings")
+    }
+
+    fn follow_sound(&self) -> Task<Message> {
+        let components = self.components.clone();
+        self.loudness
+            .follow(move |loudness: audio_control::Client, sender| {
+                let components = components.clone();
+                async move {
+                    let mut events = loudness.events();
+                    let Ok(mut state) = loudness.state().await else {
+                        return;
+                    };
+                    loop {
+                        let list = components.call::<_, core::convert::Infallible, _, _>(
+                            |components| async move { components.list().await },
+                        );
+                        let list = list.await.unwrap_or_default().into_iter();
+                        let labels = list.map(|info| (info.id, info.label)).collect();
+                        sender.send(Message::Sound(Some(Rc::new(Sound { state, labels }))));
+                        let Some(audio_control::Event::Changed { state: next }) =
+                            events.next().await
+                        else {
+                            return;
+                        };
+                        state = next;
+                    }
+                }
+            })
+            .keyed("sound")
+    }
+
+    /// Asks the mixer for something; it says what has changed.
+    fn loudness<F, R>(&self, request: F) -> Task<Message>
+    where
+        F: Fn(audio_control::Client) -> R + 'static,
+        R: Future<Output = Result<(), synordel_idl::CallError>> + 'static,
+    {
+        let link = self.loudness.clone();
+        let ask = async move {
+            let _ = link.call(request).await;
+        };
+        Task::run(move |_| ask)
+    }
+
+    /// Shown at once; the mixer says the same a moment later.
+    fn change_sound(&mut self, change: impl FnOnce(&mut audio_control::State)) {
+        if let Some(sound) = &mut self.sound {
+            change(&mut Rc::make_mut(sound).state);
+        }
     }
 
     /// The versions of the configuration, again whenever it has changed.
@@ -409,6 +479,7 @@ impl App for Configuration {
             .watch(Message::Connections)
             .and(self.follow_settings())
             .and(self.follow_past())
+            .and(self.follow_sound())
             .and(self.follow_network())
             .and(Task::focus("pages"))
     }
@@ -537,6 +608,36 @@ impl App for Configuration {
             Message::CloseReading => self.reading = None,
             Message::Closed if self.closing => return Task::close(),
             Message::Closed => {}
+
+            Message::Sound(sound) => self.sound = sound,
+            Message::Volume(volume) => {
+                self.change_sound(|state| state.volume = volume);
+                return self
+                    .loudness(move |loudness| async move { loudness.set_volume(volume).await });
+            }
+            Message::Muted(muted) => {
+                self.change_sound(|state| state.muted = muted);
+                return self
+                    .loudness(move |loudness| async move { loudness.set_muted(muted).await });
+            }
+            Message::ComponentVolume(component, volume) => {
+                self.change_sound(|state| {
+                    for source in &mut state.sources {
+                        if source.component == component {
+                            source.volume = volume;
+                        }
+                    }
+                });
+                return self.loudness(move |loudness| {
+                    let component = component.clone();
+                    async move { loudness.set_component_volume(&component, volume).await }
+                });
+            }
+            Message::Preview(sound) => {
+                return self.loudness(move |loudness| async move {
+                    loudness.preview(sound).await.map(drop)
+                });
+            }
         }
         Task::none()
     }

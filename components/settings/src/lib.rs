@@ -13,6 +13,7 @@ extern crate alloc;
 mod definition;
 mod document;
 
+use alloc::collections::BTreeSet;
 use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -61,9 +62,9 @@ fn failure(error: CallError<StoreError>) -> SettingsError {
 }
 
 impl Service {
-    fn value(&self, definition: &definition::Definition) -> Value {
+    fn value(&self, key: &str, definition: &definition::Definition) -> Value {
         let document = self.document.borrow();
-        let stored = document.values.get(definition.key);
+        let stored = document.values.get(key);
         // A damaged or outdated value must not reach anybody.
         stored
             .and_then(|value| definition.accept(value))
@@ -71,22 +72,38 @@ impl Service {
     }
 
     fn locale(&self) -> Locale {
-        match definition::find("general.locale").map(|d| self.value(d)) {
+        let key = "general.locale";
+        match definition::find(key).map(|d| self.value(key, d)) {
             Some(Value::Text(tag)) => Locale::from_tag(&tag),
             _ => Locale::default(),
         }
     }
 
+    /// All settings there are: the fixed ones and the stored volumes of
+    /// components.
+    fn keys(&self) -> impl Iterator<Item = String> + use<> {
+        let fixed = definition::ALL.iter().map(|d| String::from(d.key));
+        let document = self.document.borrow();
+        let stored = document.values.keys();
+        let stored = stored.filter(|key| definition::is_component_volume(key));
+        fixed.chain(stored.cloned().collect::<Vec<_>>())
+    }
+
     /// Takes over a document and announces what is different.
     fn replace(&self, new: Document) {
-        let values = || definition::ALL.iter().map(|d| self.value(d));
-        let before: Vec<Value> = values().collect();
+        let mut keys: BTreeSet<String> = self.keys().collect();
+        let others = new.values.keys();
+        keys.extend(
+            others
+                .filter(|key| definition::is_component_volume(key))
+                .cloned(),
+        );
+        let value = |key: &String| definition::find(key).map(|d| self.value(key, d));
+        let before: Vec<Option<Value>> = keys.iter().map(value).collect();
         self.document.replace(new);
-        let after = values().collect::<Vec<Value>>();
-        for ((definition, before), after) in definition::ALL.iter().zip(before).zip(after) {
-            if before != after {
-                self.clients
-                    .emit(|client| client.changed(definition.key, &after));
+        for (key, before) in keys.iter().zip(before) {
+            if let Some(after) = value(key).filter(|after| before.as_ref() != Some(after)) {
+                self.clients.emit(|client| client.changed(key, &after));
             }
         }
     }
@@ -144,6 +161,7 @@ impl Service {
 
     async fn store_change(
         &self,
+        key: &str,
         definition: &definition::Definition,
         value: Value,
         author: &str,
@@ -154,14 +172,14 @@ impl Service {
             let store = self.storage.client().await;
             let store = store.map_err(|_| SettingsError::Storage)?;
             let current = self.load(&store).await.map_err(failure)?;
-            if self.value(definition) == value {
+            if self.value(key, definition) == value {
                 return Ok(());
             }
             let mut new = self.document.borrow().clone();
             if value == definition.default() {
-                new.values.remove(definition.key);
+                new.values.remove(key);
             } else {
-                new.values.insert(definition.key.into(), value.clone());
+                new.values.insert(key.into(), value.clone());
             }
             let content = new.text();
             let result = match current {
@@ -243,15 +261,17 @@ struct Client {
 impl settings::Server for Client {
     async fn all(&self, _: &Context) -> Vec<Setting> {
         let locale = self.locale.borrow().unwrap_or(self.service.locale());
-        definition::ALL
-            .iter()
-            .map(|definition| definition.describe(self.service.value(definition), locale))
-            .collect()
+        let describe = |key: String| {
+            let definition = definition::find(&key)?;
+            let value = self.service.value(&key, definition);
+            Some(definition.describe(&key, value, locale))
+        };
+        self.service.keys().filter_map(describe).collect()
     }
 
     async fn get(&self, _: &Context, key: String) -> Result<Value, SettingsError> {
         let definition = definition::find(&key).ok_or(SettingsError::UnknownKey)?;
-        Ok(self.service.value(definition))
+        Ok(self.service.value(&key, definition))
     }
 
     async fn set(&self, _: &Context, key: String, value: Value) -> Result<(), SettingsError> {
@@ -259,7 +279,7 @@ impl settings::Server for Client {
         let value = definition.accept(&value).ok_or(SettingsError::BadValue)?;
         let change = self
             .service
-            .store_change(definition, value.clone(), &self.component);
+            .store_change(&key, definition, value.clone(), &self.component);
         match time::timeout(LIMIT, change).await {
             Ok(Ok(())) => {
                 info!("{key} changed by {}", self.component);

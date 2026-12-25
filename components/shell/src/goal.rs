@@ -6,6 +6,7 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
 use synordel_appkit::contracts::actions::{Consent, Effect};
+use synordel_appkit::contracts::audio::Sound;
 use synordel_appkit::contracts::common::{ObjectId, Origin, Property, Value};
 use synordel_appkit::contracts::intent::Intent;
 use synordel_appkit::contracts::intent::intent::{IntentError, Plan, Step, Suggestion};
@@ -297,7 +298,8 @@ impl Shell {
     }
 
     /// Report about a plan whose effect is visible on the desktop.
-    pub fn report_result(&self, result: &Achieved) {
+    pub fn report_result(self: &Rc<Self>, result: &Achieved) {
+        self.chime(Sound::Done);
         if !result.summary.is_empty() {
             let undo = result.undo.map(Answer::Undo);
             self.report(Weight::Done, result.summary.clone(), undo);

@@ -269,7 +269,9 @@ impl Desktop {
                     place_layer(self.screen(), info.edge, size)
                 }
                 Layer::Overlay => place_layer(area, info.edge, size),
-                Layer::Notice => place_layer(area.inset(px(NOTICE_GAP)), info.edge, size),
+                Layer::Notice | Layer::Display => {
+                    place_layer(area.inset(px(NOTICE_GAP)), info.edge, size)
+                }
             };
             rects.push((*id, rect));
         }
@@ -751,8 +753,7 @@ impl Desktop {
         let Some(surface) = self.surfaces.get_mut(&id) else {
             return Ok(());
         };
-        let floats = surface.is_layer(Layer::Overlay) || surface.is_layer(Layer::Notice);
-        if visible && floats {
+        if visible && surface.floats() {
             surface.appear(now, motion);
         }
         let mut overlay = false;

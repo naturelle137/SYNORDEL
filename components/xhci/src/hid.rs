@@ -37,6 +37,17 @@ const PAGE_LIGHTS: u16 = 0x08;
 const PAGE_BUTTONS: u16 = 0x09;
 const PAGE_CONSUMER: u16 = 0x0C;
 
+/// Mute, louder and quieter of the consumer page as keys of the keyboard page,
+/// which is where the system knows them.
+fn media_key(usage: u16) -> Option<u16> {
+    match usage {
+        0xE2 => Some(0x7F),
+        0xE9 => Some(0x80),
+        0xEA => Some(0x81),
+        _ => None,
+    }
+}
+
 /// Limits for descriptors: real ones stay far below.
 const MAX_CONTROLS: usize = 512;
 const MAX_USAGES: usize = 1024;
@@ -72,6 +83,12 @@ enum Control {
     },
     /// `count` fields, each with the number of a pressed key.
     KeyList {
+        value: Value,
+        count: u16,
+        first: u16,
+    },
+    /// Fields with numbers of pressed keys of the consumer page.
+    ConsumerList {
         value: Value,
         count: u16,
         first: u16,
@@ -196,7 +213,7 @@ impl Layout {
         let mut locals = Locals::default();
         let (mut inputs, mut outputs) = (Offsets::default(), Offsets::default());
         let mut depth = 0u32;
-        // Inside of a mouse or keyboard. Other devices, such as gamepads, use
+        // Inside of a mouse, a keyboard or its media keys. Other devices, such as gamepads, use
         // the same axes for something else.
         let mut wanted = false;
         let mut rest = descriptor;
@@ -236,7 +253,8 @@ impl Layout {
                     if depth == 0 {
                         let (page, usage) = locals.usage(0).unwrap_or((0, 0));
                         // Pointer, mouse, keyboard, number pad
-                        wanted = page == PAGE_DESKTOP && matches!(usage, 1 | 2 | 6 | 7);
+                        wanted = page == PAGE_DESKTOP && matches!(usage, 1 | 2 | 6 | 7)
+                            || page == PAGE_CONSUMER && usage == 1;
                     }
                     depth += 1;
                     locals = Locals::default();
@@ -309,17 +327,22 @@ impl Layout {
         if flags & VARIABLE == 0 {
             // A list of what is pressed.
             let first = locals.usage(0)?;
-            if first.0 == PAGE_KEYS {
-                let count = globals.count.min(256) as u16;
-                self.add(
-                    globals.id,
-                    Control::KeyList {
-                        value: value(start),
-                        count,
-                        first: first.1,
-                    },
-                )?;
-            }
+            let (value, count) = (value(start), globals.count.min(256) as u16);
+            let first_key = first.1;
+            let control = match first.0 {
+                PAGE_KEYS => Control::KeyList {
+                    value,
+                    count,
+                    first: first_key,
+                },
+                PAGE_CONSUMER => Control::ConsumerList {
+                    value,
+                    count,
+                    first: first_key,
+                },
+                _ => return Some(()),
+            };
+            self.add(globals.id, control)?;
             return Some(());
         }
         let relative = flags & RELATIVE != 0;
@@ -366,6 +389,17 @@ impl Layout {
                 (PAGE_DESKTOP, 0x38) => Axis::Wheel,
                 // AC Pan
                 (PAGE_CONSUMER, 0x238) => Axis::Pan,
+                (PAGE_CONSUMER, usage) if globals.size == 1 => {
+                    if let Some(first) = media_key(usage) {
+                        let key = Control::KeyBits {
+                            offset,
+                            first,
+                            count: 1,
+                        };
+                        self.add(globals.id, key)?;
+                    }
+                    continue;
+                }
                 _ => continue,
             };
             let axis = Control::Axis {
@@ -405,7 +439,10 @@ impl Layout {
 
     pub fn has_keys(&self) -> bool {
         let is_key = |control: &Control| {
-            matches!(control, Control::KeyBits { .. } | Control::KeyList { .. })
+            matches!(
+                control,
+                Control::KeyBits { .. } | Control::KeyList { .. } | Control::ConsumerList { .. }
+            )
         };
         self.controls.iter().any(|(_, control)| is_key(control))
     }
@@ -587,6 +624,28 @@ impl Decoder {
                             1..=3 => overflow = true,
                             4..=255 => next.keys[key as usize / 64] |= 1 << (key % 64),
                             _ => {}
+                        }
+                    }
+                }
+                Control::ConsumerList {
+                    value,
+                    count,
+                    first,
+                } => {
+                    for index in 0..u32::from(*count) {
+                        let field = Value {
+                            offset: value.offset + index * value.size,
+                            ..*value
+                        };
+                        let Some(number) = field.read(report) else {
+                            break;
+                        };
+                        if number < value.min || number > value.max {
+                            continue;
+                        }
+                        let usage = i64::from(*first) + i64::from(number) - i64::from(value.min);
+                        if let Some(key) = u16::try_from(usage).ok().and_then(media_key) {
+                            next.keys[usize::from(key) / 64] |= 1 << (key % 64);
                         }
                     }
                 }

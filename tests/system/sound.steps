@@ -1,0 +1,163 @@
+# Synordel is heard: volume keys, the card of the bar, Configuration, system
+# sounds that are off until chosen, and sound that returns by itself.
+wait-line "synordel: desktop ready" 60s
+settle
+# ---- the display lies above the greeting, the goal and the overview
+# Mute twice leaves the volume as it was.
+key mute
+wait-line "sound.muted changed by audio"
+wait 200ms
+screenshot 00-over-greeting
+key mute
+wait-line "sound.muted changed by audio"
+wait 2s
+key esc
+settle
+key ctrl+space
+wait 500ms
+key mute
+wait-line "sound.muted changed by audio"
+wait 200ms
+screenshot 00-over-goal
+key mute
+wait-line "sound.muted changed by audio"
+wait 2s
+key esc
+settle
+key super
+wait 1s
+key mute
+wait-line "sound.muted changed by audio"
+wait 200ms
+screenshot 00-over-overview
+key mute
+wait-line "sound.muted changed by audio"
+wait 2s
+key esc
+settle
+
+# ---- the keys, with the display in the middle
+listen
+key volumeup
+wait-line "sound.volume changed by audio"
+wait 200ms
+screenshot 01-volume-up
+key mute
+wait-line "sound.muted changed by audio"
+wait 200ms
+screenshot 02-muted
+# Louder ends the silence.
+key volumeup
+wait-line "sound.muted changed by audio"
+wait 3s
+silent
+
+# ---- the bar
+click 1119 17
+settle
+screenshot 03-card
+key esc
+settle
+
+# ---- system sounds are off, and each can be heard before
+# Notice and refusal last 0.28 s, done 0.4 s. 80 percent are a peak of 23.
+click 28 728
+wait-line "synordel: ready configuration"
+settle
+key ctrl+4
+settle
+screenshot 04-configuration
+silent
+listen
+click 499 477
+heard 0.27s 0.29s 21 25
+listen
+# The same tone twice.
+click 614 477
+heard 0.27s 0.29s 21 25 pause
+listen
+click 728 477
+heard 0.38s 0.41s 21 25
+screenshot 05-listened
+
+# ---- switched on: a finished task is heard
+click 1052 431
+wait-line "sound.system changed by configuration"
+settle
+screenshot 06-system-sounds-on
+key alt+f4
+wait-line "exited with code 0"
+settle
+listen
+key ctrl+space
+type "neue notiz Zettel"
+key enter
+wait-line "1 steps done"
+heard 0.38s 0.41s 21 25
+
+# ---- driver and mixer end: sound returns by itself
+key ctrl+space
+type "starte konsole"
+key enter
+wait-line "synordel: ready console"
+wait 1s
+type "component.restart hda"
+key enter
+wait 700ms
+key tab
+key enter
+wait-line "synordel: ready hda"
+wait 4s
+listen
+key ctrl+space
+type "neue notiz Nach dem Treiber"
+key enter
+heard 0.38s 0.41s 21 25
+# The new note closes, the console has the keyboard again.
+key alt+f4
+settle
+type "component.restart audio"
+key enter
+wait 700ms
+key tab
+key enter
+wait-line "synordel: ready audio"
+wait 4s
+listen
+key ctrl+space
+type "neue notiz Nach dem Mischer"
+key enter
+heard 0.38s 0.41s 21 25
+
+# ---- volume and mute are remembered across a power cut
+key volumedown
+key volumedown
+key volumedown
+key volumedown
+key volumedown
+key volumedown
+key volumedown
+key volumedown
+key mute
+wait 3s
+cut-power
+wait-line "synordel: desktop ready" 60s
+# Restored windows appear one by one.
+settle 30s
+screenshot 07-after-power-cut
+listen
+key ctrl+space
+type "neue notiz Stumm"
+key enter
+wait-line "1 steps done"
+wait 2s
+silent
+# Volume 40 of 100, so the same sound is much quieter than at the start.
+key mute
+wait-line "sound.muted changed by audio"
+wait 3s
+listen
+key ctrl+space
+type "neue notiz Leise"
+key enter
+heard 0.38s 0.41s 5 7
