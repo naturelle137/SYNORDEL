@@ -70,11 +70,13 @@ screenshot 07-closed
 
 # ---- the same after switching off and on, and after a power cut
 click 28 772
-wait 700ms
+wait-line "synordel: power menu open"
+settle
 key down
 key down
 key enter
-wait 1s
+wait-line "synordel: end dialog open"
+settle
 click 786 382
 again
 wait-line "synordel: desktop ready" 60s

@@ -281,6 +281,8 @@ pub struct FieldState {
     scale: synordel_gfx::Scale,
     /// The pan the application was told last, logical.
     told: (i32, i32),
+    /// Size of the last layout.
+    view: Size,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -914,23 +916,33 @@ impl<M: Clone + 'static> Plane<M> {
     /// Keeps a part of the tiles in reach.
     fn pan_by(&self, state: &mut FieldState, dx: i32, dy: i32, cx: &EventCx<'_, M>) -> bool {
         let before = state.pan;
-        let scale = cx.theme().scale;
+        let wanted = (before.0 + dx, before.1 + dy);
+        state.pan = self.in_reach(wanted, cx.size(), cx.theme().scale, cx.px(24));
+        state.pan != before
+    }
+
+    /// The nearest pan that shows nothing but what there is.
+    fn in_reach(
+        &self,
+        pan: (i32, i32),
+        size: Size,
+        scale: synordel_gfx::Scale,
+        margin: i32,
+    ) -> (i32, i32) {
         let origin = FieldState::default();
         let all = self.places.iter().fold(Rect::EMPTY, |all, p| {
             all.union(&self.rect(p, &origin, scale))
         });
-        let (size, margin) = (cx.size(), cx.px(24));
         let axis = |pan: i32, from: i32, to: i32, view: i32| {
             // Free only as far as something is outside.
             let least = (view - margin - to).min(0);
             let most = (margin - from).max(0);
             pan.clamp(least, most)
         };
-        state.pan = (
-            axis(before.0 + dx, all.x, all.right(), size.w),
-            axis(before.1 + dy, all.y, all.bottom(), size.h),
-        );
-        state.pan != before
+        (
+            axis(pan.0, all.x, all.right(), size.w),
+            axis(pan.1, all.y, all.bottom(), size.h),
+        )
     }
 }
 
@@ -957,6 +969,11 @@ impl<M: Clone + 'static> Widget<M> for Plane<M> {
         );
         let scale = cx.theme().scale;
         state.scale = scale;
+        // A plane that has grown does not stay where a small one was moved.
+        if size.w > state.view.w || size.h > state.view.h {
+            state.pan = self.in_reach(state.pan, size, scale, cx.px(24));
+        }
+        state.view = size;
         for (child, place) in children.iter_mut().zip(&self.places) {
             let rect = self.rect(place, state, scale);
             cx.place(child, Limits::exactly(rect.w, rect.h), rect.x, rect.y);

@@ -1,9 +1,36 @@
 [workspace]
 resolver = "3"
-members = ["abi", "boot", "core", "core/tests/abi-test", "xtask", "lib/idl", "lib/idl/compiler", "lib/idl-macros", "lib/contracts", "lib/rt", "lib/rt/sys", "lib/rt/selftest", "lib/store", "lib/gfx", "lib/ui", "lib/i18n", "lib/i18n/macros", "lib/keymap", "lib/semantics", "tools/assets", "components/display-gop", "components/hello", "components/init", "components/nvme", "components/pci", "components/storage", "components/testsuite", "lib/actions/teststore", "components/settings", "lib/appkit", "lib/actions", "components/compositor", "components/xhci", "lib/intent", "components/actions", "components/demo-surface", "components/intent", "components/console", "components/monitor", "components/shell", "components/decoder-png", "lib/objects-ui", "components/links", "components/note", "components/image", "components/settings-view", "components/object-space", "lib/virtio", "components/exchange", "components/e1000e", "components/network", "components/time", "tools/netpeer", "components/hda", "components/audio"]
+members = [
+    "abi",
+    "boot",
+    "components/*",
+    "core",
+    "core/tests/abi-test",
+    "lib/*",
+    "lib/actions/teststore",
+    "lib/i18n/macros",
+    "lib/idl/compiler",
+    "lib/rt/selftest",
+    "lib/rt/sys",
+    "tools/assets",
+    "tools/netpeer",
+    "xtask",
+]
 # Crates that build and test on the host. Loader, kernel and components are
 # built for their own targets by `cargo xtask build`.
-default-members = ["abi", "xtask", "lib/idl", "lib/idl/compiler", "lib/idl-macros", "lib/contracts", "lib/rt", "lib/rt/sys", "lib/rt/selftest", "components/display-gop", "components/hello", "components/init", "components/nvme", "components/pci", "components/storage", "components/testsuite", "lib/store", "lib/gfx", "lib/ui", "lib/i18n", "lib/i18n/macros", "tools/assets", "lib/keymap", "lib/semantics", "lib/actions/teststore", "components/settings", "lib/appkit", "lib/actions", "components/compositor", "components/xhci", "lib/intent", "components/actions", "components/demo-surface", "components/intent", "components/console", "components/monitor", "components/shell", "components/decoder-png", "lib/objects-ui", "components/links", "components/note", "components/image", "components/settings-view", "components/object-space", "lib/virtio", "components/exchange", "components/e1000e", "components/network", "components/time", "tools/netpeer", "components/hda", "components/audio"]
+default-members = [
+    "abi",
+    "components/*",
+    "lib/*",
+    "lib/actions/teststore",
+    "lib/i18n/macros",
+    "lib/idl/compiler",
+    "lib/rt/selftest",
+    "lib/rt/sys",
+    "tools/assets",
+    "tools/netpeer",
+    "xtask",
+]
 
 [workspace.package]
 version = "0.1.0"
@@ -11,28 +38,28 @@ edition = "2024"
 license = "EUPL-1.2"
 
 [workspace.dependencies]
+smoltcp = { version = "0.14", default-features = false, features = ["alloc", "medium-ethernet", "proto-ipv4", "socket-dhcpv4", "socket-dns", "socket-tcp", "socket-udp"] }
 synordel-abi = { path = "abi" }
+synordel-action-kit = { path = "lib/actions" }
+synordel-appkit = { path = "lib/appkit" }
+synordel-contracts = { path = "lib/contracts" }
+synordel-gfx = { path = "lib/gfx" }
+synordel-i18n = { path = "lib/i18n" }
+synordel-i18n-macros = { path = "lib/i18n/macros" }
 synordel-idl = { path = "lib/idl" }
 synordel-idl-compiler = { path = "lib/idl/compiler" }
 synordel-idl-macros = { path = "lib/idl-macros" }
-synordel-contracts = { path = "lib/contracts" }
-synordel-sys = { path = "lib/rt/sys" }
-synordel-rt = { path = "lib/rt" }
-synordel-store = { path = "lib/store" }
-synordel-gfx = { path = "lib/gfx" }
-synordel-ui = { path = "lib/ui" }
-synordel-i18n = { path = "lib/i18n" }
-synordel-i18n-macros = { path = "lib/i18n/macros" }
 synordel-interpreter = { path = "lib/intent" }
-synordel-action-kit = { path = "lib/actions" }
-synordel-appkit = { path = "lib/appkit" }
-synordel-links = { path = "components/links" }
-synordel-objects-ui = { path = "lib/objects-ui" }
-synordel-teststore = { path = "lib/actions/teststore" }
 synordel-keymap = { path = "lib/keymap" }
-synordel-semantics = { path = "lib/semantics" }
+synordel-links = { path = "components/links" }
 synordel-netpeer = { path = "tools/netpeer" }
-smoltcp = { version = "0.14", default-features = false, features = ["alloc", "medium-ethernet", "proto-ipv4", "socket-dhcpv4", "socket-dns", "socket-tcp", "socket-udp"] }
+synordel-objects-ui = { path = "lib/objects-ui" }
+synordel-rt = { path = "lib/rt" }
+synordel-semantics = { path = "lib/semantics" }
+synordel-store = { path = "lib/store" }
+synordel-sys = { path = "lib/rt/sys" }
+synordel-teststore = { path = "lib/actions/teststore" }
+synordel-ui = { path = "lib/ui" }
 synordel-virtio = { path = "lib/virtio" }
 
 [profile.dev]

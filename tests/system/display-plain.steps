@@ -1,0 +1,7 @@
+# Without the device the desktop uses the framebuffer of the firmware.
+#! plain-vga
+wait-line "synordel: desktop ready" 60s
+count "synordel_display_virtio" 0
+count "synordel_display_gop" 1
+settle
+screenshot plain

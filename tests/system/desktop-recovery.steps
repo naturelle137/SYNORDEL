@@ -55,7 +55,8 @@ screenshot 5-other-context
 # ---- the drivers of input and disk, from the console: the desktop reports it
 type "component.restart xhci"
 key enter
-wait 700ms
+wait-line "consent dialog open for component.restart"
+wait 500ms
 screenshot 6-consent
 key tab
 key enter

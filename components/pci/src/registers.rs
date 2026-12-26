@@ -23,8 +23,22 @@ pub mod command {
 pub const STATUS: u16 = 0x06;
 pub const STATUS_CAPABILITIES: u16 = 1 << 4;
 
+/// Virtio 1.x: the vendor capability that names a structure in a BAR.
+pub mod virtio {
+    pub const VENDOR_ID: u16 = 0x1af4;
+    /// Offsets inside of the capability.
+    pub const KIND: u16 = 3;
+    pub const BAR: u16 = 4;
+    pub const OFFSET: u16 = 8;
+    /// Kind of the common configuration.
+    pub const COMMON: u32 = 1;
+    /// Status of the device in the common configuration; 0 resets it.
+    pub const STATUS: u64 = 0x14;
+}
+
 pub mod capability {
     pub const MSI: u8 = 0x05;
+    pub const VENDOR_SPECIFIC: u8 = 0x09;
     pub const PCI_EXPRESS: u8 = 0x10;
     pub const MSI_X: u8 = 0x11;
 }

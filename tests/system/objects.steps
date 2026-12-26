@@ -67,6 +67,7 @@ click 200 596
 settle
 click 430 220
 key delete
+wait-line "consent dialog open for object.erase"
 settle
 screenshot 08-consent
 click 779 433
@@ -76,10 +77,12 @@ screenshot 09-erased
 
 # ---- the next day everything is as it was
 click 28 772
+wait-line "synordel: power menu open"
 settle
 key down
 key down
 key enter
+wait-line "synordel: end dialog open"
 settle
 click 786 382
 again

@@ -14,7 +14,7 @@ use synordel_rt::time::Duration;
 
 use super::metrics::Metrics;
 use super::snap::{Direction, Placement, Step, step};
-use super::surface::{Awaiting, Closing, Edges, Id, Kind, Owner};
+use super::surface::{Awaiting, Closing, Edges, Id, Kind, Owner, Surface};
 use super::{Desktop, Effect, Expected, PATIENCE, decor};
 
 /// A component that was asked to close a window has this long to do anything
@@ -317,12 +317,41 @@ impl Desktop {
         }
     }
 
-    /// The display has another size.
+    /// The display has another size. Windows stay in reach on a smaller one
+    /// and are back in their places on a larger one: what they have to give up
+    /// is not what they remember.
     pub fn resize(&mut self, width: u32, height: u32) {
-        self.size = (width as i32, height as i32);
+        let size = (width as i32, height as i32);
+        let free = |surface: &Surface| surface.window().map(|window| window.free);
+        let wished: Vec<_> = self
+            .surfaces
+            .iter()
+            .filter_map(|(id, surface)| Some((*id, free(surface)?)))
+            .collect();
+        self.size = size;
         self.pointer_clamp();
         self.arrange();
+        for (id, wished) in wished {
+            if let Some(window) = self.surfaces.get_mut(&id).and_then(|s| s.window_mut()) {
+                window.free = wished;
+            }
+        }
         self.damage_all();
+    }
+
+    /// Whether everything on screen has the picture of its present size.
+    pub fn is_redrawn(&self) -> bool {
+        self.surfaces.iter().all(|(id, surface)| {
+            if !self.is_shown(*id) {
+                return true;
+            }
+            match &surface.kind {
+                Kind::Window(window) => window.awaiting.is_none(),
+                _ => self
+                    .content(*id)
+                    .is_none_or(|content| (content.w, content.h) == surface.picture.size()),
+            }
+        })
     }
 
     /// Lets a window go to another place.
