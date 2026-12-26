@@ -135,14 +135,14 @@ screenshot 09-button-question
 key esc
 settle
 # A picture onto the folder's place.
-drag 385 316 200 653 600ms
+drag 385 316 200 683 600ms
 wait-line "export: 2 written, 0 there, 0 unreadable" 60s
 wait 1s
 screenshot 10-dragged-out
 same "Bild.png" "Urlaub/Bild.png"
 # A file of the folder onto "Alle Objekte".
 put "Neu.md" "neu vom PC\n"
-click 201 653
+click 201 683
 wait 3s
 settle
 screenshot 11-place
