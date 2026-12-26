@@ -92,7 +92,8 @@ everything that reads or writes one (notes, export, import):
 - The id is 32 lower-case hex digits. `Name` is the last known name of the
   target, at most 200 characters, without line breaks; `\`, `[` and `]` are
   escaped with `\`.
-- Parser, writer and helpers: `lib/objects-ui/src/links.rs`. Show and quote a
+- Reading: `lib/contracts/src/link.rs`; writing and helpers:
+  `lib/objects-ui/src/links.rs`. Show and quote a
   text with `links::plain`, never the source.
 - **The id in a text is no right.** It grants nothing and reveals nothing, not
   even whether the object exists. What grants is the relation `mentions` from

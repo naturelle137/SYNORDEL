@@ -20,9 +20,9 @@ wait-line "done: collection.create"
 settle
 screenshot 02-collection
 # A row of the list onto it in the sidebar.
-drag 430 380 160 383 500ms
+drag 430 380 160 413 500ms
 wait-line "done: collection.add"
-click 160 383
+click 160 413
 settle
 screenshot 03-in-collection
 # Ctrl+Z: keys are named after the US keyboard.
@@ -45,7 +45,7 @@ click 430 348
 key delete
 wait-line "done: object.discard"
 settle
-click 200 566
+click 200 596
 settle
 click 430 220
 settle
@@ -63,7 +63,7 @@ click 430 348
 key delete
 wait-line "done: object.discard"
 settle
-click 200 566
+click 200 596
 settle
 click 430 220
 key delete
@@ -89,6 +89,6 @@ again
 wait-line "synordel: desktop ready" 60s
 wait-line "synordel: ready object-space"
 settle
-click 200 383
+click 200 413
 settle
 screenshot 11-next-day

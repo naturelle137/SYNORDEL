@@ -60,6 +60,9 @@ budget = "Calls"
 command = "Command"
 
 [column]
+note = "Note"
+line = "Line"
+task = "Task"
 access = "Access"
 hosts = "May reach"
 reached = "Reached"

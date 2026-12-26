@@ -1,8 +1,10 @@
 //! Lists and the selection of rows.
 
 pub use super::rows::Row;
-use super::rows::Rows;
+use super::rows::{RowKey, Rows};
 use crate::element::{Element, Role};
+use crate::input::Key;
+use alloc::boxed::Box;
 use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -178,6 +180,14 @@ impl<M: Clone + 'static> List<M> {
     /// Double click or Enter.
     pub fn on_activate(mut self, message: impl Fn(usize) -> M + 'static) -> Self {
         self.rows.on_activate = Some(Rc::new(message));
+        self
+    }
+
+    /// Space, to tick the row the keyboard is at.
+    pub fn on_space(mut self, message: impl Fn(usize) -> M + 'static) -> Self {
+        self.rows.on_key = Some(Box::new(move |index, key| {
+            (key == Key::Space).then(|| RowKey::Send(message(index)))
+        }));
         self
     }
 
