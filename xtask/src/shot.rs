@@ -70,6 +70,7 @@ Steps, separated by new lines or `;`, `#` starts a comment:
   put-link NAME TARGET                  a symbolic link
   put-locked NAME                       a file nobody may read
   put-tone NAME SECONDS                 a self-made piece, wav, flac or mp3 by its name
+  put-cut-tone NAME SECONDS             the same, cut off after two thirds
   put-package NAME VERSION [FLAW]       an update package of the running system,
                                         `unsigned`, `foreign`, `damaged` or
                                         `broken` (its core halts)
@@ -170,6 +171,8 @@ enum Content {
     Text(String),
     /// A piece of this length for the player.
     Tone(u32),
+    /// The same, of which only the first two thirds arrived.
+    CutTone(u32),
     /// Bytes of this length that differ from file to file.
     Size(u64),
     /// Files `name 1` … of one line each.
@@ -823,6 +826,10 @@ fn put(share: &Path, name: &str, content: &Content) -> Result<()> {
         Content::Bytes(bytes) => fs::write(&path, bytes)?,
         Content::Package(..) => bail!("a package needs a running system"),
         Content::Tone(seconds) => fs::write(&path, piece(&path, *seconds)?)?,
+        Content::CutTone(seconds) => {
+            let whole = piece(&path, *seconds)?;
+            fs::write(&path, &whole[..whole.len() / 3 * 2])?;
+        }
         Content::Size(size) => {
             let mut bytes = Vec::with_capacity(*size as usize);
             bytes.extend((0..*size).map(|at| (at % 251) as u8));
@@ -952,6 +959,10 @@ fn step(words: &[String]) -> Result<Step> {
         ["put-tone", name, seconds] => Step::Put(
             name.to_owned(),
             Content::Tone(seconds.parse().context("expected seconds")?),
+        ),
+        ["put-cut-tone", name, seconds] => Step::Put(
+            name.to_owned(),
+            Content::CutTone(seconds.parse().context("expected seconds")?),
         ),
         ["put-package", name, version] => {
             Step::Put(name.to_owned(), Content::Package(version.to_owned(), None))

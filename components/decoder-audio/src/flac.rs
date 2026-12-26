@@ -79,14 +79,21 @@ impl Flac {
             block: (0, Vec::new()),
             scratch: Vec::new(),
         };
-        // The first frame tells early whether anything can be read.
-        flac.decode(flac.marks[0])?;
+        // Every frame is decoded once, each with its checksums: a file that is
+        // cut off or damaged is refused before anything of it is heard, and
+        // no other piece has given way to it.
+        let mut at = 0;
+        while let Some(next) = flac.next_mark()
+            && (total == 0 || at < total)
+        {
+            flac.decode(next)?;
+            at = next.sample + flac.block.1.len() as u64;
+        }
+        if at < total {
+            return Err(Error::Damaged);
+        }
         if total == 0 {
-            // The length is nowhere; every frame has to be looked at.
-            while let Some(next) = flac.next_mark() {
-                flac.decode(next)?;
-            }
-            flac.frames = flac.block.0 + flac.block.1.len() as u64;
+            flac.frames = at;
         }
         Ok(flac)
     }
@@ -176,7 +183,7 @@ impl Source for Flac {
         let end = self.frames.min(from.saturating_add(count as u64));
         let mut at = from;
         while at < end {
-            // The header promises more than there is: the file was cut off.
+            // Not after `open` has read every frame.
             if !self.seek(at)? {
                 return Err(Error::Damaged);
             }

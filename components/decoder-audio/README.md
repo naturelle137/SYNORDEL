@@ -9,7 +9,10 @@ may write to the log and nothing else. One connection is about one piece.
   the content, not from the name.
 - Every output is 48 kHz stereo 16 bit; other rates go through a windowed
   sinc, more than two channels give their first two.
-- Any place is read without decoding what is before it (FLAC: once).
+- Any place is read without decoding what is before it.
+- FLAC: `open` decodes every frame with its checksums, so a cut or damaged
+  file is refused before it is played. WAV and MP3 that are cut off play what
+  is there.
 - The encoder delay of MP3 stays in the output.
 - At most 128 MiB of file.
 

@@ -131,11 +131,28 @@ fn what_is_no_music_is_refused() {
     assert_eq!(refused(b"fLaC\x80\0\0\x22"), Some(Error::Damaged));
     assert_eq!(refused(b"OggS\0\x02"), Some(Error::Unsupported));
     assert_eq!(refused(&[0xff; 4096]), Some(Error::Damaged));
-    // A lossless file that was cut off says so where the samples end.
-    let mut file = tone::flac(&piece(3, 44_100));
-    file.truncate(file.len() / 2);
-    let mut cut = Piece::open(file).expect("the beginning is there");
-    assert_eq!(cut.waveform(8), Err(Error::Damaged));
+}
+
+#[test]
+fn a_lossless_file_that_is_cut_off_or_damaged_is_refused_at_once() {
+    let file = tone::flac(&piece(3, 44_100));
+    let refused = |file: Vec<u8>| Piece::open(file).err();
+    // Anywhere, also between two frames, where nothing but the length tells.
+    let second = (1..file.len())
+        .rev()
+        .find(|&at| file[at..].starts_with(&[0xff, 0xf8]))
+        .expect("a frame");
+    for end in [file.len() / 10, file.len() / 2, second, file.len() - 1] {
+        assert_eq!(refused(file[..end].to_vec()), Some(Error::Damaged), "{end}");
+    }
+    let mut broken = file.clone();
+    broken[file.len() / 2] ^= 1;
+    assert_eq!(refused(broken), Some(Error::Damaged));
+    // What stands behind the last frame does not matter.
+    let mut tagged = file;
+    tagged.extend_from_slice(b"TAG");
+    tagged.resize(tagged.len() + 125, 0);
+    assert_eq!(refused(tagged), None);
 }
 
 #[test]

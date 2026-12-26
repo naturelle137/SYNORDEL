@@ -10,13 +10,14 @@ put-tone "Abendlied.flac" 90
 put-tone "Morgenhummel.mp3" 30
 put-tone "Glockenschlag.wav" 8
 put "kaputt.mp3" "das ist keine Musik"
+put-cut-tone "Abgebrochen.flac" 30
 key ctrl+space
 type "importiere alle Dateien"
 wait 1500ms
 key enter
 wait 2s
 key enter
-wait-line "import: 4 new" 30s
+wait-line "import: 5 new" 30s
 wait 1s
 key esc
 settle
@@ -98,15 +99,32 @@ key enter
 wait-line "playback: a file cannot be played"
 wait 2s
 screenshot 09-broken-goal
+# Escape leads back to the plan first, then closes.
+key esc
 key esc
 wait 1s
-# Abendlied still plays.
+# A download that broke off is as broken, although its beginning is sound.
+key ctrl+space
+type "spiele Abgebrochen"
+wait 500ms
+key enter
+wait-line "playback: a file cannot be played"
+wait 2s
+screenshot 09b-cut-goal
+key esc
+key esc
+wait 1s
+# Abendlied still plays: only then can it be paused.
 key ctrl+space
 type "Pause"
 wait 500ms
 key enter
+wait-line "1 steps done"
+wait 1s
+heard 2s 80s 3 30
+listen
 wait 2s
-heard 2s 40s 3 30
+silent
 
 # ---- the other formats
 listen
