@@ -1,7 +1,8 @@
 //! `cargo xtask run`: the interactive virtual machine.
 
-use std::fs;
-use std::path::PathBuf;
+use std::fs::{self, File};
+use std::io::ErrorKind;
+use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::Duration;
 
@@ -67,14 +68,16 @@ pub fn run(options: &Options) -> Result<()> {
     };
     let directory = paths::machine();
     fs::create_dir_all(&directory)?;
-    // The loader writes to the system disk; the build result stays as it is.
-    let system = directory.join("system.img");
-    let temporary = directory.join("system.new");
-    fs::copy(&source, &temporary).with_context(|| format!("cannot copy {}", source.display()))?;
-    if !options.cmdline.is_empty() {
-        image::set_command_line(&temporary, &options.cmdline)?;
+    // A machine that is thrown away must not take the kept one's disk along.
+    let name = match options.ephemeral {
+        true => "ephemeral-system.img",
+        false => "system.img",
+    };
+    let system = directory.join(name);
+    if options.ephemeral {
+        remove(&system)?;
     }
-    fs::rename(&temporary, &system)?;
+    prepare_system(&source, &system, &options.cmdline)?;
 
     let data = match (&options.data, options.ephemeral) {
         (Some(path), _) => path.clone(),
@@ -95,7 +98,7 @@ pub fn run(options: &Options) -> Result<()> {
         network: (!options.no_network).then_some(Network::User),
         flushes: true,
         directory,
-        system,
+        system: system.clone(),
         data: Some(data.clone()),
         system_log: None,
         data_log: None,
@@ -119,9 +122,54 @@ pub fn run(options: &Options) -> Result<()> {
     let status = running.wait()?;
     if options.ephemeral {
         fs::remove_file(&data)?;
+        remove(&system)?;
     }
     ensure!(is_success(status), "the machine ended with {status}");
     Ok(())
+}
+
+/// Makes `system` the disk to start. The machine writes to it, and an
+/// installed update lives there, so it is kept as long as `source` is the image
+/// it was made from; `<system>.source` holds the hash of that image. The build
+/// result itself stays as it is. An empty `cmdline` is that of the image.
+fn prepare_system(source: &Path, system: &Path, cmdline: &str) -> Result<()> {
+    let mut hasher = blake3::Hasher::new();
+    File::open(source)
+        .and_then(|file| hasher.update_reader(file).map(drop))
+        .with_context(|| format!("cannot read {}", source.display()))?;
+    let hash = hasher.finalize().to_hex();
+    let record = system.with_extension("source");
+    // A disk without a readable configuration does not start: replace it.
+    let keep = fs::read_to_string(&record).is_ok_and(|made_from| made_from == hash.as_str())
+        && image::command_line(system).is_ok();
+    let disk = match keep {
+        true => system.to_owned(),
+        false => {
+            let new = system.with_extension("new");
+            fs::copy(source, &new).with_context(|| format!("cannot copy {}", source.display()))?;
+            new
+        }
+    };
+    let cmdline = match cmdline {
+        "" => image::command_line(source)?,
+        given => given.to_owned(),
+    };
+    image::set_command_line(&disk, &cmdline)?;
+    if !keep {
+        fs::rename(&disk, system)?;
+        fs::write(&record, hash.as_str())
+            .with_context(|| format!("cannot write {}", record.display()))?;
+    }
+    Ok(())
+}
+
+fn remove(path: &Path) -> Result<()> {
+    match fs::remove_file(path) {
+        Err(error) if error.kind() != ErrorKind::NotFound => {
+            Err(error).with_context(|| format!("cannot remove {}", path.display()))
+        }
+        _ => Ok(()),
+    }
 }
 
 /// Resets the machine if the firmware hangs, see [`FIRMWARE_LIMIT`].
@@ -144,5 +192,66 @@ fn guard_firmware(machine: &Machine, process: u32) {
             eprintln!("cannot reset the machine: {error:#}");
             return;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use synordel_boot::config::{BootConfig, Tries};
+
+    use super::*;
+    use crate::image::Generation;
+
+    fn disk(path: &Path, generation: u32, command_line: &str) {
+        let config = BootConfig {
+            default: generation,
+            fallback: None,
+            tries: Tries::Confirmed,
+            command_line,
+        };
+        let generation = Generation {
+            number: generation,
+            core: vec![1; 5000],
+            bundle: vec![2; 5000],
+        };
+        image::write_system(path, b"MZ loader", &[generation], &config).unwrap();
+    }
+
+    fn generation(path: &Path) -> u32 {
+        image::read_system(path).unwrap().1.number
+    }
+
+    #[test]
+    fn an_installed_update_stays_until_the_image_changes() {
+        let directory = std::env::temp_dir().join(format!("synordel-run-{}", std::process::id()));
+        fs::create_dir_all(&directory).unwrap();
+        let (source, system) = (directory.join("built.img"), directory.join("system.img"));
+        disk(&source, 1, "lang=de");
+
+        prepare_system(&source, &system, "").unwrap();
+        assert_eq!(generation(&system), 1);
+
+        // What an installation leaves behind: another default generation.
+        disk(&system, 2, "lang=de");
+        prepare_system(&source, &system, "").unwrap();
+        assert_eq!(generation(&system), 2);
+
+        // The command line is that of this start, not of the one before.
+        prepare_system(&source, &system, "lang=en").unwrap();
+        assert_eq!(image::command_line(&system).unwrap(), "lang=en");
+        prepare_system(&source, &system, "").unwrap();
+        assert_eq!(image::command_line(&system).unwrap(), "lang=de");
+        assert_eq!(generation(&system), 2);
+
+        // A disk that cannot start is made anew.
+        fs::write(&system, b"broken").unwrap();
+        prepare_system(&source, &system, "").unwrap();
+        assert_eq!(generation(&system), 1);
+
+        disk(&system, 2, "lang=de");
+        disk(&source, 3, "lang=de");
+        prepare_system(&source, &system, "").unwrap();
+        assert_eq!(generation(&system), 3);
+        fs::remove_dir_all(&directory).unwrap();
     }
 }

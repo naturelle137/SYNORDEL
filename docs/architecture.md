@@ -104,6 +104,9 @@ disks and no other; the shell confirms a start after its first frame.
 System disk (replaced by a new image, or written beside the running
 generation by `update`): GPT, EFI system partition with
 `/EFI/BOOT/BOOTX64.EFI` and `/synordel/gen-<n>/{core.elf,system.bundle}`.
+`run` (and so `synordel-vm` and a release's `start.sh`) keeps the VM's system
+disk, with what `update` installed, until the image it was made from changes;
+then the image replaces it, also a newer installed version.
 Data disk: GPT partition of type `SYNORDEL_STORE`
 (`7d1f7a5e-5e0c-4d6b-9c57-53594e4f5244`), object store only. Losing the
 system disk never loses user data.
