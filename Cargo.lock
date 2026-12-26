@@ -704,6 +704,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "synordel-display-virtio"
+version = "0.1.0"
+dependencies = [
+ "synordel-contracts",
+ "synordel-rt",
+ "synordel-virtio",
+]
+
+[[package]]
 name = "synordel-e1000e"
 version = "0.1.0"
 dependencies = [

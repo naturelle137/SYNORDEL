@@ -76,22 +76,23 @@ impl Space {
     /// Offset of a capability. The list comes from the device, so it may be
     /// damaged.
     fn capability(&self, id: u8) -> Option<u16> {
-        if self.read_u16(STATUS) & STATUS_CAPABILITIES == 0 {
-            return None;
-        }
-        let mut at = self.read(CAPABILITIES, 1) as u16 & 0xfc;
+        self.capabilities(id).next()
+    }
+
+    /// All capabilities of one kind.
+    fn capabilities(&self, id: u8) -> impl Iterator<Item = u16> + '_ {
+        let listed = self.read_u16(STATUS) & STATUS_CAPABILITIES != 0;
+        let first = match listed {
+            true => self.read(CAPABILITIES, 1) as u16 & 0xfc,
+            false => 0,
+        };
         // As many as fit; a circle ends here, too.
-        for _ in 0..48 {
-            if at < 0x40 {
-                return None;
-            }
-            let [found, next] = self.read_u16(at).to_le_bytes();
-            if found == id {
-                return Some(at);
-            }
-            at = u16::from(next) & 0xfc;
-        }
-        None
+        let list = core::iter::successors(Some(first), |&at| {
+            Some(u16::from(self.read_u16(at).to_le_bytes()[1]) & 0xfc)
+        });
+        list.take(48)
+            .take_while(|&at| at >= 0x40)
+            .filter(move |&at| self.read_u16(at).to_le_bytes()[0] == id)
     }
 
     /// The device may read and write memory. True at the start of this service
@@ -406,6 +407,50 @@ impl Loan {
         space.change(at + msi::CONTROL, msi::VECTORS_IN_USE, msi::ENABLE);
     }
 
+    /// Resets a virtio device through its registers: it forgets every address
+    /// and stops showing a picture of its driver. False for other devices and
+    /// if it does not answer.
+    async fn reset_virtio(&self) -> bool {
+        if self.space.read_u16(VENDOR) != virtio::VENDOR_ID {
+            return false;
+        }
+        let Some(at) = self
+            .space
+            .capabilities(capability::VENDOR_SPECIFIC)
+            .find(|at| self.space.read(at + virtio::KIND, 1) == virtio::COMMON)
+        else {
+            return false;
+        };
+        let index = self.space.read(at + virtio::BAR, 1) as usize;
+        let offset = u64::from(self.space.read(at + virtio::OFFSET, 4));
+        let Some(bar) = self.bars.get(index).copied().flatten() else {
+            return false;
+        };
+        if offset.saturating_add(virtio::STATUS + 1) > bar.size {
+            return false;
+        }
+        let address = bar.address + offset + virtio::STATUS;
+        let page = address - address % PAGE_SIZE as u64;
+        let Ok(mapping) = self
+            .machine
+            .registers(page, PAGE_SIZE)
+            .and_then(|memory| memory.map(Access::ReadWrite))
+        else {
+            return false;
+        };
+        let status = mapping.register::<u8>((address - page) as usize);
+        status.write(0);
+        let start = time::Instant::now();
+        while status.read() != 0 {
+            if start.elapsed() > RESET_LIMIT {
+                warn!("a virtio device does not finish its reset");
+                return false;
+            }
+            time::sleep(DRAIN_STEP).await;
+        }
+        true
+    }
+
     /// Takes everything back and makes the device harmless. Returns memory
     /// the device may still have the addresses of: it must not be given back
     /// to the system before the next driver has reset the device.
@@ -418,6 +463,12 @@ impl Loan {
             let _ = lease.revoke();
         }
         self.interrupts.clear();
+        // Before a function reset: that would also reset the VGA part of a
+        // `virtio-vga` and with it the framebuffer of the firmware, which has
+        // to take over.
+        if self.reset_virtio().await {
+            return Vec::new();
+        }
         if !self.used_dma || self.space.reset().await {
             return Vec::new();
         }

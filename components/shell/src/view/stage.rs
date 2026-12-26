@@ -2,6 +2,7 @@
 //! covers the whole screen, so a press beside an open thing closes it.
 
 use alloc::collections::BTreeSet;
+use alloc::format;
 use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -13,6 +14,7 @@ use synordel_appkit::contracts::storage::{ObjectInfo, ObjectStore, Query};
 use synordel_appkit::ui::gfx::brand;
 use synordel_appkit::ui::*;
 use synordel_appkit::{ActionPrompt, LayerHandle, PromptInput};
+use synordel_rt::info;
 
 use super::goal::{self, Goal};
 use super::overview::{self, Overview};
@@ -97,14 +99,21 @@ impl Stage {
         !matches!(self.mode, Mode::Nothing)
     }
 
-    /// Shows or hides the layer.
-    fn show(&self, visible: bool) -> Task<Message> {
+    /// Shows or hides the layer. `open` is written to the log once the layer
+    /// is up and has the keyboard: boot scripts wait for it before they answer.
+    fn show(&self, visible: bool, open: Option<String>) -> Task<Message> {
         if self.shell.state.borrow().open != visible {
             self.shell.change(|state| state.open = visible);
         }
         let layer = self.layer.clone();
         // In the order they are asked for.
-        Task::run(move |_| async move { layer.set_visible(visible).await }).keyed("layer")
+        Task::run(move |_| async move {
+            layer.set_visible(visible).await;
+            if let Some(line) = open {
+                info!("{line}");
+            }
+        })
+        .keyed("layer")
     }
 
     /// Gives up what is open now.
@@ -129,7 +138,7 @@ impl Stage {
         };
         match next {
             Some(request) => left.and(self.open(Opening::Consent(request))),
-            None => left.and(self.show(false)),
+            None => left.and(self.show(false, None)),
         }
     }
 
@@ -162,6 +171,17 @@ impl Stage {
             _ => {}
         }
         let left = self.leave();
+        // What asks before something happens is reported, and the menu that
+        // leads there.
+        let report = match &opening {
+            Opening::Consent(request) => Some(format!(
+                "synordel: consent dialog open for {}",
+                request.action
+            )),
+            Opening::Power(_) => Some(String::from("synordel: power menu open")),
+            Opening::End { .. } => Some(String::from("synordel: end dialog open")),
+            _ => None,
+        };
         let task = match opening {
             Opening::Goal => {
                 self.mode = Mode::Goal;
@@ -203,7 +223,7 @@ impl Stage {
             }
             Opening::Step(_) | Opening::Choose => Task::none(),
         };
-        left.and(self.show(true)).and(task)
+        left.and(self.show(true, report)).and(task)
     }
 
     /// Objects to choose from, for the questions that need some.

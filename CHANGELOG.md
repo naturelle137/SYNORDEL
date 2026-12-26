@@ -7,6 +7,12 @@ publishes it as release notes. Only what a user notices.
 
 - Photos from a phone or camera (JPEG) open in Pictures and show on the desktop
   and in the object space, the right way up.
+- The desktop follows the size of its window: resize or maximise the window of
+  the virtual machine, or go full screen, and Synordel fills it, sharp at every
+  size. Windows stay within reach when it gets smaller and go back to their
+  places when it gets larger again. The next start has the size of the last one.
+  The new size arrives about a second after you let go. `synordel-vm` now opens
+  an SDL window, because the previous GTK window could not be made smaller.
 - Type `@` in a note and choose an object: the note is linked with it. The link
   opens it (click or Alt+Enter) and follows when it is renamed, and every note
   lists under "Mentioned in" what refers to it. A note learns only about the
