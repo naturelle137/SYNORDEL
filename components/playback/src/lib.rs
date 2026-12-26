@@ -39,8 +39,9 @@ const ATTEMPTS: u32 = 5;
 const PATIENCE: u32 = 100;
 const RETRY: Duration = Duration::from_millis(50);
 
-const SHARED: Rights =
-    Rights(Rights::READ.0 | Rights::MAP.0 | Rights::TRANSFER.0 | Rights::INSPECT.0);
+const SHARED: Rights = Rights(
+    Rights::READ.0 | Rights::MAP.0 | Rights::TRANSFER.0 | Rights::INSPECT.0 | Rights::DUPLICATE.0,
+);
 
 /// The file that is in the player.
 struct Piece {
@@ -144,7 +145,15 @@ impl Player {
         Err(Refused::Decoder)
     }
 
-    async fn load(&self, object: ObjectId, name: String, data: Memory, length: u64, from: u64, play: bool) -> Now {
+    async fn load(
+        &self,
+        object: ObjectId,
+        name: String,
+        data: Memory,
+        length: u64,
+        from: u64,
+        play: bool,
+    ) -> Now {
         let _one = self.loading.lock().await;
         let opened = self.open(&data, length).await;
         let mut piece = Piece {
@@ -175,6 +184,20 @@ impl Player {
                     Refused::Decoder => Trouble::Decoder,
                 };
                 info!("playback: a file cannot be played");
+                // What is heard or waits stays; only the answer says why.
+                if matches!(self.deck.borrow().status, Status::Playing | Status::Paused) {
+                    return Now {
+                        status: Status::Failed,
+                        trouble: why,
+                        object,
+                        name: piece.name,
+                        title: String::new(),
+                        artist: String::new(),
+                        position: 0,
+                        frames: 0,
+                        ..self.now()
+                    };
+                }
                 self.piece.replace(Some(Rc::new(piece)));
                 self.decoder.replace(None);
                 self.change(|deck| {
@@ -310,7 +333,9 @@ impl Player {
             let base = self.deck.borrow().position;
             let (mut written, mut told) = (0, base);
             while self.deck.borrow().run == run {
-                let room = RING_AHEAD.min(size).saturating_sub(base + written - self.deck.borrow().position);
+                let room = RING_AHEAD
+                    .min(size)
+                    .saturating_sub(base + written - self.deck.borrow().position);
                 let samples = self.deck.borrow().samples(base + written, room);
                 if !samples.is_empty() {
                     // The ring is a whole number of frames.
@@ -355,7 +380,16 @@ impl Player {
 struct Client(Rc<Player>);
 
 impl playback::Server for Client {
-    async fn load(&self, _: &playback::Context, object: ObjectId, name: String, data: Memory, length: u64, from: u64, play: bool) -> Now {
+    async fn load(
+        &self,
+        _: &playback::Context,
+        object: ObjectId,
+        name: String,
+        data: Memory,
+        length: u64,
+        from: u64,
+        play: bool,
+    ) -> Now {
         self.0.load(object, name, data, length, from, play).await
     }
 

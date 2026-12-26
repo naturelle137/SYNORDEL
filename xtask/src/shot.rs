@@ -12,7 +12,6 @@ use serde_json::{Value, json};
 use synordel_boot::config::{BootConfig, Tries};
 use synordel_update::package::TEST_SEED;
 
-use crate::tone;
 use crate::gpt;
 use crate::keyboard::{self, Chord, Layout};
 use crate::qemu::Video;
@@ -20,6 +19,7 @@ use crate::qemu::is_success;
 use crate::recording::{self, Stretch};
 use crate::session::{MachineOptions, Session};
 use crate::test::halting_core;
+use crate::tone;
 use crate::{bundle, compile, image, package, paths, system};
 
 /// Time between two input events: longer than one USB polling interval.

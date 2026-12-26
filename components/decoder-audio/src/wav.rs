@@ -114,9 +114,7 @@ impl Wav {
             (Sample::Signed24, &[_, b, c]) => i16::from_le_bytes([b, c]),
             (Sample::Signed32, &[_, _, c, d]) => i16::from_le_bytes([c, d]),
             (Sample::Float32, &[a, b, c, d]) => float(f32::from_le_bytes([a, b, c, d]).into()),
-            (Sample::Float64, bytes) => {
-                float(bytes.try_into().map_or(0.0, f64::from_le_bytes))
-            }
+            (Sample::Float64, bytes) => float(bytes.try_into().map_or(0.0, f64::from_le_bytes)),
             _ => 0,
         }
     }

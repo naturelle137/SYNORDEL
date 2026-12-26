@@ -47,7 +47,11 @@ impl Deck {
         self.queue.clear();
         self.frames = frames;
         self.position = from.min(frames.saturating_sub(1));
-        self.status = if play { Status::Playing } else { Status::Paused };
+        self.status = if play {
+            Status::Playing
+        } else {
+            Status::Paused
+        };
         self.trouble = Trouble::Nothing;
         self.run += 1;
         self.epoch += 1;
@@ -210,7 +214,10 @@ mod tests {
         assert_eq!(deck.samples(1_000, 1), frames(1_000, 1));
         assert!(deck.seek(700_000));
         assert_eq!(deck.epoch, epoch + 1);
-        assert_eq!((deck.wanted(), deck.samples(700_000, 1)), (Some(700_000), Vec::new()));
+        assert_eq!(
+            (deck.wanted(), deck.samples(700_000, 1)),
+            (Some(700_000), Vec::new())
+        );
         assert!(deck.seek(10));
         assert_eq!(deck.wanted(), Some(10));
     }
@@ -226,7 +233,10 @@ mod tests {
         assert!(deck.finish());
         assert_eq!((deck.status, deck.wanted()), (Status::Ended, None));
         assert!(deck.resume());
-        assert_eq!((deck.status, deck.position, deck.wanted()), (Status::Playing, 0, Some(0)));
+        assert_eq!(
+            (deck.status, deck.position, deck.wanted()),
+            (Status::Playing, 0, Some(0))
+        );
     }
 
     #[test]

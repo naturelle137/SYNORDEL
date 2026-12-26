@@ -2,6 +2,6 @@
 # ends, the decoder every other time: the recording has no hole. A quarter of
 # full scale at the default volume of 70 percent is a peak of 12.
 #! with system/test-player.toml
+wait-line "playback: the decoder is back" 180s
 wait-line "player: done" 180s
-wait-line "playback: the decoder is back"
 heard 59.9s 60.1s 11 13 60s

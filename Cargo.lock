@@ -1340,6 +1340,7 @@ dependencies = [
  "clap",
  "crc32fast",
  "fatfs",
+ "rusty_flac",
  "serde",
  "serde_json",
  "synordel-abi",

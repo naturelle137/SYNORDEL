@@ -43,9 +43,8 @@ impl Flac {
         loop {
             let header = file.get(at..at + 4).ok_or(Error::Damaged)?;
             let (last, kind) = (header[0] & 0x80 != 0, header[0] & 0x7f);
-            let length = usize::from(header[1]) << 16
-                | usize::from(header[2]) << 8
-                | usize::from(header[3]);
+            let length =
+                usize::from(header[1]) << 16 | usize::from(header[2]) << 8 | usize::from(header[3]);
             let body = file.get(at + 4..at + 4 + length).ok_or(Error::Damaged)?;
             match kind {
                 0 => info = Some(StreamInfo::parse(body).map_err(|_| Error::Damaged)?),
@@ -73,7 +72,10 @@ impl Flac {
             rate,
             frames: total,
             tags,
-            marks: alloc::vec![Mark { sample: 0, byte: at }],
+            marks: alloc::vec![Mark {
+                sample: 0,
+                byte: at
+            }],
             block: (0, Vec::new()),
             scratch: Vec::new(),
         };
@@ -115,11 +117,13 @@ impl Flac {
         let channels = self.channels;
         self.block.0 = mark.sample;
         self.block.1.clear();
-        self.block.1.extend(self.scratch.chunks_exact(channels).map(|frame| {
-            let left = narrow(frame[0]);
-            let right = frame.get(1).map_or(left, |&value| narrow(value));
-            [left, right]
-        }));
+        self.block
+            .1
+            .extend(self.scratch.chunks_exact(channels).map(|frame| {
+                let left = narrow(frame[0]);
+                let right = frame.get(1).map_or(left, |&value| narrow(value));
+                [left, right]
+            }));
         let next = Mark {
             sample: mark.sample + size as u64,
             byte: mark.byte + used,
@@ -134,9 +138,8 @@ impl Flac {
 
     /// Makes `block` the one that holds `sample`. False: there is no such.
     fn seek(&mut self, sample: u64) -> Result<bool, Error> {
-        let holds = |block: &(u64, Vec<Frame>)| {
-            (block.0..block.0 + block.1.len() as u64).contains(&sample)
-        };
+        let holds =
+            |block: &(u64, Vec<Frame>)| (block.0..block.0 + block.1.len() as u64).contains(&sample);
         if holds(&self.block) {
             return Ok(true);
         }

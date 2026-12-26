@@ -38,7 +38,11 @@ fn whole(piece: &mut Piece) -> Vec<Frame> {
 }
 
 fn peak(frames: &[Frame]) -> u16 {
-    frames.iter().map(|f| f[0].unsigned_abs()).max().unwrap_or(0)
+    frames
+        .iter()
+        .map(|f| f[0].unsigned_abs())
+        .max()
+        .unwrap_or(0)
 }
 
 #[test]
@@ -46,13 +50,20 @@ fn every_format_says_what_it_is_and_has_its_length() {
     for (format, file) in all(3, 44_100) {
         let mut piece = Piece::open(file).unwrap_or_else(|e| panic!("{format}: {e:?}"));
         let tags = piece.tags();
-        assert_eq!((&*tags.title, &*tags.artist), ("Abendlied", "Zoë Müller"), "{format}");
+        assert_eq!(
+            (&*tags.title, &*tags.artist),
+            ("Abendlied", "Zoë Müller"),
+            "{format}"
+        );
         let seconds = piece.frames() as f64 / f64::from(RATE);
         assert!((3.0..3.03).contains(&seconds), "{format}: {seconds}");
         let samples = whole(&mut piece);
         assert_eq!(samples.len() as u64, piece.frames(), "{format}");
         assert!(peak(&samples) > 2_000, "{format}: {}", peak(&samples));
-        assert!(samples.iter().all(|f| f[0] == f[1]), "{format}: mono on both sides");
+        assert!(
+            samples.iter().all(|f| f[0] == f[1]),
+            "{format}: mono on both sides"
+        );
     }
 }
 
@@ -82,10 +93,19 @@ fn lossless_formats_keep_the_samples_and_resampling_keeps_the_tone() {
         assert!(samples.iter().map(|f| f[0]).eq(original.iter().copied()));
     }
     // The same tone at another rate is as loud and crosses zero as often.
-    let crossings = |frames: &[Frame]| frames.windows(2).filter(|w| w[0][0] < 0 && w[1][0] >= 0).count();
+    let crossings = |frames: &[Frame]| {
+        frames
+            .windows(2)
+            .filter(|w| w[0][0] < 0 && w[1][0] >= 0)
+            .count()
+    };
     let mut slow = Piece::open(tone::wav(&piece(1, 22_050))).expect("a sound file");
     let slow = whole(&mut slow);
-    assert!((438..=452).contains(&crossings(&slow)), "{}", crossings(&slow));
+    assert!(
+        (438..=452).contains(&crossings(&slow)),
+        "{}",
+        crossings(&slow)
+    );
     assert!(peak(&slow).abs_diff(16_000) < 800, "{}", peak(&slow));
 }
 

@@ -43,7 +43,9 @@ fn header(bytes: &[u8]) -> Option<Header> {
     }
     let first = version == 3;
     let kbit: [u32; 15] = match first {
-        true => [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320],
+        true => [
+            0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320,
+        ],
         false => [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160],
     };
     let base = [44_100, 48_000, 32_000][rate];
@@ -209,7 +211,10 @@ impl Source for Mp3 {
             let take = ((end - at) as usize).min(self.samples as usize - inside);
             let channels = usize::from(self.state.channels.clamp(1, 2));
             let pcm = &self.state.pcm[inside * channels..(inside + take) * channels];
-            out.extend(pcm.chunks_exact(channels).map(|frame| [frame[0], frame[channels - 1]]));
+            out.extend(
+                pcm.chunks_exact(channels)
+                    .map(|frame| [frame[0], frame[channels - 1]]),
+            );
             at += take as u64;
         }
         Ok(())

@@ -6,11 +6,11 @@ use alloc::rc::Rc;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
+use synordel_appkit::contracts::content::fetch;
 use synordel_appkit::contracts::media::audio_decoder::DecodeError;
 use synordel_appkit::contracts::media::playback::{self, Now, Status, Trouble};
 use synordel_appkit::contracts::media::{AudioDecoder, Playback};
 use synordel_appkit::contracts::storage::{DataObject, ObjectInfo, StoreError, data_object};
-use synordel_appkit::contracts::content::fetch;
 use synordel_appkit::ui::*;
 use synordel_appkit::{Connections, Kit, Link, WindowHandle, glyph};
 use synordel_idl::CallError;
@@ -24,8 +24,9 @@ const RATE: u64 = 48_000;
 const COLUMNS: u32 = 1_000;
 /// Largest file that is read.
 const LARGEST: u64 = 128 << 20;
-const SHARED: Rights =
-    Rights(Rights::READ.0 | Rights::MAP.0 | Rights::TRANSFER.0 | Rights::INSPECT.0);
+const SHARED: Rights = Rights(
+    Rights::READ.0 | Rights::MAP.0 | Rights::TRANSFER.0 | Rights::INSPECT.0 | Rights::DUPLICATE.0,
+);
 
 /// What the decoder has said about the file.
 pub struct Loaded {
@@ -93,10 +94,7 @@ fn trouble(error: CallError<DecodeError>) -> Trouble {
 
 /// Reads the object and asks the decoder about it; a decoder that ends is
 /// asked once more.
-async fn read(
-    decoder: Link<AudioDecoder>,
-    object: data_object::Client,
-) -> Result<Loaded, Trouble> {
+async fn read(decoder: Link<AudioDecoder>, object: data_object::Client) -> Result<Loaded, Trouble> {
     let (memory, length) = fetch(&object, None, LARGEST)
         .await
         .map_err(|_| Trouble::Damaged)?;
@@ -212,10 +210,7 @@ impl Viewer {
     }
 
     /// A request to the player; its answer counts at once.
-    fn tell<F>(
-        &self,
-        request: impl Fn(playback::Client) -> F + 'static,
-    ) -> Task<Message>
+    fn tell<F>(&self, request: impl Fn(playback::Client) -> F + 'static) -> Task<Message>
     where
         F: Future<Output = Result<Now, CallError>> + 'static,
     {
@@ -293,12 +288,14 @@ impl Viewer {
             frames,
         };
         let wave = custom(move |cx| wave.paint(cx))
-            .label(format!("{}: {} / {}", t.waveform(), clock(position), clock(frames)))
+            .label(format!(
+                "{}: {} / {}",
+                t.waveform(),
+                clock(position),
+                clock(frames)
+            ))
             .on_pointer(move |pointer, size| {
-                let pressed = matches!(
-                    pointer.action,
-                    PointerAction::Down(PointerButton::Left, _)
-                );
+                let pressed = matches!(pointer.action, PointerAction::Down(PointerButton::Left, _));
                 pressed.then(|| Message::Seek(frame_at(pointer.x, size.w, frames)))
             })
             .on_key(move |key| {
@@ -325,7 +322,10 @@ impl Viewer {
             .map(|now| {
                 row![
                     icon("warning").tone(Tone::Warning),
-                    text(Self::sentence(&t, now.trouble)).wrap().element().grow(1),
+                    text(Self::sentence(&t, now.trouble))
+                        .wrap()
+                        .element()
+                        .grow(1),
                 ]
                 .gap(8)
                 .key("problem")
@@ -344,14 +344,11 @@ impl Viewer {
             text(format!("{} / {}", clock(position), clock(frames))).tabular(),
         ]
         .gap(12);
-        col![
-            head,
-            wave.element().fill().autofocus().id("wave"),
-        ]
-        .push_some(problem)
-        .push(controls)
-        .gap(12)
-        .padding(16)
+        col![head, wave.element().fill().autofocus().id("wave"),]
+            .push_some(problem)
+            .push(controls)
+            .gap(12)
+            .padding(16)
     }
 }
 

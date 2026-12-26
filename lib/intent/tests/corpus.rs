@@ -534,7 +534,9 @@ fn goals_about_music() {
         let fixture = Fixture::with(language, AUDIO);
         for (goal, action) in goals {
             let read = fixture.read(&fixture.goal(goal, None, language));
-            let plan = read.unwrap_or_else(|why| panic!("{goal}: {why:?}")).remove(0);
+            let plan = read
+                .unwrap_or_else(|why| panic!("{goal}: {why:?}"))
+                .remove(0);
             assert_eq!(plan.steps.len(), 1, "{goal}");
             assert_eq!(plan.steps[0].action, *action, "{goal}");
         }

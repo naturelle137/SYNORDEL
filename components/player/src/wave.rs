@@ -39,8 +39,8 @@ impl Wave {
         let area = cx.area();
         let (bar, step) = (cx.px(BAR).max(1), cx.px(BAR + GAP).max(1));
         let count = (area.w / step).max(1);
-        let heard = (u128::from(self.position) * area.w as u128
-            / u128::from(self.frames.max(1))) as i32;
+        let heard =
+            (u128::from(self.position) * area.w as u128 / u128::from(self.frames.max(1))) as i32;
         let middle = area.y + area.h / 2;
         let reach = (area.h / 2 - cx.px(4)).max(1);
         for index in 0..count {
@@ -59,7 +59,10 @@ impl Wave {
         if cx.is_focus_visible() {
             let width = cx.px(2);
             let color = cx.color(Tone::Accent);
-            cx.fill(Rect::new(area.x, area.y + area.h - width, area.w, width), color);
+            cx.fill(
+                Rect::new(area.x, area.y + area.h - width, area.w, width),
+                color,
+            );
         }
     }
 }

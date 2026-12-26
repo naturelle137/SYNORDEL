@@ -61,7 +61,8 @@ antialiasing, kerning on, tabular figures in tables and the clock.
   opens the intent overlay · right: running tasks and waiting requests with the
   log of actions, network (only with an adapter; address and time source on
   hover and press), keyboard layout, volume (card with level, mute and the way
-  to Configuration; says so without a sound device), clock with calendar.
+  to Configuration; says so without a sound device), the piece that plays or is
+  paused (pause button and title, which opens it), clock with calendar.
 - **Rail (left, 56):** Object Space, applications for objects, then those for
   the system; Configuration and power at the bottom. A bar at the edge marks
   what runs: long and blue = focused, short and blue = in this context, short

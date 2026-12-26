@@ -57,8 +57,7 @@ fn utf16(bytes: &[u8], little: bool) -> String {
 
 /// Size of the ID3v2 block at the start, 0 without one.
 pub(crate) fn id3v2_size(file: &[u8]) -> usize {
-    let Some(&[b'I', b'D', b'3', version, _, flags, a, b, c, d]) = file.first_chunk::<10>()
-    else {
+    let Some(&[b'I', b'D', b'3', version, _, flags, a, b, c, d]) = file.first_chunk::<10>() else {
         return 0;
     };
     if version == 0xff {

@@ -64,7 +64,13 @@ impl Shell {
     }
 
     pub(crate) fn toggle_music(self: &Rc<Self>) {
-        let Some(playing) = self.state.borrow().music.as_ref().map(|music| music.playing) else {
+        let Some(playing) = self
+            .state
+            .borrow()
+            .music
+            .as_ref()
+            .map(|music| music.playing)
+        else {
             return;
         };
         self.spawn(move |shell| async move {
@@ -112,10 +118,16 @@ mod tests {
             position: 0,
             frames: 1,
         };
-        assert_eq!(shown(&now).map(|m| (m.title, m.playing)), Some(("a.wav".into(), true)));
+        assert_eq!(
+            shown(&now).map(|m| (m.title, m.playing)),
+            Some(("a.wav".into(), true))
+        );
         now.title = "Abendlied".into();
         now.status = Status::Paused;
-        assert_eq!(shown(&now).map(|m| (m.title, m.playing)), Some(("Abendlied".into(), false)));
+        assert_eq!(
+            shown(&now).map(|m| (m.title, m.playing)),
+            Some(("Abendlied".into(), false))
+        );
         for status in [Status::Empty, Status::Ended, Status::Failed] {
             now.status = status;
             assert_eq!(shown(&now), None);

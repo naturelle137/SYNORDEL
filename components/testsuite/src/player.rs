@@ -26,12 +26,30 @@ const AMPLITUDE: i64 = 8_192;
 /// Ended one after the other. All but what carries the sound itself:
 /// `playback`, `audio` and `hda`; the decoder every other time.
 const VICTIMS: [&str; 24] = [
-    "decoder-audio", "shell", "decoder-audio", "compositor",
-    "decoder-audio", "storage", "decoder-audio", "settings",
-    "decoder-audio", "actions", "decoder-audio", "intent",
-    "decoder-audio", "network", "decoder-audio", "time",
-    "decoder-audio", "exchange", "decoder-audio", "nvme",
-    "decoder-audio", "xhci", "decoder-audio", "display-virtio",
+    "decoder-audio",
+    "shell",
+    "decoder-audio",
+    "compositor",
+    "decoder-audio",
+    "storage",
+    "decoder-audio",
+    "settings",
+    "decoder-audio",
+    "actions",
+    "decoder-audio",
+    "intent",
+    "decoder-audio",
+    "network",
+    "decoder-audio",
+    "time",
+    "decoder-audio",
+    "exchange",
+    "decoder-audio",
+    "nvme",
+    "decoder-audio",
+    "xhci",
+    "decoder-audio",
+    "display-virtio",
 ];
 
 /// A triangle of one loudness as a WAV file: a gap in it is a gap in what is
@@ -49,7 +67,8 @@ fn file(seconds: u32) -> Vec<u8> {
     file.extend_from_slice(&(frames * 2).to_le_bytes());
     let wave = WAVE as i64;
     for n in 0..u64::from(frames) {
-        let at = (n % WAVE) as i64;
+        // From near zero: a file that begins with a step rings when resampled.
+        let at = ((n + WAVE / 4) % WAVE) as i64;
         let up = (4 * at - 2 * wave).abs() - wave;
         file.extend_from_slice(&((up * AMPLITUDE / wave) as i16).to_le_bytes());
     }
@@ -64,11 +83,18 @@ pub async fn run(startup: &Startup) -> Outcome {
     let bytes = file(seconds);
     let data = Memory::create(bytes.len()).map_err(text)?;
     data.write(0, &bytes).map_err(text)?;
-    let player = startup.connect::<Playback>("playback").await.map_err(text)?;
+    let player = startup
+        .connect::<Playback>("playback")
+        .await
+        .map_err(text)?;
     let components = startup.connect::<Components>("components").await;
     let components = components.map_err(text)?;
     let shared = data.duplicate(Rights(
-        Rights::READ.0 | Rights::MAP.0 | Rights::TRANSFER.0 | Rights::INSPECT.0,
+        Rights::READ.0
+            | Rights::MAP.0
+            | Rights::TRANSFER.0
+            | Rights::INSPECT.0
+            | Rights::DUPLICATE.0,
     ));
     // The device may still be starting.
     sleep(Duration::from_secs(3)).await;
@@ -83,7 +109,11 @@ pub async fn run(startup: &Startup) -> Outcome {
         )
         .await
         .map_err(text)?;
-    check!(now.status == Status::Playing, "not playing: {:?}", now.trouble);
+    check!(
+        now.status == Status::Playing,
+        "not playing: {:?}",
+        now.trouble
+    );
 
     let stop = Arc::new(AtomicBool::new(false));
     let busy: Vec<_> = (0..BUSY)

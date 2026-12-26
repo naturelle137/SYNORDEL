@@ -1414,3 +1414,21 @@ name = "font/inter-semibold"
 kind = "bundle"
 provider = "font/inter-semibold"
 description = { de = "Schriften lesen", en = "Read fonts" }
+
+[[component.grant]]
+name = "font/manrope-semibold"
+kind = "bundle"
+provider = "font/manrope-semibold"
+description = { de = "Schriften lesen", en = "Read fonts" }
+
+[[component.grant]]
+name = "font/jetbrainsmono-regular"
+kind = "bundle"
+provider = "font/jetbrainsmono-regular"
+description = { de = "Schriften lesen", en = "Read fonts" }
+
+[[component.grant]]
+name = "log"
+kind = "authority"
+rights = ["log"]
+description = { de = "Ins Systemprotokoll schreiben", en = "Write to the system log" }

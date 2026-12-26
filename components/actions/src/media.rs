@@ -15,8 +15,9 @@ use crate::call::{Call, Done};
 
 /// Largest file that is played.
 const LARGEST: u64 = 128 << 20;
-const SHARED: Rights =
-    Rights(Rights::READ.0 | Rights::MAP.0 | Rights::TRANSFER.0 | Rights::INSPECT.0);
+const SHARED: Rights = Rights(
+    Rights::READ.0 | Rights::MAP.0 | Rights::TRANSFER.0 | Rights::INSPECT.0 | Rights::DUPLICATE.0,
+);
 
 pub struct Media {
     pub storage: Rc<Service<ObjectStore>>,
