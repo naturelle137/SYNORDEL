@@ -1,0 +1,18 @@
+[package]
+name = "synordel-decoder-jpeg"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Decoder for JPEG pictures without any permissions"
+
+[package.metadata.synordel]
+name = "decoder-jpeg"
+
+[dependencies]
+synordel-contracts.workspace = true
+synordel-rt.workspace = true
+synordel-scale = { path = "../../lib/scale" }
+zune-jpeg = { version = "0.5.19", default-features = false, features = ["scaled", "x86"] }
+
+[dev-dependencies]
+jpeg-encoder = "0.6"

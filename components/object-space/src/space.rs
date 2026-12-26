@@ -8,7 +8,6 @@ use core::time::Duration;
 
 use synordel_appkit::contracts::actions::{ActionDescriptor, Actions};
 use synordel_appkit::contracts::common::{ObjectId, Size, Value, ValueType};
-use synordel_appkit::contracts::image::ImageDecoder;
 use synordel_appkit::contracts::storage::object_store::{Access, Medium, Place as Medial};
 use synordel_appkit::contracts::storage::{
     DataObject, ObjectInfo, ObjectStore, Query, Relation, StoreError, VersionId, data_object,
@@ -20,7 +19,7 @@ use synordel_appkit::{
 };
 use synordel_i18n::{Language, Locale};
 use synordel_idl::CallError;
-use synordel_objects_ui::content::{self, Decoded, Problem};
+use synordel_objects_ui::content::{self, Decoded, Decoders, Problem};
 use synordel_objects_ui::drag::Drag;
 use synordel_objects_ui::links;
 use synordel_objects_ui::places::{Places, TILE, key};
@@ -221,7 +220,7 @@ pub struct ObjectSpace {
     window: WindowHandle,
     store: Link<ObjectStore>,
     actions: Link<Actions>,
-    decoder: Link<ImageDecoder>,
+    decoders: Decoders,
     document: Option<Link<DataObject>>,
     language: Language,
 
@@ -277,7 +276,7 @@ impl ObjectSpace {
             window: kit.window().clone(),
             store: kit.link("storage"),
             actions: kit.link("actions"),
-            decoder: kit.link("decoder"),
+            decoders: Decoders::new(kit),
             document: kit.document(),
             language: Language::default(),
             library: None,
@@ -575,7 +574,7 @@ impl ObjectSpace {
 
     async fn show(
         store: Link<ObjectStore>,
-        decoder: Link<ImageDecoder>,
+        decoders: Decoders,
         info: Rc<ObjectInfo>,
         version: Option<VersionId>,
     ) -> Preview {
@@ -595,7 +594,7 @@ impl ObjectSpace {
                     width: 640,
                     height: 400,
                 });
-                Preview::Picture(content::decode(&decoder, &object, version, limit).await?)
+                Preview::Picture(content::decode(&decoders, &object, version, limit).await?)
             } else {
                 Preview::Nothing
             })
@@ -608,7 +607,12 @@ impl ObjectSpace {
             return Task::cancel("preview");
         }
         let id = info.id;
-        let show = Self::show(self.store.clone(), self.decoder.clone(), info.clone(), None);
+        let show = Self::show(
+            self.store.clone(),
+            self.decoders.clone(),
+            info.clone(),
+            None,
+        );
         let load = async move {
             // Whoever walks through a list does not want all of them.
             sleep(Duration::from_millis(40)).await;
@@ -1506,7 +1510,7 @@ impl ObjectSpace {
                 self.version = Some((chosen, before));
                 let show = Self::show(
                     self.store.clone(),
-                    self.decoder.clone(),
+                    self.decoders.clone(),
                     subject,
                     Some(version),
                 );

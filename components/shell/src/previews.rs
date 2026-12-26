@@ -279,7 +279,7 @@ impl Shell {
                 false => key.picture,
             };
             let limit = Size { width, height };
-            let decoded = content::decode(&self.links.decoder, &data, None, Some(limit));
+            let decoded = content::decode(&self.links.decoders, &data, None, Some(limit));
             return Some(Content::Picture(decoded.await.ok()?.picture));
         }
         let mut text = content::beginning(&data, TEXT).await.ok()?;

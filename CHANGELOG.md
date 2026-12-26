@@ -5,6 +5,8 @@ publishes it as release notes. Only what a user notices.
 
 ## Unreleased
 
+- Photos from a phone or camera (JPEG) open in Pictures and show on the desktop
+  and in the object space, the right way up.
 - The desktop follows the size of its window: resize or maximise the window of
   the virtual machine, or go full screen, and Synordel fills it, sharp at every
   size. Windows stay within reach when it gets smaller and go back to their

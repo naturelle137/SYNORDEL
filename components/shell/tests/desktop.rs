@@ -991,3 +991,82 @@ fn a_draft_is_on_the_tile_at_once() {
         assert_eq!(world.store.info(tasks).await.unwrap().head, head);
     });
 }
+
+/// A JPEG is seen on its tile, small and large, the way up the camera held it.
+#[test]
+fn a_photo_is_on_its_tile() {
+    block_on(async {
+        // Stored lying, red at the left; held upright, red is at the top.
+        let (width, height) = (480, 320);
+        let mut pixels = Vec::new();
+        for _ in 0..height {
+            for x in 0..width {
+                pixels.extend(if x < width / 2 {
+                    [200, 30, 30]
+                } else {
+                    [30, 160, 60]
+                });
+            }
+        }
+        let mut file = Vec::new();
+        let mut encoder = jpeg_encoder::Encoder::new(&mut file, 90);
+        // Exif with the orientation 6 alone.
+        let exif = b"Exif\0\0MM\0*\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0\x06\0\0\0\0\0\0";
+        encoder.add_app_segment(1, exif).unwrap();
+        let color = jpeg_encoder::ColorType::Rgb;
+        encoder.encode(&pixels, width, height, color).unwrap();
+
+        let store = TestStore::new().await;
+        let client = store.client();
+        let origin = Origin::User;
+        let photo = client.create("image/jpeg", "Foto", &file, &[], origin, "test");
+        let photo = photo.await.unwrap().id;
+        let id = synordel_appkit::values::object_id(&photo);
+        let properties = [
+            Property {
+                name: "tiles".into(),
+                value: Value::Bytes(format!("1\n{id} 200 100 384 360").into_bytes()),
+            },
+            Property {
+                name: "active".into(),
+                value: Value::Time(i64::MAX),
+            },
+        ];
+        let kind = "system/context";
+        let created = client.create(kind, "Fotos", &[], &properties, origin, "test");
+        let context = created.await.unwrap().id;
+        store.contain(context, photo).await;
+        let setup = Setup {
+            greeted: false,
+            ..Setup::default()
+        };
+        let world = World::on(store, setup).await;
+
+        // Red above green, both wide.
+        let rows = |channel: fn(u32) -> bool| {
+            let screen = &world.screen;
+            let found = (0..800).filter(|&y| {
+                let line = (0..1280).filter(|&x| channel(screen.at(x, y)));
+                line.count() > 100
+            });
+            found.collect::<Vec<u32>>()
+        };
+        let red: fn(u32) -> bool = |pixel| {
+            let [r, g, b] = [pixel >> 16 & 0xFF, pixel >> 8 & 0xFF, pixel & 0xFF];
+            r > 180 && g < 60 && b < 60
+        };
+        let green: fn(u32) -> bool = |pixel| {
+            let [r, g, b] = [pixel >> 16 & 0xFF, pixel >> 8 & 0xFF, pixel & 0xFF];
+            r < 60 && g > 140 && b < 90
+        };
+        world
+            .until("the photo on its tile", async || {
+                !rows(red).is_empty() && !rows(green).is_empty()
+            })
+            .await;
+        world.shot("photo-tile").await;
+        let (red, green) = (rows(red), rows(green));
+        assert!(red.last() < green.first(), "{red:?} {green:?}");
+        assert!(red.len() > 60 && green.len() > 60);
+    });
+}

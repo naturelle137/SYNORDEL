@@ -18,5 +18,7 @@ synordel-rt.workspace = true
 [dev-dependencies]
 png = "0.18"
 synordel-appkit = { workspace = true, features = ["testing"] }
+jpeg-encoder = "0.6"
+synordel-decoder-jpeg = { path = "../decoder-jpeg" }
 synordel-decoder-png = { path = "../decoder-png" }
 synordel-objects-ui = { workspace = true, features = ["testing"] }

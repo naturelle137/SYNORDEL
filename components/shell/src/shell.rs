@@ -14,13 +14,13 @@ use synordel_appkit::contracts::audio::{Audio, AudioControl, Sound};
 use synordel_appkit::contracts::common::{ObjectId, Property, Value};
 use synordel_appkit::contracts::components::Components;
 use synordel_appkit::contracts::compositor::ShellControl;
-use synordel_appkit::contracts::image::ImageDecoder;
 use synordel_appkit::contracts::intent::Intent;
 use synordel_appkit::contracts::network::{NetworkStatus, TimeSync};
 use synordel_appkit::contracts::settings::Settings;
 use synordel_appkit::contracts::storage::ObjectStore;
 use synordel_appkit::{Connections, Explain, Kit, Link};
 use synordel_i18n::Locale;
+use synordel_objects_ui::content::Decoders;
 use synordel_rt::exec;
 use synordel_rt::sync::Notify;
 
@@ -38,7 +38,7 @@ pub struct Links {
     pub actions: Link<Actions>,
     pub consent: Link<Consent>,
     pub intent: Link<Intent>,
-    pub decoder: Link<ImageDecoder>,
+    pub decoders: Decoders,
     pub audio: Link<Audio>,
     pub loudness: Link<AudioControl>,
     pub network: Link<NetworkStatus>,
@@ -55,7 +55,7 @@ impl Links {
             actions: kit.link("actions"),
             consent: kit.link("consent"),
             intent: kit.link("intent"),
-            decoder: kit.link("decoder"),
+            decoders: Decoders::new(kit),
             audio: kit.link("audio"),
             loudness: kit.link("loudness"),
             network: kit.link("network"),

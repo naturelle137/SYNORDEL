@@ -33,7 +33,12 @@ fn setup() -> Setup {
 async fn play(system: &System, setup: Setup, play: impl AsyncFnOnce(Live<ObjectSpace>) + 'static) {
     let decoder = Component::spawn("decoder-png", synordel_decoder_png::run);
     decoder.ready().await;
-    let grants = system.grants().service::<ImageDecoder>("decoder", &decoder);
+    let jpeg = Component::spawn("decoder-jpeg", synordel_decoder_jpeg::run);
+    jpeg.ready().await;
+    let grants = system
+        .grants()
+        .service::<ImageDecoder>("decoder", &decoder)
+        .service::<ImageDecoder>("decoder-jpeg", &jpeg);
     let run = system.run(
         "object-space",
         grants,
@@ -870,6 +875,43 @@ fn a_machine_without_a_folder_says_so() {
             app.expect("Kein Austauschordner angeschlossen").await;
             app.expect("synordel-vm").await;
             app.save("object-space", "exchange-missing");
+        })
+        .await;
+    });
+}
+
+/// The details of a JPEG show its picture, turned as Exif says.
+#[test]
+fn a_photo_has_a_preview() {
+    block_on(async {
+        let system = Rc::new(System::new().await);
+        // Stored lying, red at the left.
+        let mut pixels = Vec::new();
+        for _ in 0..320 {
+            for x in 0..480 {
+                pixels.extend(if x < 240 {
+                    [200, 30, 30]
+                } else {
+                    [30, 160, 60]
+                });
+            }
+        }
+        let mut file = Vec::new();
+        let mut encoder = jpeg_encoder::Encoder::new(&mut file, 90);
+        let exif = b"Exif\0\0MM\0*\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0\x06\0\0\0\0\0\0";
+        encoder.add_app_segment(1, exif).unwrap();
+        let color = jpeg_encoder::ColorType::Rgb;
+        encoder.encode(&pixels, 480, 320, color).unwrap();
+        let client = system.store.client();
+        let made = client.create("image/jpeg", "Foto", &file, &[], Origin::User, "test");
+        made.await.unwrap();
+        play(&system, setup(), async move |mut app| {
+            app.press("Foto").await;
+            app.expect("Vorschau").await;
+            app.settle().await;
+            assert!(!app.outline().contains("kann Synordel noch nicht lesen"));
+            assert!(!app.outline().contains("beschädigt"));
+            app.save("object-space", "photo");
         })
         .await;
     });

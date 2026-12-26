@@ -1,5 +1,5 @@
 //! Application for pictures. It gets one object; the bytes are interpreted by
-//! the component `decoder-png`, which returns nothing but pixels.
+//! a decoder component, which returns nothing but pixels.
 //!
 //! [`canvas`] is the area with the picture, [`viewer`] the application.
 #![cfg_attr(not(test), no_std)]

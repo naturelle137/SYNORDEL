@@ -641,6 +641,8 @@ impl World {
         intent.ready().await;
         let decoder = Builder::new().spawn("decoder-png", synordel_decoder_png::run);
         decoder.ready().await;
+        let jpeg = Builder::new().spawn("decoder-jpeg", synordel_decoder_jpeg::run);
+        jpeg.ready().await;
 
         // Every way to the compositor counts, so that the numbers are known.
         let to_compositor = {
@@ -704,6 +706,7 @@ impl World {
             .service::<Consent>("consent", &actions)
             .service::<Intent>("intent", &intent)
             .service::<ImageDecoder>("decoder", &decoder)
+            .service::<ImageDecoder>("decoder-jpeg", &jpeg)
             .spawn("shell", synordel_shell::run);
         let input = {
             let (client, server) = Channel::create().unwrap();
@@ -720,7 +723,7 @@ impl World {
             settings,
             shell,
             way,
-            services: vec![intent, decoder],
+            services: vec![intent, decoder, jpeg],
             input,
             numbers,
             pointer: Cell::new((0, 0)),
