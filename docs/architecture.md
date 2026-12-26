@@ -34,7 +34,7 @@ desktop        shell (bars, intent overlay) · compositor (windows, input, curso
 system         actions · intent · links · settings · storage · network · time ·
                audio (mixer) · update
 drivers        pci · nvme · virtio-blk · xhci (keyboard, pointer) · hda (sound) · display ·
-               e1000e · exchange (virtio-9p)
+               e1000e · exchange (virtio-9p) · display-virtio (virtio-gpu)
 init           component manager: manifest → domains, grants, supervision
 Synordel Core  objects · capabilities · memory · scheduling · IPC · interrupts
 loader         UEFI: verifies the bundle, picks the generation, enters Core
@@ -55,6 +55,17 @@ Devices of the virtual machine are virtio 1.x over PCI: `lib/virtio` has the
 capabilities, the feature negotiation and the split queues every such driver
 uses. A manifest binds them by vendor and device (`PciMatch`), because their
 classes are those of real hardware.
+
+## Display
+
+`contracts/display.sidl` has two providers. `display-virtio` drives
+`virtio-vga` (virtio-gpu 2D resources, hardware pointer) and follows the size
+the host asks for. `display-gop` owns the framebuffer of the firmware, which
+the same device carries, in one fixed mode. The compositor holds both and takes
+the driver whenever it is there; without the device, or while its driver is
+gone, it shows the desktop on the framebuffer. The bus service resets a virtio
+function when its driver ends, so the framebuffer is on screen again. It does
+not use a function reset for these: that would also reset the VGA part.
 
 ## Exchange with the host
 

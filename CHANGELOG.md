@@ -12,6 +12,12 @@ publishes it as release notes. Only what a user notices. For an update package
   restarts. A power cut at any moment leaves the old or the new version, and a
   version that does not reach the desktop three times gives way to the old one.
   Releases do not install packages yet; new versions come as a new package.
+- The desktop follows the size of its window: resize or maximise the window of
+  the virtual machine, or go full screen, and Synordel fills it, sharp at every
+  size. Windows stay within reach when it gets smaller and go back to their
+  places when it gets larger again. The next start has the size of the last one.
+  The new size arrives about a second after you let go. `synordel-vm` now opens
+  an SDL window, because the previous GTK window could not be made smaller.
 - Type `@` in a note and choose an object: the note is linked with it. The link
   opens it (click or Alt+Enter) and follows when it is renamed, and every note
   lists under "Mentioned in" what refers to it. A note learns only about the

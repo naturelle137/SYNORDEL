@@ -83,11 +83,13 @@ wait 700ms
 screenshot 13-calendar
 key esc
 click 28 772
+wait-line "synordel: power menu open"
 wait 700ms
 screenshot 14-power
 key down
 key down
 key enter
+wait-line "synordel: end dialog open"
 wait 1s
 screenshot 15-end
 click 786 382

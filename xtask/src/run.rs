@@ -11,7 +11,7 @@ use serde_json::json;
 
 use crate::clock::Clock;
 use crate::image::{self, DataOptions};
-use crate::qemu::{Accel, Display, Machine, Network, Sound, is_success, parse_size};
+use crate::qemu::{Accel, Display, Machine, Network, Sound, Video, is_success, parse_size};
 use crate::qmp::Qmp;
 use crate::session::{FIRMWARE_ATTEMPTS, FIRMWARE_LIMIT, LOADER, Log, patience};
 use crate::{compile, paths};
@@ -44,8 +44,9 @@ pub struct Options {
     /// Default: KVM if available.
     #[arg(long)]
     accel: Option<Accel>,
-    #[arg(long, default_value = "gtk")]
-    display: Display,
+    /// Default: `sdl` if QEMU has it, else `gtk`.
+    #[arg(long)]
+    display: Option<Display>,
     /// Without network adapter. Otherwise the machine reaches the network of
     /// the host.
     #[arg(long)]
@@ -104,7 +105,8 @@ pub fn run(options: &Options) -> Result<()> {
         cpus: options.cpus,
         memory_mib: options.memory,
         size: options.size,
-        display: options.display,
+        video: Video::Virtio,
+        display: options.display.unwrap_or_else(Display::of_host),
         terminal: true,
         exit_on_reset: false,
         devices: Vec::new(),

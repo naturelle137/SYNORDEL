@@ -14,8 +14,9 @@ use serde_json::{Value, json};
 use crate::clock::Clock;
 use crate::image::{self, DataOptions};
 use crate::peer::Cable;
-use crate::qemu::{Accel, Display, Machine, Network, Running, Sound};
+use crate::qemu::{Accel, Display, Machine, Network, Running, Sound, Video};
 use crate::qmp::Qmp;
+use crate::vnc::Viewer;
 use crate::{compile, paths, qemu};
 
 const POLL: Duration = Duration::from_millis(10);
@@ -74,6 +75,7 @@ pub struct Options {
     pub devices: Vec<String>,
     /// A machine without a sound device; otherwise what it plays is recorded.
     pub without_sound: bool,
+    pub video: Video,
     /// A network adapter wired to a simulated network whose clock is ahead by
     /// this many seconds; `None`: no adapter.
     pub network: Option<i64>,
@@ -99,6 +101,7 @@ impl Options {
             memory_mib: 2048,
             devices: Vec::new(),
             without_sound: false,
+            video: Video::Virtio,
             network: None,
             share: None,
         }
@@ -110,6 +113,7 @@ pub struct Session {
     running: Running,
     clock: Clock,
     qmp: Option<Qmp>,
+    viewer: Option<Viewer>,
     log: Log,
     started: Instant,
     /// When the loader took over from the firmware.
@@ -213,6 +217,7 @@ impl Session {
             cpus: options.cpus,
             memory_mib: options.memory_mib,
             size: options.size,
+            video: options.video,
             display: Display::None,
             terminal: false,
             exit_on_reset: true,
@@ -224,6 +229,7 @@ impl Session {
             clock: Clock::new(running.id()),
             running,
             qmp: None,
+            viewer: None,
             log: Log::new(machine.serial_log()),
             started: Instant::now(),
             loader_time: Duration::ZERO,
@@ -258,6 +264,7 @@ impl Session {
     fn switch_on(&mut self) -> Result<()> {
         self.running = self.machine.start()?;
         self.qmp = None;
+        self.viewer = None;
         self.log = Log::new(self.machine.serial_log());
         self.started = Instant::now();
         self.clock = Clock::new(self.running.id());
@@ -407,6 +414,15 @@ impl Session {
             )?),
         };
         qmp.execute(command, arguments)
+    }
+
+    /// The size of the window of the machine changes.
+    pub fn resize(&mut self, width: u16, height: u16) -> Result<()> {
+        let viewer = match &mut self.viewer {
+            Some(viewer) => viewer,
+            slot => slot.insert(Viewer::connect(&self.machine.vnc_socket())?),
+        };
+        viewer.resize(width, height)
     }
 
     /// The shared folder of this machine.

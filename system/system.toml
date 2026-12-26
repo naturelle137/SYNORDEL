@@ -116,6 +116,29 @@ rights = ["log"]
 description = { de = "Ins Systemprotokoll schreiben", en = "Write to the system log" }
 
 [[component]]
+id = "display-virtio"
+label = { de = "Bildschirm (virtio)", en = "Display (virtio)" }
+icon = "component"
+class = "interactive"
+memory = "16 MiB"
+restart = "always"
+autostart = true
+provides = ["synordel.device.Display"]
+# virtio-gpu, also as virtio-vga; its class is that of plain VGA
+pci = { vendor = 0x1af4, device = [0x1050] }
+
+[[component.grant]]
+name = "device"
+kind = "device"
+description = { de = "Das Bild auf dem Bildschirm ändern und seine Größe folgen", en = "Change the picture on the screen and follow its size" }
+
+[[component.grant]]
+name = "log"
+kind = "authority"
+rights = ["log"]
+description = { de = "Ins Systemprotokoll schreiben", en = "Write to the system log" }
+
+[[component]]
 id = "nvme"
 label = { de = "Datenträger", en = "Disk" }
 icon = "storage"
@@ -432,6 +455,14 @@ kind = "service"
 provider = "display"
 contract = "synordel.device.Display"
 description = { de = "Den Bildschirm benutzen", en = "Use the display" }
+
+# Preferred to the framebuffer of the firmware where there is one.
+[[component.grant]]
+name = "display-virtio"
+kind = "service"
+provider = "display-virtio"
+contract = "synordel.device.Display"
+description = { de = "Den Bildschirm in jeder Größe benutzen", en = "Use the display at any size" }
 
 [[component.grant]]
 name = "font/inter-regular"
