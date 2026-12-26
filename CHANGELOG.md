@@ -1,5 +1,7 @@
 # Changelog
 
+<!-- A change does not edit this file: its lines go into changelog.d/<issue>.md. -->
+
 One section for each release, newest first; `.github/workflows/release.yml`
 publishes it as release notes. Only what a user notices.
 
