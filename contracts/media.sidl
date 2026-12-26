@@ -1,0 +1,69 @@
+// Music and recordings. A decoder turns a file into samples, `playback` keeps
+// one piece playing through the mixer (`audio.sidl`). Samples are 48 kHz
+// stereo, 16 bit little endian; a frame is four bytes.
+use "common.sidl";
+
+/// Served by a component without permissions. A connection is about one piece.
+contract synordel.media.AudioDecoder version 1 {
+    struct Info {
+        /// From the file, empty if it says nothing.
+        title: string,
+        artist: string,
+        /// Length at 48 kHz.
+        frames: u64,
+    }
+    struct Chunk {
+        pcm: memory,
+        /// Fewer than asked for at the end, none behind it.
+        frames: u32,
+    }
+    error DecodeError {
+        /// Another format.
+        Unsupported,
+        /// The file cannot be read.
+        Damaged,
+        /// More bytes than the decoder accepts.
+        TooLarge,
+        /// `open` has not succeeded on this connection.
+        NotOpen,
+    }
+
+    /// `data` holds `length` bytes of the file.
+    method open(data: memory, length: u64) -> Info ! DecodeError;
+    /// At most a second of samples from frame `from`.
+    method read(from: u64, frames: u32) -> Chunk ! DecodeError;
+    /// Loudest sample of each of `columns` equal parts, 0 to 255; at most 4096
+    /// columns. Reads the whole piece, so damage anywhere is found.
+    method waveform(columns: u32) -> list<u8> ! DecodeError;
+}
+
+/// The one piece that is played. It goes on without any window.
+contract synordel.media.Playback version 1 {
+    enum Status { Empty, Playing, Paused, Ended, Failed }
+    /// Why the status is `Failed`.
+    enum Trouble { Nothing, Unsupported, Damaged, TooLarge, NoDevice, Decoder }
+    struct Now {
+        status: Status,
+        trouble: Trouble,
+        object: ObjectId,
+        /// Name of the object.
+        name: string,
+        title: string,
+        artist: string,
+        /// Frames heard, and of the whole piece.
+        position: u64,
+        frames: u64,
+    }
+
+    /// Replaces the piece. `data` holds `length` bytes of the file of `object`;
+    /// whoever has them may play them. Answers when the file is understood.
+    method load(object: ObjectId, name: string, data: memory, length: u64, from: u64, play: bool) -> Now;
+    /// Goes on; an ended piece begins again.
+    method resume() -> Now;
+    method pause() -> Now;
+    method seek(frame: u64) -> Now;
+    method state() -> Now;
+
+    /// After every change, and four times a second while playing.
+    event changed(now: Now);
+}
