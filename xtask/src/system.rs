@@ -1,6 +1,7 @@
-//! `system/system.toml`, the desired state of the system, and its compiled
-//! form for `init` (`contracts/manifest.sidl`). The format is described in
-//! that file. `system/test.toml` adds components for test images.
+//! `system/system.toml` and `system/components/*.toml`, the desired state of
+//! the system, and its compiled form for `init` (`contracts/manifest.sidl`).
+//! The format is described in the first. `system/test.toml` adds components
+//! for test images.
 //!
 //! Every mistake that can be found here is an error: `init` runs before
 //! anything could show a message.
@@ -37,6 +38,13 @@ struct System {
     #[serde(default)]
     files: BTreeMap<String, PathBuf>,
     #[serde(default)]
+    component: Vec<Component>,
+}
+
+/// A file of `system/components/`: further components of `system.toml`.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Part {
     component: Vec<Component>,
 }
 
@@ -149,7 +157,8 @@ pub fn add(contents: &mut Contents) -> Result<()> {
         commit: commit(),
         ..Manifest::default()
     };
-    extend(contents, "system/system.toml", base)
+    let parts = parts(&paths::root().join("system/components"))?;
+    extend(contents, "system/system.toml", &parts, base)
 }
 
 /// Adds the components of `file`, such as `system/test.toml`, to the manifest
@@ -158,7 +167,7 @@ pub fn add_tests(contents: &mut Contents, file: &str) -> Result<()> {
     let manifest = contents.get(ENTRY).context("the image has no manifest")?;
     let base = wire::from_bytes(manifest)
         .map_err(|error| anyhow::anyhow!("cannot read the manifest of the image: {error}"))?;
-    extend(contents, file, base)
+    extend(contents, file, &[], base)
 }
 
 /// Keeps only the components in the manifest of the bundle that `keep` wants.
@@ -173,19 +182,54 @@ pub fn retain(contents: &mut Contents, keep: impl Fn(&str) -> bool) -> Result<()
     Ok(())
 }
 
-fn extend(contents: &mut Contents, file: &str, base: Manifest) -> Result<()> {
+/// The `.toml` files of `dir` with their text, sorted by name.
+fn parts(dir: &Path) -> Result<Vec<(PathBuf, String)>> {
+    let cannot = || format!("cannot read {}", dir.display());
+    let mut parts = Vec::new();
+    for entry in std::fs::read_dir(dir).with_context(cannot)? {
+        let path = entry.with_context(cannot)?.path();
+        if path
+            .extension()
+            .is_some_and(|extension| extension == "toml")
+        {
+            let text = std::fs::read_to_string(&path)
+                .with_context(|| format!("cannot read {}", path.display()))?;
+            parts.push((path, text));
+        }
+    }
+    parts.sort();
+    Ok(parts)
+}
+
+fn extend(
+    contents: &mut Contents,
+    file: &str,
+    parts: &[(PathBuf, String)],
+    base: Manifest,
+) -> Result<()> {
     let path = paths::root().join(file);
     let text = std::fs::read_to_string(&path)
         .with_context(|| format!("cannot read {}", path.display()))?;
-    let manifest = compile(&text, &paths::root(), contents, base)
+    let manifest = compile(&text, parts, &paths::root(), contents, base)
         .with_context(|| path.display().to_string())?;
     contents.insert(ENTRY.to_owned(), manifest);
     Ok(())
 }
 
-/// Checks `text` and adds its components behind those of `base`.
-fn compile(text: &str, root: &Path, contents: &mut Contents, base: Manifest) -> Result<Vec<u8>> {
-    let system: System = toml::from_str(text)?;
+/// Checks `text` and adds its components, then those of `parts`, behind those
+/// of `base`.
+fn compile(
+    text: &str,
+    parts: &[(PathBuf, String)],
+    root: &Path,
+    contents: &mut Contents,
+    base: Manifest,
+) -> Result<Vec<u8>> {
+    let mut system: System = toml::from_str(text)?;
+    for (path, text) in parts {
+        let part: Part = toml::from_str(text).with_context(|| path.display().to_string())?;
+        system.component.extend(part.component);
+    }
     for (entry, file) in &system.files {
         let data = std::fs::read(root.join(file))
             .with_context(|| format!("[files] {entry}: cannot read {}", file.display()))?;
@@ -529,7 +573,7 @@ mod tests {
             commit: "abc".into(),
             ..Manifest::default()
         };
-        let bytes = compile(text, &paths::root(), &mut contents, base)?;
+        let bytes = compile(text, &[], &paths::root(), &mut contents, base)?;
         assert!(contents.contains_key("font/test"));
         let mut decoder = Decoder::new(&bytes, Vec::new());
         let manifest = Manifest::decode(&mut decoder).expect("decodes");
@@ -574,7 +618,7 @@ mod tests {
             contract = "synordel.storage.ObjectStore"
         "#;
         let mut extend = |text: &str| -> Result<Manifest> {
-            let bytes = compile(text, &paths::root(), &mut contents, base.clone())?;
+            let bytes = compile(text, &[], &paths::root(), &mut contents, base.clone())?;
             Ok(wire::from_bytes(&bytes).unwrap())
         };
         let manifest = extend(more).unwrap();
@@ -642,5 +686,60 @@ mod tests {
             let error = format!("{:#}", run(&changed).unwrap_err());
             assert!(error.contains(message), "`{message}` not in: {error}");
         }
+    }
+
+    #[test]
+    fn a_component_can_have_a_file_of_its_own() {
+        let dir = std::env::temp_dir().join(format!("synordel-parts-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let tester = |id: &str| {
+            format!(
+                "[[component]]\nid = \"{id}\"\nprogram = \"component/note\"\n\
+                 label = {{ de = \"P\", en = \"T\" }}\nmemory = \"1 MiB\"\n"
+            )
+        };
+        std::fs::write(dir.join("b.toml"), tester("b")).unwrap();
+        std::fs::write(dir.join("a.toml"), tester("a")).unwrap();
+        std::fs::write(dir.join("README.md"), "not a component").unwrap();
+        let found = parts(&dir);
+        std::fs::remove_dir_all(&dir).unwrap();
+        let mut found = found.unwrap();
+        // A grant of the first file may name a component of a part.
+        let text = GOOD.replace(
+            "name = \"font\"",
+            "name = \"a\"\nkind = \"service\"\nprovider = \"a\"\ncontract = \"x\"\n\
+             [[component.grant]]\nname = \"font\"",
+        );
+        found[0].1.push_str("provides = [\"x\"]\n");
+        let mut contents = Contents::from([
+            ("component/storage".to_owned(), vec![1]),
+            ("component/note".to_owned(), vec![2]),
+        ]);
+        let bytes = compile(
+            &text,
+            &found,
+            &paths::root(),
+            &mut contents,
+            Manifest::default(),
+        );
+        let manifest: Manifest = wire::from_bytes(&bytes.unwrap()).unwrap();
+        let ids: Vec<&str> = manifest.components.iter().map(|c| &*c.id).collect();
+        assert_eq!(ids, ["storage", "note", "a", "b"]);
+
+        // A part holds components only.
+        found[0].1 = format!("version = \"1.0.0\"\n{}", tester("a"));
+        let mut contents = Contents::from([("component/note".to_owned(), vec![2])]);
+        let error = compile(
+            GOOD,
+            &found,
+            &paths::root(),
+            &mut contents,
+            Manifest::default(),
+        );
+        let error = format!("{:#}", error.unwrap_err());
+        assert!(
+            error.contains("a.toml") && error.contains("version"),
+            "{error}"
+        );
     }
 }
