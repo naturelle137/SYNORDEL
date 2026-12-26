@@ -1,0 +1,13 @@
+[package]
+name = "synordel-playback"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Plays one piece of music through the mixer, with or without a window"
+
+[package.metadata.synordel]
+name = "playback"
+
+[dependencies]
+synordel-contracts.workspace = true
+synordel-rt.workspace = true

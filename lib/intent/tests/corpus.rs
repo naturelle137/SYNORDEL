@@ -503,3 +503,42 @@ fn a_counted_exception_is_said_with_its_noun() {
         assert!(plan.understanding.contains(told), "{}", plan.understanding);
     }
 }
+
+/// Music is started by its name and held by a word.
+#[test]
+fn goals_about_music() {
+    const AUDIO: &[Row] = &[("Abendlied.flac", "audio/flac", 1.0, 1.0, "", "", "")];
+    for (language, goals) in [
+        (
+            "de-DE",
+            &[
+                ("spiele Abendlied", "media.play"),
+                ("Spiel Abendlied.flac ab", "media.play"),
+                ("Abendlied abspielen", "media.play"),
+                ("Pause", "media.pause"),
+                ("pausiere die Musik", "media.pause"),
+                ("weiterspielen", "media.resume"),
+                ("öffne Abendlied", "object.open"),
+            ][..],
+        ),
+        (
+            "en-US",
+            &[
+                ("play Abendlied", "media.play"),
+                ("pause", "media.pause"),
+                ("pause music", "media.pause"),
+                ("resume", "media.resume"),
+            ][..],
+        ),
+    ] {
+        let fixture = Fixture::with(language, AUDIO);
+        for (goal, action) in goals {
+            let read = fixture.read(&fixture.goal(goal, None, language));
+            let plan = read
+                .unwrap_or_else(|why| panic!("{goal}: {why:?}"))
+                .remove(0);
+            assert_eq!(plan.steps.len(), 1, "{goal}");
+            assert_eq!(plan.steps[0].action, *action, "{goal}");
+        }
+    }
+}

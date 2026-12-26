@@ -35,6 +35,8 @@ pub enum Message {
     Calendar(Rect),
     Keymap(Rect),
     Sound(Rect),
+    Play,
+    Music,
     Activity(Rect),
     Network(Rect),
     Hint(String, Option<Rect>),
@@ -140,8 +142,29 @@ impl Bar {
                 .on_press(Message::Network)
                 .on_hover(move |at| Message::Hint(hint.clone(), at))
         });
+        let music = state.music.as_ref().map(|music| {
+            let (name, hint) = match music.playing {
+                true => ("pause", t.bar_pause()),
+                false => ("play", t.bar_play()),
+            };
+            let toggle = spot(small_icon(name, Tone::Text), hint)
+                .on_press(|_| Message::Play)
+                .on_hover(move |at| Message::Hint(hint.into(), at));
+            let title = text(music.title.as_str()).role(TextRole::Small);
+            let open = t.bar_music();
+            let title = spot(
+                row![title.element().max_width(160)]
+                    .padding_xy(6, 0)
+                    .height(28),
+                music.title.as_str(),
+            )
+            .on_press(|_| Message::Music)
+            .on_hover(move |at| Message::Hint(open.into(), at));
+            row![toggle, title].key("music")
+        });
         row![]
             .push_some(warning)
+            .push_some(music)
             .push_some(away)
             .push_some(network)
             .push(activity)
@@ -308,6 +331,12 @@ impl App for Bar {
             Message::Calendar(r) => shell.open(Opening::Calendar(Anchor::Below(r))),
             Message::Keymap(r) => shell.open(Opening::Keymap(Anchor::Below(r))),
             Message::Sound(r) => shell.open(Opening::Sound(Anchor::Below(r))),
+            Message::Play => {
+                // The label would still name what the button did before.
+                shell.hint(String::new(), None, false);
+                shell.toggle_music();
+            }
+            Message::Music => shell.show_music(),
             Message::Activity(r) => shell.open(Opening::Activity(Anchor::Below(r))),
             Message::Network(r) => shell.open(Opening::Network(Anchor::Below(r))),
             Message::Hint(text, at) => shell.hint(text, at, false),

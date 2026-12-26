@@ -1,0 +1,19 @@
+[package]
+name = "synordel-decoder-audio"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Decoder for WAV, FLAC and MP3 without any permissions"
+
+[package.metadata.synordel]
+name = "decoder-audio"
+
+[dependencies]
+libm = "0.2"
+nanomp3-core = { version = "0.2", default-features = false }
+rusty_flac = { version = "0.7", default-features = false, features = ["libm"] }
+synordel-contracts.workspace = true
+synordel-rt.workspace = true
+
+[dev-dependencies]
+rusty_flac = { version = "0.7", default-features = false, features = ["std"] }

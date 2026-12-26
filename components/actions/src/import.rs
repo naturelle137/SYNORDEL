@@ -91,6 +91,9 @@ pub fn read_as(path: &str, mut content: Vec<u8>) -> (&'static str, Vec<u8>) {
         "gif" => "image/gif",
         "webp" => "image/webp",
         "pdf" => "application/pdf",
+        "wav" => "audio/wav",
+        "flac" => "audio/flac",
+        "mp3" => "audio/mpeg",
         _ => "application/octet-stream",
     };
     (kind, content)
@@ -156,7 +159,11 @@ impl Known {
         let mut by_size: BTreeMap<u64, Vec<ObjectId>> = BTreeMap::new();
         for info in all {
             let own = info.kind.starts_with("system/") || info.kind.starts_with("console/");
-            if !own && !info.recovery {
+            // Music that came as a file of no kind, before there was a player,
+            // does not count: imported again it can be played.
+            let silent = info.kind == "application/octet-stream"
+                && read_as(&info.name, Vec::new()).0.starts_with("audio/");
+            if !own && !silent && !info.recovery {
                 by_size.entry(info.size).or_default().push(info.id);
             }
         }
@@ -625,6 +632,9 @@ mod tests {
         }
         assert_eq!(read_as("a.csv", windows.clone()).1, windows);
         assert_eq!(read_as("f.jpeg", Vec::new()).0, "image/jpeg");
+        assert_eq!(read_as("a.WAV", Vec::new()).0, "audio/wav");
+        assert_eq!(read_as("a.flac", Vec::new()).0, "audio/flac");
+        assert_eq!(read_as("a.mp3", Vec::new()).0, "audio/mpeg");
     }
 
     #[test]

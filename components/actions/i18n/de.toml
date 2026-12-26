@@ -382,3 +382,29 @@ disconnect_done = "Die Verbindung ist beendet."
 disconnect_gone = "Diese Verbindung gibt es nicht mehr."
 no_access = "Diese Komponente hat keine Berechtigung, ins Netz zu gehen."
 unreachable = "Der Netzwerkdienst antwortet nicht."
+
+[media]
+missing = "Die Wiedergabe antwortet nicht."
+playing = "Spielt {name}."
+paused = "{name} angehalten."
+nothing = "Es läuft keine Musik."
+no_music = "{name} ist keine Musik."
+format = "{name} hat ein Format, das Synordel nicht abspielt."
+damaged = "{name} ist beschädigt und lässt sich nicht abspielen."
+large = "{name} ist zum Abspielen zu groß."
+device = "Dieser Rechner hat kein Tongerät."
+
+[media_play]
+label = "Abspielen"
+description = "Spielt ein Musikstück ab."
+sentence = "{{object}} abspielen"
+
+[media_pause]
+label = "Musik anhalten"
+description = "Hält die Musik an."
+sentence = "Musik anhalten"
+
+[media_resume]
+label = "Musik fortsetzen"
+description = "Spielt die angehaltene Musik weiter."
+sentence = "Musik fortsetzen"

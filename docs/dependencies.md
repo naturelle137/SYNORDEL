@@ -6,12 +6,14 @@
 | blake3 (`pure`) | `lib/store`, `components/actions`, `lib/contracts` | CC0-1.0 or Apache-2.0 | content addresses and checksums of the object store, tells whether an imported file is there already, names the chosen files of a large import; SIMD without C |
 | unicode-normalization | `lib/store`, `lib/intent` | MIT or Apache-2.0 | accents in the search index and in goals |
 | ttf-parser | `lib/gfx` | MIT or Apache-2.0 | reads outlines, character maps, kerning and mark anchors of fonts; safe, no allocation |
-| libm, core_maths | `lib/gfx`, `lib/ui`, `lib/semantics`, `components/audio` | MIT | square root and trigonometry without `std` |
+| libm, core_maths | `lib/gfx`, `lib/ui`, `lib/semantics`, `components/audio`, `components/decoder-audio` | MIT | square root and trigonometry without `std` |
 | unicode-segmentation | `lib/gfx`, `lib/ui`, `lib/semantics` | MIT or Apache-2.0 | caret steps and words after UAX #29; graphemes for the character map of the model's tokenizer |
 | png | `tools/assets`, `lib/appkit` (feature `testing`), tests | MIT or Apache-2.0 | contact sheets and reference pictures on the host; not in the system |
 | miniz_oxide | `components/decoder-png` | MIT, Zlib or Apache-2.0 | unpacks the pixels of PNG files; safe, without `std` |
 | smoltcp | `components/network`, `tools/netpeer` | 0BSD | IPv4, DHCP, DNS, TCP, UDP without `std` |
 | managed, byteorder, heapless, hash32, stable_deref_trait, bitflags, cfg-if | parts of smoltcp | 0BSD; MIT or Apache-2.0; byteorder MIT or Unlicense | required by smoltcp |
+| nanomp3-core | `components/decoder-audio` | MIT or Apache-2.0 | MP3; safe port of minimp3, `no_std`, no allocation |
+| rusty_flac | `components/decoder-audio`; tests and `xtask` (encoder) | Apache-2.0 | FLAC; `no_std`, no dependencies, `unsafe` only in the encoder |
 | ed25519-compact | `lib/update` (`components/update`, `xtask`) | MIT | signature of update packages; small, without `std` |
 | uefi | `boot` | MIT or Apache-2.0 | typed access to the firmware interfaces |
 | blake3 (portable) | `boot` | CC0-1.0 or Apache-2.0 | checks kernel and bundle before the start |

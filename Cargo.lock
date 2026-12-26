@@ -389,6 +389,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "nanomp3-core"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "63fa2238e662d3d3c1a71168b3278f23422cf9bf76f6943ee6b1c2581d74eb5c"
+
+[[package]]
 name = "once_cell_polyfill"
 version = "1.70.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -450,6 +456,15 @@ name = "rustversion"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
+
+[[package]]
+name = "rusty_flac"
+version = "0.7.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d83eb674332b321e109048407b00a207c43006db618974cd2243ff59e0fdfe1d"
+dependencies = [
+ "libm",
+]
 
 [[package]]
 name = "serde"
@@ -670,6 +685,17 @@ name = "synordel-core"
 version = "0.1.0"
 dependencies = [
  "synordel-abi",
+]
+
+[[package]]
+name = "synordel-decoder-audio"
+version = "0.1.0"
+dependencies = [
+ "libm",
+ "nanomp3-core",
+ "rusty_flac",
+ "synordel-contracts",
+ "synordel-rt",
 ]
 
 [[package]]
@@ -930,6 +956,24 @@ name = "synordel-pci"
 version = "0.1.0"
 dependencies = [
  "synordel-contracts",
+ "synordel-rt",
+]
+
+[[package]]
+name = "synordel-playback"
+version = "0.1.0"
+dependencies = [
+ "synordel-contracts",
+ "synordel-rt",
+]
+
+[[package]]
+name = "synordel-player"
+version = "0.1.0"
+dependencies = [
+ "synordel-appkit",
+ "synordel-i18n",
+ "synordel-idl",
  "synordel-rt",
 ]
 
@@ -1296,6 +1340,7 @@ dependencies = [
  "clap",
  "crc32fast",
  "fatfs",
+ "rusty_flac",
  "serde",
  "serde_json",
  "synordel-abi",
