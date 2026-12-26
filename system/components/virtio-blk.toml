@@ -1,0 +1,24 @@
+# The system disk of the reference machine. Only `update` connects to it.
+[[component]]
+id = "virtio-blk"
+label = { de = "Systemdatenträger", en = "System disk" }
+icon = "storage"
+class = "interactive"
+# Memory for transfers belongs to the device bus.
+memory = "8 MiB"
+restart = "always"
+autostart = true
+provides = ["synordel.device.Block"]
+# virtio-blk: the transitional and the modern device
+pci = { vendor = 0x1af4, device = [0x1001, 0x1042] }
+
+[[component.grant]]
+name = "device"
+kind = "device"
+description = { de = "Den Systemdatenträger steuern", en = "Control the system disk" }
+
+[[component.grant]]
+name = "log"
+kind = "authority"
+rights = ["log"]
+description = { de = "Ins Systemprotokoll schreiben", en = "Write to the system log" }

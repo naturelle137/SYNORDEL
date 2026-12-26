@@ -161,31 +161,6 @@ kind = "authority"
 rights = ["log"]
 description = { de = "Ins Systemprotokoll schreiben", en = "Write to the system log" }
 
-# The system disk of the reference machine. Only `update` connects to it.
-[[component]]
-id = "virtio-blk"
-label = { de = "Systemdatenträger", en = "System disk" }
-icon = "storage"
-class = "interactive"
-# Memory for transfers belongs to the device bus.
-memory = "8 MiB"
-restart = "always"
-autostart = true
-provides = ["synordel.device.Block"]
-# virtio-blk: the transitional and the modern device
-pci = { vendor = 0x1af4, device = [0x1001, 0x1042] }
-
-[[component.grant]]
-name = "device"
-kind = "device"
-description = { de = "Den Systemdatenträger steuern", en = "Control the system disk" }
-
-[[component.grant]]
-name = "log"
-kind = "authority"
-rights = ["log"]
-description = { de = "Ins Systemprotokoll schreiben", en = "Write to the system log" }
-
 [[component]]
 id = "xhci"
 label = { de = "Eingabegeräte", en = "Input devices" }
@@ -382,53 +357,6 @@ kind = "service"
 provider = "nvme"
 contract = "synordel.device.Block"
 description = { de = "Alle Datenträger lesen und beschreiben", en = "Read and write all disks" }
-
-[[component.grant]]
-name = "log"
-kind = "authority"
-rights = ["log"]
-description = { de = "Ins Systemprotokoll schreiben", en = "Write to the system log" }
-
-[[component]]
-id = "update"
-label = { de = "Aktualisierung", en = "Update" }
-icon = "storage"
-# A package is in memory twice while it is read.
-memory = "256 MiB"
-restart = "always"
-autostart = true
-provides = ["synordel.system.Update", "synordel.system.Start"]
-
-[[component.grant]]
-name = "disk"
-kind = "service"
-provider = "virtio-blk"
-contract = "synordel.device.Block"
-description = { de = "Den Systemdatenträger lesen und beschreiben", en = "Read and write the system disk" }
-
-[[component.grant]]
-name = "exchange"
-kind = "service"
-provider = "exchange"
-contract = "synordel.exchange.Exchange"
-description = { de = "Pakete aus dem Austauschordner lesen", en = "Read packages from the exchange folder" }
-
-[[component.grant]]
-name = "manifest"
-kind = "bundle"
-provider = "system/manifest"
-description = { de = "Die laufende Version lesen", en = "Read the running version" }
-
-[[component.grant]]
-name = "key"
-kind = "bundle"
-provider = "update/key"
-description = { de = "Lesen, wessen Pakete gelten", en = "Read whose packages count" }
-
-[[component.grant]]
-name = "boot"
-kind = "boot-info"
-description = { de = "Wissen, welche Generation gestartet ist", en = "Know which generation was started" }
 
 [[component.grant]]
 name = "log"

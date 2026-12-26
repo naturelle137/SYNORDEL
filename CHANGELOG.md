@@ -1,5 +1,7 @@
 # Changelog
 
+<!-- A change does not edit this file: its lines go into changelog.d/<issue>.md. -->
+
 One section for each release, newest first; `.github/workflows/release.yml`
 publishes it as release notes. Only what a user notices. For an update package
 (`scripts/release.sh KEY`) a section also needs its German notes below
@@ -7,11 +9,6 @@ publishes it as release notes. Only what a user notices. For an update package
 
 ## Unreleased
 
-- Synordel updates itself: put a package (a file ending in `.update`) into the
-  exchange folder, then “About this system” shows what is new, installs it and
-  restarts. A power cut at any moment leaves the old or the new version, and a
-  version that does not reach the desktop three times gives way to the old one.
-  Releases do not install packages yet; new versions come as a new package.
 - The desktop follows the size of its window: resize or maximise the window of
   the virtual machine, or go full screen, and Synordel fills it, sharp at every
   size. Windows stay within reach when it gets smaller and go back to their

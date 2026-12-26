@@ -74,7 +74,8 @@ A crate for tests adds `test = true`: it is compiled only for test images.
 
 ## `system/system.toml`
 
-Compiled into the bundle entry `system/manifest` (`contracts/manifest.sidl`).
+With `system/components/*.toml` (one new component each, see the README there)
+compiled into the bundle entry `system/manifest` (`contracts/manifest.sidl`).
 The head of the file describes the format. Unknown fields, missing programs,
 providers and entries are errors. `[files]` adds further bundle entries, path
 from the root of the repository:

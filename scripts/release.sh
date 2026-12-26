@@ -13,11 +13,7 @@ if [[ ${GITHUB_REF_TYPE:-} == tag && $GITHUB_REF_NAME != "v$version" ]]; then
     echo "tag $GITHUB_REF_NAME does not match version $version" >&2
     exit 1
 fi
-notes=$(awk -v v="## $version" '$0 == v {on = 1; next} /^## / {on = 0} on' CHANGELOG.md)
-if [[ -z ${notes//[[:space:]]/} ]]; then
-    echo "CHANGELOG.md has no section $version" >&2
-    exit 1
-fi
+notes=$(scripts/changelog.sh notes "$version")
 
 target=${CARGO_TARGET_DIR:-target}
 name=synordel-$version
