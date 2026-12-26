@@ -195,7 +195,6 @@ impl Player {
                         artist: String::new(),
                         position: 0,
                         frames: 0,
-                        ..self.now()
                     };
                 }
                 self.piece.replace(Some(Rc::new(piece)));
