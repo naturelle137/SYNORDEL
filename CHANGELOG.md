@@ -3,7 +3,9 @@
 <!-- A change does not edit this file: its lines go into changelog.d/<issue>.md. -->
 
 One section for each release, newest first; `.github/workflows/release.yml`
-publishes it as release notes. Only what a user notices.
+publishes it as release notes. Only what a user notices. For an update package
+(`scripts/release.sh KEY`) a section also needs its German notes below
+`### Deutsch`.
 
 ## Unreleased
 

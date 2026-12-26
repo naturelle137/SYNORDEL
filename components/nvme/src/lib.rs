@@ -7,8 +7,8 @@
 //! | `identify` | what controller and namespace say about themselves |
 //! | `queue` | one pair of submission and completion queue |
 //! | `controller` | start, commands with time limits, reset after a fault |
-//! | `buffers` | transfer memory shared with clients |
-//! | `service` | the contract |
+//!
+//! Transfer memory and the contract come from `lib/block`.
 //!
 //! Commands of all clients go to one queue of up to 255 entries at the same
 //! time. A command that is not answered in time leads to a reset of the
@@ -20,12 +20,10 @@
 
 extern crate alloc;
 
-mod buffers;
 mod controller;
 mod identify;
 mod queue;
 mod registers;
-mod service;
 
 use alloc::rc::Rc;
 
@@ -37,7 +35,7 @@ use synordel_rt::{Startup, error, info};
 
 use controller::Controller;
 pub use controller::{Failure, Limits};
-use service::Clients;
+use synordel_block::{Clients, serve};
 
 /// Runs the driver until it has to finish or its controller is lost.
 pub async fn run(startup: Startup) -> Result<(), Failure> {
@@ -62,11 +60,11 @@ pub async fn run_with(startup: Startup, limits: Limits) -> Result<(), Failure> {
         controller.depth(),
     );
     let clients = Rc::<Clients>::default();
-    let serve = startup.serve_clients(|client| {
+    let serving = startup.serve_clients(|client| {
         let connection = client.into_end::<Block>().into();
-        service::serve(&controller, &clients, connection)
+        serve(&controller, &clients, connection)
     });
-    match select(serve, controller.supervise()).await {
+    match select(serving, controller.supervise()).await {
         Either::First(()) => {
             controller.shut_down(Duration::from_millis(1500)).await;
             Ok(())

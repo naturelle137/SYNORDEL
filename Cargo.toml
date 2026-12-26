@@ -42,6 +42,7 @@ smoltcp = { version = "0.14", default-features = false, features = ["alloc", "me
 synordel-abi = { path = "abi" }
 synordel-action-kit = { path = "lib/actions" }
 synordel-appkit = { path = "lib/appkit" }
+synordel-block = { path = "lib/block" }
 synordel-contracts = { path = "lib/contracts" }
 synordel-gfx = { path = "lib/gfx" }
 synordel-i18n = { path = "lib/i18n" }
@@ -60,6 +61,7 @@ synordel-store = { path = "lib/store" }
 synordel-sys = { path = "lib/rt/sys" }
 synordel-teststore = { path = "lib/actions/teststore" }
 synordel-ui = { path = "lib/ui" }
+synordel-update = { path = "lib/update" }
 synordel-virtio = { path = "lib/virtio" }
 
 [profile.dev]

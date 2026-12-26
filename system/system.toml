@@ -695,6 +695,13 @@ provider = "font/jetbrainsmono-regular"
 description = { de = "Schriften lesen", en = "Read fonts" }
 
 [[component.grant]]
+name = "start"
+kind = "service"
+provider = "update"
+contract = "synordel.system.Start"
+description = { de = "Nach dem ersten Bild den Start einer neuen Version bestätigen", en = "Confirm the start of a new version after the first frame" }
+
+[[component.grant]]
 name = "log"
 kind = "authority"
 rights = ["log"]
@@ -1128,7 +1135,7 @@ name = "components"
 kind = "service"
 provider = "init"
 contract = "synordel.system.Components"
-description = { de = "Version, Prozessor und Speicher ansehen", en = "See version, processor and memory" }
+description = { de = "Version, Prozessor und Speicher ansehen und nach einer Aktualisierung neu starten", en = "See version, processor and memory, and restart after an update" }
 
 [[component.grant]]
 name = "loudness"
@@ -1187,6 +1194,13 @@ name = "font/jetbrainsmono-regular"
 kind = "bundle"
 provider = "font/jetbrainsmono-regular"
 description = { de = "Schriften lesen", en = "Read fonts" }
+
+[[component.grant]]
+name = "update"
+kind = "service"
+provider = "update"
+contract = "synordel.system.Update"
+description = { de = "Neue Versionen suchen und installieren", en = "Look for new versions and install them" }
 
 [[component.grant]]
 name = "log"

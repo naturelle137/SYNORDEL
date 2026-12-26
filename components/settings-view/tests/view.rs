@@ -1,16 +1,23 @@
 //! The application with the real settings and action services. Pictures land
 //! in `build/configuration`.
 
+use std::cell::RefCell;
 use std::rc::Rc;
 
 use synordel_appkit::contracts::actions::{Actions, Effect, Mandate, actions};
 use synordel_appkit::contracts::common::{Property, Value};
 use synordel_appkit::contracts::settings::{Settings, settings};
+use synordel_appkit::contracts::update::Update;
+use synordel_appkit::contracts::update::update::{
+    self, Package, Phase, Problem, Support, UpdateError,
+};
+use synordel_appkit::contracts::{Connection, ServerEnd};
 use synordel_appkit::testing::Desktop;
 use synordel_appkit::ui::testing::Setup;
 use synordel_i18n::Language;
 use synordel_objects_ui::testing::{Live, System};
-use synordel_rt::exec::block_on;
+use synordel_rt::Channel;
+use synordel_rt::exec::{self, block_on};
 use synordel_rt::testing::Builder;
 use synordel_settings_view::Configuration;
 
@@ -278,5 +285,97 @@ fn pictures_of_all_variants() {
             })
             .await;
         }
+    });
+}
+
+/// Stands in for the update service: an installation on a virtual disk is over
+/// before anybody can look at its progress.
+#[derive(Clone)]
+struct Updater {
+    state: Rc<RefCell<update::State>>,
+    events: Rc<RefCell<Vec<update::EventSender>>>,
+}
+
+impl Updater {
+    fn new() -> Updater {
+        let package = Package {
+            file: "synordel-0.2.0.update".into(),
+            version: "0.2.0".into(),
+            notes: vec!["Aktualisieren aus einer Datei.".into()],
+            problem: Problem::None,
+        };
+        let state = update::State {
+            support: Support::Ready,
+            installed: "0.1.0".into(),
+            phase: Phase::Idle,
+            progress: 0,
+            packages: vec![package],
+            folder: true,
+        };
+        Updater {
+            state: Rc::new(RefCell::new(state)),
+            events: Rc::default(),
+        }
+    }
+
+    fn provider(&self) -> impl Fn(Channel) + 'static {
+        let updater = self.clone();
+        move |channel| {
+            let connection: Connection<Update> = ServerEnd::<Update>::from(channel).into();
+            updater.events.borrow_mut().push(connection.events());
+            exec::spawn(update::serve(connection, updater.clone()));
+        }
+    }
+
+    fn turn(&self, phase: Phase, progress: u32) {
+        let mut state = self.state.borrow_mut();
+        (state.phase, state.progress) = (phase, progress);
+        for events in self.events.borrow().iter() {
+            let _ = events.changed(&state);
+        }
+    }
+}
+
+impl update::Server for Updater {
+    async fn state(&self, _: &update::Context) -> update::State {
+        self.state.borrow().clone()
+    }
+
+    async fn search(&self, _: &update::Context) -> update::State {
+        self.state.borrow().clone()
+    }
+
+    async fn install(&self, _: &update::Context, _: String) -> Result<(), UpdateError> {
+        self.turn(Phase::Installing, 40);
+        Ok(())
+    }
+
+    async fn set_locale(&self, _: &update::Context, _: String) {}
+}
+
+#[test]
+fn an_update_shows_its_progress_and_offers_the_restart() {
+    block_on(async {
+        let system = Rc::new(System::new().await);
+        let updater = Updater::new();
+        let grants = system.grants().connection("update", updater.provider());
+        let run = system.run(
+            "configuration",
+            grants,
+            setup(),
+            |kit| Configuration::new(kit),
+            async move |mut app| {
+                app.keys("Ctrl+9").await;
+                app.expect("Synordel 0.2.0 ist verfügbar").await;
+                app.save("configuration", "update-available");
+                app.press("Aktualisieren").await;
+                app.expect("40").await;
+                app.save("configuration", "update-installing");
+                updater.turn(Phase::Installed, 100);
+                app.expect("Jetzt neu starten").await;
+                app.save("configuration", "update-installed");
+            },
+        );
+        run.await;
     });
 }

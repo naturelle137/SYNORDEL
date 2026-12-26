@@ -16,7 +16,7 @@ struct Startup {
     ///   B8G8R8X8, 1 = R8G8B8X8)
     /// - bundle entry: `size` in bytes, because memory ends with a page
     /// - boot information (no capability): `acpi_rsdp`, `pcie_base`,
-    ///   `pcie_first_bus`, `pcie_last_bus`
+    ///   `pcie_first_bus`, `pcie_last_bus`, `generation` (the started one)
     /// and, before all of these, `locale`: the language chosen at boot, `de` or
     /// `en`, for texts that are made without a client. After `locale`,
     /// `keys.repeat_floor` (milliseconds) if `key-repeat-floor` is on the

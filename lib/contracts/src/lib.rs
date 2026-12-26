@@ -71,4 +71,5 @@ contracts! {
     startup "startup.sidl",
     storage "storage.sidl",
     test "test.sidl",
+    update "update.sidl",
 }

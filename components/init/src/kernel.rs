@@ -147,6 +147,7 @@ impl Platform for Kernel {
                     ("pcie_base", boot.pcie_ecam_base),
                     ("pcie_first_bus", boot.pcie_first_bus.into()),
                     ("pcie_last_bus", boot.pcie_last_bus.into()),
+                    ("generation", boot.generation.into()),
                 ]),
             }),
             GrantKind::Service | GrantKind::Network | GrantKind::Device | GrantKind::Document => {

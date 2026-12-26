@@ -6,12 +6,39 @@ use alloc::rc::Rc;
 use synordel_appkit::contracts::actions::consent::Event;
 use synordel_appkit::contracts::audio::Sound;
 use synordel_appkit::contracts::network::{network_status, time_sync};
+use synordel_appkit::contracts::update::start::Outcome;
 use synordel_rt::exec::{Either, select};
 
 use crate::shell::Shell;
-use crate::state::Opening;
+use crate::state::{Opening, Report, Weight};
 
 impl Shell {
+    /// The desktop is there: the start of this version has succeeded. A new
+    /// version is announced once, and so is one that had to give way.
+    pub(crate) async fn confirm_start(self: Rc<Self>) {
+        // Not granted on a system without updates.
+        let Some(start) = self.links.start.client().await else {
+            return;
+        };
+        let Ok(answer) = start.confirm().await else {
+            return;
+        };
+        let t = self.texts();
+        let (weight, text) = match answer.outcome {
+            Outcome::Nothing => return,
+            Outcome::Updated => (Weight::News, t.update_running(answer.version.as_str())),
+            Outcome::Reverted => (Weight::Problem, t.update_reverted(answer.version.as_str())),
+        };
+        self.add_report(Report {
+            id: 0,
+            weight,
+            text,
+            answer: None,
+            lasts: true,
+            about: Some("update".into()),
+        });
+    }
+
     /// The connection, for the bar.
     pub(crate) async fn follow_network(self: Rc<Self>) {
         let network = self.links.network.clone();

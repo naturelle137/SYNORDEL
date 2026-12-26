@@ -11,7 +11,9 @@ use synordel_rt::sync::{Notify, OneshotReceiver};
 use synordel_rt::time::{Duration, Instant, sleep, timeout};
 use synordel_rt::{Access, Interrupt, Mapping, warn};
 
-use crate::buffers::Pool;
+use synordel_block::Pool;
+use synordel_contracts::block::block::BlockError;
+
 use crate::identify::{self, ControllerInfo, NamespaceInfo};
 use crate::queue::{Answer, Queue};
 use crate::registers::{Command, PAGE, Registers, Status, admin, io};
@@ -504,5 +506,38 @@ async fn listen(controller: alloc::rc::Weak<Controller>, interrupt: Interrupt) {
         // Acknowledged first: an answer that comes from now on raises it
         // again. Both queues, because they may share the interrupt.
         controller.collect();
+    }
+}
+
+impl synordel_block::Controller for Controller {
+    fn info(&self) -> Info {
+        self.info()
+    }
+
+    fn pool(&self) -> &Pool {
+        &self.pool
+    }
+
+    async fn transfer(
+        &self,
+        write: bool,
+        lba: u64,
+        blocks: u32,
+        data: (u64, u32),
+    ) -> Result<(), BlockError> {
+        let transfer = self.transfer(write, lba, blocks, data);
+        transfer.await.map_err(convert)
+    }
+
+    async fn flush(&self) -> Result<(), BlockError> {
+        self.flush().await.map_err(convert)
+    }
+}
+
+fn convert(error: CommandError) -> BlockError {
+    match error {
+        CommandError::Device(status) if status.is_out_of_range() => BlockError::OutOfRange,
+        CommandError::Device(status) if status.is_not_ready() => BlockError::NotReady,
+        CommandError::Device(_) | CommandError::NoAnswer => BlockError::Device,
     }
 }

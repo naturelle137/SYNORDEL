@@ -1,0 +1,19 @@
+[package]
+name = "synordel-updater"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Installs a new version from a package of the exchange folder and confirms a start"
+
+[package.metadata.synordel]
+name = "update"
+
+[dependencies]
+synordel-contracts.workspace = true
+synordel-idl.workspace = true
+synordel-rt.workspace = true
+synordel-update.workspace = true
+
+[lints.clippy]
+await_holding_refcell_ref = "deny"
+undocumented_unsafe_blocks = "deny"

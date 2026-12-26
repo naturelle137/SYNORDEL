@@ -144,6 +144,7 @@ async fn announce(shell: &Rc<Shell>, parts: [&LayerHandle; 3]) {
         "synordel: desktop ready after {} ms",
         Instant::now().0 / 1_000_000
     );
+    shell.spawn(|shell| shell.confirm_start());
     shell.begin_session().await;
     shell.greet();
     core::future::pending::<()>().await;
