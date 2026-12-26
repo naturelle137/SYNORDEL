@@ -491,6 +491,13 @@ contract = "synordel.network.NetworkActivity"
 description = { de = "Sehen, wer das Netz nutzt", en = "See who uses the network" }
 
 [[component.grant]]
+name = "playback"
+kind = "service"
+provider = "playback"
+contract = "synordel.media.Playback"
+description = { de = "Musik abspielen und anhalten", en = "Play and pause music" }
+
+[[component.grant]]
 name = "log"
 kind = "authority"
 rights = ["log"]
@@ -700,6 +707,13 @@ kind = "service"
 provider = "update"
 contract = "synordel.system.Start"
 description = { de = "Nach dem ersten Bild den Start einer neuen Version bestätigen", en = "Confirm the start of a new version after the first frame" }
+
+[[component.grant]]
+name = "playback"
+kind = "service"
+provider = "playback"
+contract = "synordel.media.Playback"
+description = { de = "Musik abspielen und anhalten", en = "Play and pause music" }
 
 [[component.grant]]
 name = "log"
@@ -1297,3 +1311,106 @@ name = "log"
 kind = "authority"
 rights = ["log"]
 description = { de = "Ins Systemprotokoll schreiben", en = "Write to the system log" }
+
+# ---- music -------------------------------------------------------------------
+
+[[component]]
+id = "decoder-audio"
+label = { de = "Musik-Decoder", en = "Music decoder" }
+icon = "sound"
+# What is heard may not wait behind what only computes.
+class = "interactive"
+# Two files of 128 MiB, one that plays and one that is looked at.
+memory = "384 MiB"
+restart = "always"
+provides = ["synordel.media.AudioDecoder"]
+
+[[component.grant]]
+name = "log"
+kind = "authority"
+rights = ["log"]
+description = { de = "Ins Systemprotokoll schreiben", en = "Write to the system log" }
+
+[[component]]
+id = "playback"
+label = { de = "Wiedergabe", en = "Playback" }
+icon = "sound"
+class = "interactive"
+memory = "32 MiB"
+restart = "always"
+provides = ["synordel.media.Playback"]
+
+[[component.grant]]
+name = "decoder"
+kind = "service"
+provider = "decoder-audio"
+contract = "synordel.media.AudioDecoder"
+description = { de = "Musik entpacken lassen", en = "Have music decoded" }
+
+[[component.grant]]
+name = "audio"
+kind = "service"
+provider = "audio"
+contract = "synordel.media.Audio"
+description = { de = "Musik ausgeben", en = "Put out music" }
+
+[[component.grant]]
+name = "log"
+kind = "authority"
+rights = ["log"]
+description = { de = "Ins Systemprotokoll schreiben", en = "Write to the system log" }
+
+[[component]]
+id = "player"
+label = { de = "Musik", en = "Music" }
+icon = "sound"
+# The file, and the window.
+memory = "256 MiB"
+class = "interactive"
+application = true
+multiple = true
+opens = ["audio/*"]
+
+[[component.grant]]
+name = "document"
+kind = "document"
+description = { de = "Das Stück lesen, das du geöffnet hast, und kein anderes", en = "Read the piece you have opened, and no other" }
+
+[[component.grant]]
+name = "decoder"
+kind = "service"
+provider = "decoder-audio"
+contract = "synordel.media.AudioDecoder"
+description = { de = "Titel und Wellenform lesen lassen", en = "Have title and waveform read" }
+
+[[component.grant]]
+name = "playback"
+kind = "service"
+provider = "playback"
+contract = "synordel.media.Playback"
+description = { de = "Das Stück abspielen lassen", en = "Have the piece played" }
+
+[[component.grant]]
+name = "compositor"
+kind = "service"
+provider = "compositor"
+contract = "synordel.desktop.Compositor"
+description = { de = "Fenster anzeigen", en = "Show windows" }
+
+[[component.grant]]
+name = "font/inter-regular"
+kind = "bundle"
+provider = "font/inter-regular"
+description = { de = "Schriften lesen", en = "Read fonts" }
+
+[[component.grant]]
+name = "font/inter-medium"
+kind = "bundle"
+provider = "font/inter-medium"
+description = { de = "Schriften lesen", en = "Read fonts" }
+
+[[component.grant]]
+name = "font/inter-semibold"
+kind = "bundle"
+provider = "font/inter-semibold"
+description = { de = "Schriften lesen", en = "Read fonts" }

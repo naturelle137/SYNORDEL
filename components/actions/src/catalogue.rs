@@ -65,6 +65,7 @@ pub const RESERVED: &[&str] = &[
     "exchange.",
     "task.",
     "network.",
+    "media.",
 ];
 
 /// All actions of the system. `components` are those of the component manager,
@@ -73,6 +74,7 @@ pub fn describe(locale: Locale, components: &[Info]) -> Vec<ActionDescriptor> {
     let t = Texts::new(locale);
     let mut out = objects(&t);
     out.extend(tasks(&t));
+    out.extend(media(&t));
     let applications = components
         .iter()
         .filter(|info| info.application)
@@ -1108,4 +1110,52 @@ pub fn is_id(id: &str) -> bool {
                 .all(|b| b.is_ascii_lowercase() || b == b'_' || b == b'-')
     };
     id.len() <= 64 && matches!(id.split_once('.'), Some((noun, verb)) if part(noun) && part(verb))
+}
+
+/// Music. Nothing of it changes what is stored.
+fn media(t: &Texts) -> Vec<ActionDescriptor> {
+    Vec::from([
+        Describe::new("media.play", t.media_play_label(), Effect::Observe)
+            .description(t.media_play_description())
+            .sentence(t.media_play_sentence())
+            .icon("play")
+            .parameter(object("object", t.parameter_object(), &["audio/*"]))
+            .on(&["audio/*"])
+            .phrases(&[
+                "de: (spiele|spiel) {object} [ab|vor]",
+                "de: (höre|hör) {object} [an]",
+                "de: {object} (abspielen|vorspielen|anhören)",
+                "en: play {object}",
+                "en: (listen to|put on) {object}",
+            ])
+            .build(),
+        Describe::new("media.pause", t.media_pause_label(), Effect::Observe)
+            .description(t.media_pause_description())
+            .sentence(t.media_pause_sentence())
+            .icon("pause")
+            .phrases(&[
+                "de: pause",
+                "de: (pausiere|pausier) [die] [Musik|Wiedergabe]",
+                "de: (halte|halt) [die] (Musik|Wiedergabe) an",
+                "de: (stoppe|stopp|stop) [die] (Musik|Wiedergabe)",
+                "de: [die] (Musik|Wiedergabe) (pausieren|anhalten|stoppen|aus)",
+                "en: pause [the] [music|playback]",
+                "en: (stop|halt) [the] (music|playback)",
+            ])
+            .build(),
+        Describe::new("media.resume", t.media_resume_label(), Effect::Observe)
+            .description(t.media_resume_description())
+            .sentence(t.media_resume_sentence())
+            .icon("play")
+            .phrases(&[
+                "de: (weiterspielen|weiterhören)",
+                "de: (spiele|spiel) weiter",
+                "de: [die] (Musik|Wiedergabe) (weiter|fortsetzen|weiterspielen)",
+                "de: (setze|setz) [die] (Musik|Wiedergabe) fort",
+                "en: resume [the] [music|playback]",
+                "en: continue [the] (music|playback)",
+                "en: continue playing",
+            ])
+            .build(),
+    ])
 }

@@ -382,3 +382,29 @@ disconnect_done = "The connection has ended."
 disconnect_gone = "This connection is gone."
 no_access = "This component has no permission to use the network."
 unreachable = "The network service does not answer."
+
+[media]
+missing = "Playback does not answer."
+playing = "Playing {name}."
+paused = "Paused {name}."
+nothing = "No music is playing."
+no_music = "{name} is not music."
+format = "{name} has a format that Synordel cannot play."
+damaged = "{name} is damaged and cannot be played."
+large = "{name} is too large to be played."
+device = "This machine has no sound device."
+
+[media_play]
+label = "Play"
+description = "Plays a piece of music."
+sentence = "Play {{object}}"
+
+[media_pause]
+label = "Pause music"
+description = "Pauses the music."
+sentence = "Pause music"
+
+[media_resume]
+label = "Resume music"
+description = "Plays the paused music on."
+sentence = "Resume music"

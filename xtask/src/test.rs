@@ -232,6 +232,12 @@ fn is_wanted(wanted: &[String], name: &str) -> bool {
     wanted.is_empty() || wanted.iter().any(|own| own == name)
 }
 
+/// Whether a script is only run when it is named: `#! manual`.
+fn is_manual(script: &str) -> bool {
+    let mut lines = script.lines().filter_map(|line| line.strip_prefix("#!"));
+    lines.any(|line| line.trim() == "manual")
+}
+
 /// The first chosen name that the suite does not have.
 fn missing<'a>(wanted: &'a [String], offered: &[String]) -> Option<&'a String> {
     wanted.iter().find(|name| !offered.contains(name))
@@ -427,10 +433,10 @@ impl Runner<'_> {
                 .context("script name is not UTF-8")?
                 .to_owned();
             self.offered.push(name.clone());
-            if !is_wanted(&self.wanted, &name) {
+            let text = fs::read_to_string(&path)?;
+            if !is_wanted(&self.wanted, &name) || self.wanted.is_empty() && is_manual(&text) {
                 continue;
             }
-            let text = fs::read_to_string(&path)?;
             // One after the other: they compile, and share what they compile.
             let image = shot::Changes::read(&text).apply(
                 &self.image,
@@ -443,7 +449,7 @@ impl Runner<'_> {
         // thousand files would leave the others none.
         let (alone, together): (Vec<Script>, Vec<Script>) = jobs
             .into_iter()
-            .partition(|script| matches!(script.name.as_str(), "import" | "speed" | "sound-load"));
+            .partition(|script| matches!(script.name.as_str(), "import" | "speed" | "sound-load" | "player-load" | "player-ten-minutes"));
         self.scripts(together, self.machines());
         self.scripts(alone, 1);
         Ok(())

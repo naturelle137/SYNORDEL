@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 use synordel_boot::config::{BootConfig, Tries};
 use synordel_update::package::TEST_SEED;
 
+use crate::tone;
 use crate::gpt;
 use crate::keyboard::{self, Chord, Layout};
 use crate::qemu::Video;
@@ -68,6 +69,7 @@ Steps, separated by new lines or `;`, `#` starts a comment:
   put-copy NAME FILE                    a copy of a file of the repository
   put-link NAME TARGET                  a symbolic link
   put-locked NAME                       a file nobody may read
+  put-tone NAME SECONDS                 a self-made piece, wav, flac or mp3 by its name
   put-package NAME VERSION [FLAW]       an update package of the running system,
                                         `unsigned`, `foreign`, `damaged` or
                                         `broken` (its core halts)
@@ -166,6 +168,8 @@ enum Step {
 #[derive(Clone, Debug, PartialEq)]
 enum Content {
     Text(String),
+    /// A piece of this length for the player.
+    Tone(u32),
     /// Bytes of this length that differ from file to file.
     Size(u64),
     /// Files `name 1` … of one line each.
@@ -789,6 +793,23 @@ fn update_package(image: &Path, version: &str, flaw: Option<Flaw>) -> Result<Vec
     Ok(file)
 }
 
+/// A piece named after its file.
+fn piece(path: &Path, seconds: u32) -> Result<Vec<u8>> {
+    let title = path.file_stem().and_then(|stem| stem.to_str());
+    let piece = tone::Piece {
+        title: title.context("a name")?,
+        artist: "Synordel Prüfklang",
+        seconds,
+        rate: 44_100,
+    };
+    Ok(match path.extension().and_then(|e| e.to_str()) {
+        Some("wav") => tone::wav(&piece),
+        Some("flac") => tone::flac(&piece),
+        Some("mp3") => tone::mp3(&piece),
+        _ => bail!("expected a name ending in wav, flac or mp3"),
+    })
+}
+
 /// Writes into the shared folder, never outside of it.
 fn put(share: &Path, name: &str, content: &Content) -> Result<()> {
     let inside = Path::new(name)
@@ -801,6 +822,7 @@ fn put(share: &Path, name: &str, content: &Content) -> Result<()> {
         Content::Text(text) => fs::write(&path, text)?,
         Content::Bytes(bytes) => fs::write(&path, bytes)?,
         Content::Package(..) => bail!("a package needs a running system"),
+        Content::Tone(seconds) => fs::write(&path, piece(&path, *seconds)?)?,
         Content::Size(size) => {
             let mut bytes = Vec::with_capacity(*size as usize);
             bytes.extend((0..*size).map(|at| (at % 251) as u8));
@@ -927,6 +949,10 @@ fn step(words: &[String]) -> Result<Step> {
         ["put-copy", name, from] => Step::Put(name.to_owned(), Content::Copy(from.to_owned())),
         ["put-link", name, target] => Step::Put(name.to_owned(), Content::Link(target.to_owned())),
         ["put-locked", name] => Step::Put(name.to_owned(), Content::Locked),
+        ["put-tone", name, seconds] => Step::Put(
+            name.to_owned(),
+            Content::Tone(seconds.parse().context("expected seconds")?),
+        ),
         ["put-package", name, version] => {
             Step::Put(name.to_owned(), Content::Package(version.to_owned(), None))
         }

@@ -22,6 +22,7 @@ pub mod catalogue;
 mod consent;
 mod import;
 mod mandate;
+mod media;
 mod network;
 mod objects;
 mod policy;
@@ -40,7 +41,8 @@ synordel_i18n::catalogue!(pub Texts, "i18n");
 /// The component manager gives two seconds for the end.
 const LAST_WORDS: Duration = Duration::from_millis(1500);
 
-/// The component. Grants: `storage`, `settings`, `components`, `exchange`.
+/// The component. Grants: `storage`, `settings`, `components`, `exchange`,
+/// `playback`.
 pub async fn run(startup: Startup) {
     let hub = service::Hub::new(&startup);
     let audit = hub.clone();

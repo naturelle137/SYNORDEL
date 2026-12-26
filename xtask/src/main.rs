@@ -20,6 +20,7 @@ mod shot;
 mod symbols;
 mod system;
 mod test;
+mod tone;
 mod vnc;
 
 use anyhow::Result;

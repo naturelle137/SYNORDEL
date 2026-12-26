@@ -960,6 +960,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "synordel-playback"
+version = "0.1.0"
+dependencies = [
+ "synordel-contracts",
+ "synordel-rt",
+]
+
+[[package]]
+name = "synordel-player"
+version = "0.1.0"
+dependencies = [
+ "synordel-appkit",
+ "synordel-i18n",
+ "synordel-idl",
+ "synordel-rt",
+]
+
+[[package]]
 name = "synordel-rt"
 version = "0.1.0"
 dependencies = [

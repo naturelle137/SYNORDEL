@@ -11,6 +11,7 @@
 //! | `test-edu`, `test-network` | drivers for devices of QEMU |
 //! | `test-reach` | what a network grant reaches |
 //! | `test-tone`, `test-tone-low`, `test-tone-high` | play tones, see `tone` |
+//! | `test-player`, `test-player-long` | music under load and restarts, see `player` |
 #![no_std]
 
 extern crate alloc;
@@ -21,6 +22,7 @@ mod goals;
 mod greedy;
 mod load;
 mod own;
+mod player;
 mod probes;
 mod reach;
 mod storage;
@@ -71,6 +73,13 @@ pub async fn run(startup: Startup) -> i32 {
             startup.ready();
             if let Err(reason) = tone::run(&startup).await {
                 error!("tone: {reason}");
+                return 1;
+            }
+        }
+        "test-player" | "test-player-long" => {
+            startup.ready();
+            if let Err(reason) = player::run(&startup).await {
+                error!("player: {reason}");
                 return 1;
             }
         }
