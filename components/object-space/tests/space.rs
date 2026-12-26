@@ -8,7 +8,10 @@ use std::rc::Rc;
 use synordel_appkit::contracts::ServerEnd;
 use synordel_appkit::contracts::common::{ObjectId, Origin, Property, Value};
 use synordel_appkit::contracts::exchange::Exchange;
-use synordel_appkit::contracts::exchange::exchange::{self, ExchangeError, Problem, SharedFile};
+use synordel_appkit::contracts::exchange::ExchangeError;
+use synordel_appkit::contracts::exchange::ExchangeWriter;
+use synordel_appkit::contracts::exchange::exchange::{self, Problem, SharedFile};
+use synordel_appkit::contracts::exchange::exchange_writer::{self, Found, LookResult};
 use synordel_appkit::contracts::image::ImageDecoder;
 use synordel_appkit::contracts::storage::object_store::Access;
 use synordel_appkit::contracts::storage::{ObjectInfo, Relation, data_object};
@@ -956,6 +959,104 @@ fn more_files_than_a_message_can_name_are_imported_in_one_step() {
                 app.press("Schließen").await;
                 app.expect_gone(report).await;
             }
+        })
+        .await;
+    });
+}
+
+/// The write side: what is staged gets its name at once.
+impl exchange_writer::Server for Folder {
+    async fn look(
+        &self,
+        _: &exchange_writer::Context,
+        path: String,
+    ) -> Result<LookResult, ExchangeError> {
+        let files = self.0.borrow();
+        let (found, size) = match files.get(&path) {
+            Some((content, _)) => (Found::File, content.len() as u64),
+            None => (Found::Nothing, 0),
+        };
+        Ok(LookResult { found, size })
+    }
+
+    async fn stage(
+        &self,
+        _: &exchange_writer::Context,
+        path: String,
+        data: Memory,
+        size: u64,
+        _: bool,
+    ) -> Result<(), ExchangeError> {
+        let mut content = vec![0; size as usize];
+        data.read(0, &mut content)
+            .map_err(|_| ExchangeError::Device)?;
+        self.put(&path, &content, Problem::None);
+        Ok(())
+    }
+
+    async fn publish(&self, _: &exchange_writer::Context) -> Result<(), ExchangeError> {
+        Ok(())
+    }
+
+    async fn discard(&self, _: &exchange_writer::Context) {}
+}
+
+#[test]
+fn objects_leave_by_button_and_by_dragging_and_files_come_by_dragging() {
+    block_on(async {
+        let folder = Folder::default();
+        let writer = folder.clone();
+        let system = System::sharing_both(folder.provider(), move |channel| {
+            let end: ServerEnd<ExchangeWriter> = channel.into();
+            exec::spawn(exchange_writer::serve(end, writer.clone()));
+        })
+        .await;
+        let shelf = system.store.add("system/collection", "Urlaub", "").await;
+        let note = system.store.add("text/note", "Packliste", "Zelt").await;
+        system.store.contain(shelf, note).await;
+        system.store.add("text/note", "Ideen", "Drachen").await;
+        let store = system.store.clone();
+        let shared = folder.clone();
+        let dark = Setup {
+            dark: true,
+            ..setup()
+        };
+        play(&system, dark, async move |mut app| {
+            let middle = |r: synordel_appkit::ui::gfx::Rect| (r.x + 30, r.y + r.h / 2);
+            let there = |name: &str| shared.0.borrow().contains_key(name);
+            // A collection, by the button of its details.
+            app.press("Urlaub").await;
+            app.expect("Exportieren").await;
+            app.save("object-space", "export-button");
+            app.press("Exportieren").await;
+            app.expect("mit 1 Datei nach Synordel-Austausch/Urlaub geschrieben")
+                .await;
+            assert!(there("Urlaub/Packliste.md"));
+            assert!(there("Urlaub/Urlaub.synordel.toml"));
+            app.save("object-space", "exported");
+
+            // An object, dragged onto the folder's place.
+            app.press("Alle Objekte").await;
+            let row = app.find("Ideen").unwrap().rect;
+            let place = app.find("Austauschordner").unwrap().rect;
+            app.drag(middle(row), middle(place));
+            app.until("the file", |_| there("Ideen.md")).await;
+            app.expect("„Ideen.md“ nach Synordel-Austausch geschrieben")
+                .await;
+
+            // A file, dragged out of the folder.
+            shared.put("Neu.md", b"neu\n", Problem::None);
+            app.press("Austauschordner").await;
+            app.expect("Neu.md").await;
+            app.expect("Angaben zum Export").await;
+            app.save("object-space", "exchange-exported");
+            let row = app.find("Neu.md").unwrap().rect;
+            let all = app.find("Alle Objekte").unwrap().rect;
+            app.drag(middle(row), middle(all));
+            app.expect("Neu.md“ aus Synordel-Austausch importiert")
+                .await;
+            let notes = store.all("text/note").await;
+            assert!(notes.iter().any(|info| info.name == "Neu.md"));
         })
         .await;
     });

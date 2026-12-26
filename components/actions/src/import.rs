@@ -4,6 +4,9 @@
 //! it. Larger content is written to objects that wait in Recovery, which the
 //! same transaction brings out, so that taking it back puts them there again.
 //! Nothing of this is read by the component that talks to the host.
+//!
+//! The side files of an export (`side`) give their files back the name, kind,
+//! tags and times they had, and bring collections and relations with them.
 
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::rc::Rc;
@@ -14,9 +17,10 @@ use synordel_action_kit::Failure;
 use synordel_contracts::common::{ObjectId, Property, Value};
 use synordel_contracts::content::{fetch, query_all};
 use synordel_contracts::exchange::Exchange;
-use synordel_contracts::exchange::exchange::{self, ExchangeError, Problem, SharedFile};
+use synordel_contracts::exchange::ExchangeError;
+use synordel_contracts::exchange::exchange::{self, Problem, SharedFile};
 use synordel_contracts::storage::object_store::{self, Access};
-use synordel_contracts::storage::{ObjectInfo, ObjectStore, Query, StoreError};
+use synordel_contracts::storage::{ObjectInfo, ObjectStore, Query, Relation, StoreError};
 use synordel_contracts::{CallError, IMPORT_MARK, import_mark};
 use synordel_rt::sync::Mutex;
 use synordel_rt::{Memory, Rights, Service, info};
@@ -24,6 +28,8 @@ use synordel_rt::{Memory, Rights, Service, info};
 use crate::call::{Call, Done};
 use crate::catalogue::NOTE;
 use crate::objects::place;
+use crate::restore::{CONTAINS, Sides, closes_circle, is_container};
+use crate::side::{self, Entry};
 use crate::undo::Undo;
 
 pub use synordel_contracts::LARGEST_IMPORT as LARGEST;
@@ -125,15 +131,29 @@ struct Wanted {
     gone: Vec<String>,
     /// Marked in the call, but not there: nothing is known of their names.
     unmarked: usize,
+    /// All side files of the folder.
+    sides: Vec<SharedFile>,
+    /// The call names files.
+    chosen: bool,
 }
 
 /// An object that the transaction makes or brings out.
 struct New {
     name: String,
-    kind: &'static str,
+    kind: String,
     time: i64,
     source: String,
     content: Content,
+    /// Tags and further properties of a side file.
+    properties: Vec<Property>,
+}
+
+/// One end of a relation that an import brings back.
+#[derive(Clone, Copy, PartialEq)]
+enum End {
+    /// Index of the new object.
+    New(usize),
+    There(ObjectId),
 }
 
 enum Content {
@@ -144,7 +164,10 @@ enum Content {
 
 /// The objects there are, to notice content that is here already.
 struct Known {
-    by_size: BTreeMap<u64, Vec<ObjectId>>,
+    /// With name and kind.
+    by_size: BTreeMap<u64, Vec<(ObjectId, String, String)>>,
+    /// Those of containers, by name, kind and time of creation.
+    containers: BTreeMap<(String, String, i64), ObjectId>,
     hashes: BTreeMap<ObjectId, Option<[u8; 32]>>,
     /// Content of this import.
     new: BTreeSet<([u8; 32], u64)>,
@@ -153,29 +176,58 @@ struct Known {
 impl Known {
     async fn read(store: &object_store::Client) -> Result<Known, CallError<StoreError>> {
         let all: Vec<ObjectInfo> = query_all(store, &Query::default(), usize::MAX).await?;
-        let mut by_size: BTreeMap<u64, Vec<ObjectId>> = BTreeMap::new();
+        let mut by_size: BTreeMap<u64, Vec<_>> = BTreeMap::new();
+        let mut containers = BTreeMap::new();
         for info in all {
             let own = info.kind.starts_with("system/") || info.kind.starts_with("console/");
-            if !own && !info.recovery {
-                by_size.entry(info.size).or_default().push(info.id);
+            if info.recovery {
+                continue;
+            }
+            if is_container(&info.kind) {
+                containers.insert((info.name, info.kind, info.created), info.id);
+            } else if !own {
+                let found = (info.id, info.name, info.kind);
+                by_size.entry(info.size).or_default().push(found);
             }
         }
         Ok(Known {
             by_size,
+            containers,
             hashes: BTreeMap::new(),
             new: BTreeSet::new(),
         })
     }
 
-    /// An object with exactly this content.
+    /// The collection a side file means: the very one, or the one an earlier
+    /// import has made of it.
+    async fn container(&self, store: &object_store::Client, entry: &Entry) -> Option<ObjectId> {
+        let same = |info: &ObjectInfo| {
+            !info.recovery && info.kind == entry.kind && info.name == entry.name
+        };
+        match store.info(entry.id).await {
+            Ok(info) if same(&info) => Some(info.id),
+            _ => {
+                let key = (entry.name.clone(), entry.kind.clone(), entry.created);
+                self.containers.get(&key).copied()
+            }
+        }
+    }
+
+    /// An object with exactly this content, with `named` also of this name and
+    /// kind.
     async fn find(
         &mut self,
         store: &object_store::Client,
         author: &str,
         hash: [u8; 32],
         size: u64,
+        named: Option<(&str, &str)>,
     ) -> Option<ObjectId> {
-        for &id in self.by_size.get(&size)? {
+        for (id, name, kind) in self.by_size.get(&size)? {
+            let id = *id;
+            if named.is_some_and(|wanted| wanted != (name.as_str(), kind.as_str())) {
+                continue;
+            }
             let found = match self.hashes.get(&id) {
                 Some(found) => *found,
                 None => {
@@ -221,7 +273,7 @@ fn filled(content: &[u8]) -> Option<Memory> {
 
 pub struct Import {
     pub storage: Rc<Service<ObjectStore>>,
-    pub exchange: Service<Exchange>,
+    pub exchange: Rc<Service<Exchange>>,
     /// Two imports at once would not see each other's objects.
     pub one: Mutex<()>,
 }
@@ -272,10 +324,16 @@ impl Import {
             None => None,
             Some(_) => return Err(Failure::arguments(call.texts().exchange_marks())),
         };
+        let sides = all
+            .iter()
+            .filter(|file| is_side(&file.path))
+            .cloned()
+            .collect();
+        let chosen = !named.is_empty() || marks.is_some();
         let mut gone = Vec::new();
         let mut unmarked = 0;
         // Marks choose even if there are none: they never mean "all".
-        if !named.is_empty() || marks.is_some() {
+        if chosen {
             let there: BTreeSet<&str> = all.iter().map(|file| file.path.as_str()).collect();
             let missing = named.iter().filter(|path| !there.contains(*path));
             gone.extend(missing.map(|path| String::from(*path)));
@@ -293,6 +351,8 @@ impl Import {
             files: all,
             gone,
             unmarked,
+            sides,
+            chosen,
         })
     }
 
@@ -303,7 +363,8 @@ impl Import {
         let fitting = wanted
             .files
             .iter()
-            .filter(|file| file.problem == Problem::None && file.size <= LARGEST);
+            .filter(|file| file.problem == Problem::None && file.size <= LARGEST)
+            .filter(|file| !is_side(&file.path));
         let (count, size) =
             fitting.fold((0, 0), |(count, size), file| (count + 1, size + file.size));
         let texts = call.texts();
@@ -332,35 +393,70 @@ impl Import {
         for _ in 0..wanted.unmarked {
             left.entry(Left::Gone).or_default().push(String::new());
         }
-        let mut new = Vec::new();
+        let sides = self.sides(call, &folder, &wanted.sides).await;
+        // What the former ids of the side files are now.
+        let mut ends: BTreeMap<ObjectId, End> = BTreeMap::new();
+        let mut new: Vec<New> = Vec::new();
         // Objects that have the content already, and the files they stand for.
         let (mut there, mut double) = (Vec::new(), Vec::new());
         let (mut inline, mut size) = (0, 0);
-        for file in wanted.files {
-            let taken = match self.take(call, &folder, &file).await {
+        let described = |file: &SharedFile| sides.1.contains(&file.path);
+        let mut files: Vec<&SharedFile> = wanted
+            .files
+            .iter()
+            .filter(|file| !described(file))
+            .collect();
+        // An object that was renamed between two exports is in two files: the
+        // later one is taken first and stands for it.
+        files.sort_by_key(|file| sides.0.age(&file.path));
+        for file in files {
+            let entry = sides.0.entry(&file.path);
+            // The same object in a second folder.
+            if entry.is_some_and(|entry| ends.contains_key(&entry.id)) {
+                continue;
+            }
+            let taken = match self.take(call, &folder, file).await {
                 Ok(taken) => taken,
                 Err(why) => {
-                    left.entry(why).or_default().push(file.path);
+                    left.entry(why).or_default().push(file.path.clone());
                     continue;
                 }
             };
-            let (kind, content) = read_as(&file.path, taken);
+            let (kind, content) = match entry {
+                // A note that was edited on the PC ends its lines like ours.
+                Some(entry) if entry.kind == NOTE && taken.len() as u64 != entry.size => {
+                    let (kind, content) = read_as("a.txt", taken);
+                    (String::from(kind), content)
+                }
+                Some(entry) => (entry.kind.clone(), taken),
+                None => {
+                    let (kind, content) = read_as(&file.path, taken);
+                    (String::from(kind), content)
+                }
+            };
             let hash = *blake3::hash(&content).as_bytes();
             let length = content.len() as u64;
-            if let Some(id) = known.find(&store, &call.author, hash, length).await {
+            let named = entry.map(|entry| (entry.name.as_str(), kind.as_str()));
+            if let Some(id) = known.find(&store, &call.author, hash, length, named).await {
                 if !there.contains(&id) {
                     there.push(id);
                 }
-                double.push(file.path);
+                if let Some(entry) = entry {
+                    ends.insert(entry.id, End::There(id));
+                }
+                double.push(file.path.clone());
                 continue;
             }
-            if !known.new.insert((hash, length)) {
-                double.push(file.path);
+            // Two objects of a side file may hold the same.
+            if entry.is_none() && !known.new.insert((hash, length)) {
+                double.push(file.path.clone());
                 continue;
             }
-            let name = String::from(file.path.rsplit('/').next().unwrap_or(&file.path));
+            let last = file.path.rsplit('/').next().unwrap_or(&file.path);
+            let name = String::from(entry.map_or(last, |entry| entry.name.as_str()));
             // A file from the future or without a time is as old as its import.
-            let time = match file.modified {
+            let time = entry.map_or(file.modified, |entry| entry.modified);
+            let time = match time {
                 time if time > 0 && time < call.now => time,
                 _ => call.now,
             };
@@ -369,7 +465,7 @@ impl Import {
                 inline += content.len();
                 Content::Inline(content)
             } else {
-                match self.make(call, &store, kind, &name, &content).await {
+                match self.make(call, &store, &kind, &name, &content).await {
                     Ok(id) => Content::Made(id),
                     Err(error) => {
                         info!("an object cannot be made: {error}");
@@ -377,29 +473,57 @@ impl Import {
                             CallError::Service(StoreError::NoSpace) => Left::Space,
                             _ => Left::Unreadable,
                         };
-                        left.entry(why).or_default().push(file.path);
+                        left.entry(why).or_default().push(file.path.clone());
                         continue;
                     }
                 }
             };
             size += length;
+            if let Some(entry) = entry {
+                ends.insert(entry.id, End::New(new.len()));
+            }
             new.push(New {
                 name,
                 kind,
                 time,
                 source,
                 content,
+                properties: entry.map(properties).unwrap_or_default(),
             });
         }
+        let files = new.len();
+        let taken: BTreeSet<ObjectId> = ends.keys().copied().collect();
+        let chosen: BTreeSet<&str> = wanted.files.iter().map(|f| f.path.as_str()).collect();
+        let wants_side = |side: &str| !wanted.chosen || chosen.contains(side);
+        for entry in sides.0.wanted(&taken, wants_side) {
+            if let Some(id) = known.container(&store, entry).await {
+                ends.insert(entry.id, End::There(id));
+                continue;
+            }
+            ends.insert(entry.id, End::New(new.len()));
+            new.push(New {
+                name: entry.name.clone(),
+                kind: entry.kind.clone(),
+                time: if entry.created > 0 && entry.created < call.now {
+                    entry.created
+                } else {
+                    call.now
+                },
+                source: String::new(),
+                content: Content::Inline(Vec::new()),
+                properties: properties(entry),
+            });
+        }
+        let relations = self.relations(&store, &sides.0, &ends, &new).await;
 
         let count = new.len();
-        let summary = self.summary(call, &new, size, &double, &left);
+        let summary = self.summary(call, &new[..files], count - files, size, &double, &left);
         info!(
-            "import: {count} new, {} known, {} left out",
+            "import: {files} new, {} known, {} left out",
             double.len(),
             left.values().map(Vec::len).sum::<usize>()
         );
-        if new.is_empty() {
+        if new.is_empty() && relations.is_empty() {
             if double.is_empty() && !left.is_empty() {
                 return Err(Failure::failed(summary));
             }
@@ -416,7 +540,7 @@ impl Import {
                 Content::Inline(_) => None,
             })
             .collect();
-        match self.commit(call, &store, &summary, new).await {
+        match self.commit(call, &store, &summary, new, relations).await {
             Ok((mut ids, undo)) => {
                 ids.extend(there);
                 Ok(Done {
@@ -502,38 +626,144 @@ impl Import {
         result
     }
 
+    /// The side files that can be read, and their paths.
+    async fn sides(
+        &self,
+        call: &Call,
+        folder: &exchange::Client,
+        files: &[SharedFile],
+    ) -> (Sides, BTreeSet<String>) {
+        let (mut sides, mut read) = (Vec::new(), BTreeSet::new());
+        for file in files.iter().filter(|file| file.size <= side::LARGEST) {
+            let Ok(content) = self.take(call, folder, file).await else {
+                continue;
+            };
+            // What cannot be read as one is a file like others.
+            let text = core::str::from_utf8(&content).ok();
+            if let Some(side) = text.and_then(side::read) {
+                sides.push((file.path.clone(), side));
+                read.insert(file.path.clone());
+            }
+        }
+        (Sides::new(sides), read)
+    }
+
+    /// The relations of the side files of which one end is new. Nothing
+    /// changes between two objects that were here.
+    async fn relations(
+        &self,
+        store: &object_store::Client,
+        sides: &Sides,
+        ends: &BTreeMap<ObjectId, End>,
+        new: &[New],
+    ) -> Vec<(End, End, String, u32)> {
+        let mut found = Vec::new();
+        // Containment among the new ones, to keep it free of circles.
+        let mut inside: Vec<(ObjectId, ObjectId)> = Vec::new();
+        let mut seen = BTreeSet::new();
+        for link in &sides.links {
+            if !seen.insert((link.from, link.to, link.kind.clone())) {
+                continue;
+            }
+            let mut pair = Vec::new();
+            for id in [link.from, link.to] {
+                if let Some(end) = ends.get(&id) {
+                    pair.push(*end);
+                    continue;
+                }
+                match store.info(id).await {
+                    Ok(info) if !info.recovery && side::is_user_kind(&info.kind) => {
+                        pair.push(End::There(id));
+                    }
+                    _ => break,
+                }
+            }
+            let [from, to] = pair[..] else { continue };
+            if !matches!(from, End::New(_)) && !matches!(to, End::New(_)) {
+                continue;
+            }
+            if link.kind == CONTAINS {
+                let container = match from {
+                    End::New(index) => new.get(index).is_some_and(|n| is_container(&n.kind)),
+                    End::There(id) => store
+                        .info(id)
+                        .await
+                        .is_ok_and(|info| is_container(&info.kind)),
+                };
+                if !container || closes_circle(&inside, link.from, link.to) {
+                    continue;
+                }
+                inside.push((link.from, link.to));
+            }
+            found.push((from, to, link.kind.clone(), link.confidence));
+        }
+        found
+    }
+
     async fn commit(
         &self,
         call: &Call,
         store: &object_store::Client,
         summary: &str,
         new: Vec<New>,
+        relations: Vec<(End, End, String, u32)>,
     ) -> Result<(Vec<ObjectId>, u64), CallError<StoreError>> {
         let texts = call.texts();
         let collection = call.arguments.object("collection");
         let transaction = store.begin(call.origin, &call.author, summary).await?;
         let transaction = transaction.into_client();
+        // What lies in a collection that comes with it stays there.
+        let held: BTreeSet<usize> = relations
+            .iter()
+            .filter_map(|(from, to, kind, _)| match (from, to) {
+                (End::New(_), End::New(to)) if kind == CONTAINS => Some(*to),
+                _ => None,
+            })
+            .collect();
         let mut ids = Vec::new();
-        for new in new {
-            let source = Property {
-                name: texts.exchange_property().into(),
-                value: Value::Text(new.source),
-            };
+        for (index, new) in new.into_iter().enumerate() {
+            let mut properties = new.properties;
+            if !new.source.is_empty() {
+                properties.push(Property {
+                    name: texts.exchange_property().into(),
+                    value: Value::Text(new.source),
+                });
+            }
             let id = match new.content {
                 Content::Inline(content) => {
                     transaction
-                        .create(new.kind, &new.name, &content, &[source])
+                        .create(&new.kind, &new.name, &content, &properties)
                         .await?
                 }
                 Content::Made(id) => {
                     transaction.set_recovery(id, false).await?;
-                    transaction.set_property(id, &source).await?;
+                    for property in &properties {
+                        transaction.set_property(id, property).await?;
+                    }
                     id
                 }
             };
             transaction.set_time(id, new.time).await?;
-            place(call, &transaction, id, collection).await?;
+            let into = collection.filter(|_| !held.contains(&index));
+            place(call, &transaction, id, into).await?;
             ids.push(id);
+        }
+        for (from, to, kind, confidence) in relations {
+            let id = |end| match end {
+                End::New(index) => ids.get(index).copied(),
+                End::There(id) => Some(id),
+            };
+            if let (Some(source), Some(target)) = (id(from), id(to)) {
+                let relation = Relation {
+                    source,
+                    target,
+                    kind,
+                    origin: call.origin,
+                    confidence,
+                    time: 0,
+                };
+                transaction.relate(&relation).await?;
+            }
         }
         let done = transaction.commit().await?;
         Ok((ids, done.undo))
@@ -545,6 +775,7 @@ impl Import {
         &self,
         call: &Call,
         new: &[New],
+        collections: usize,
         size: u64,
         double: &[String],
         left: &BTreeMap<Left, Vec<String>>,
@@ -556,6 +787,9 @@ impl Import {
             [] => {}
             [one] => sentences.push(texts.exchange_one(call.quote(&one.name), FOLDER, size)),
             all => sentences.push(texts.exchange_done(all.len() as i64, FOLDER, size)),
+        }
+        if collections > 0 {
+            sentences.push(texts.exchange_collections(collections as i64));
         }
         let name = |path: &String| call.quote(path);
         match double {
@@ -596,6 +830,32 @@ impl Import {
             false => sentences.join(" "),
         }
     }
+}
+
+/// Whether a file may be a side file of an export.
+pub fn is_side(path: &str) -> bool {
+    path.ends_with(side::ENDING)
+}
+
+/// Tags and properties of a side file as those of an object.
+fn properties(entry: &Entry) -> Vec<Property> {
+    let mut all: Vec<Property> = entry
+        .properties
+        .iter()
+        .filter(|(name, _)| name != "tags")
+        .map(|(name, value)| Property {
+            name: name.clone(),
+            value: Value::Text(value.clone()),
+        })
+        .collect();
+    if !entry.tags.is_empty() {
+        let tags = entry.tags.iter().cloned().map(Value::Text).collect();
+        all.push(Property {
+            name: "tags".into(),
+            value: Value::List(tags),
+        });
+    }
+    all
 }
 
 #[cfg(test)]

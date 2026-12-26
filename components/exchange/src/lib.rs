@@ -1,10 +1,11 @@
 //! The folder that the host shares with the machine (`contracts/exchange.sidl`),
-//! read through `virtio-9p` with 9P2000.L. There is no write side.
+//! reached through `virtio-9p` with 9P2000.L.
 //!
 //! | Module | Content |
 //! |---|---|
 //! | `p9` | the messages of the protocol, over any [`Wire`] |
 //! | `folder` | listing and reading, names and limits |
+//! | `write` | writing beside, then giving names |
 //! | `device` | the virtio queue as a [`Wire`] |
 //! | `service` | the contract |
 //!
@@ -19,6 +20,7 @@ mod device;
 mod folder;
 mod p9;
 mod service;
+mod write;
 
 use alloc::rc::Rc;
 
@@ -27,6 +29,7 @@ use synordel_rt::{Startup, error};
 
 pub use folder::{Folder, MAX_DEPTH, MAX_FILES, is_plain_name};
 pub use p9::Wire;
+pub use write::{MAX_STAGED, PART};
 
 /// Why the driver cannot go on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

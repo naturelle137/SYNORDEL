@@ -67,6 +67,11 @@ Steps, separated by new lines or `;`, `#` starts a comment:
   put-link NAME TARGET                  a symbolic link
   put-locked NAME                       a file nobody may read
   remove NAME                           removes a file of the shared folder
+  same NAME NAME                        two files of the folder hold the same bytes
+  holds NAME \"text\"                     a file of the folder holds exactly this
+  absent NAME                           nothing of this name is in the folder
+  no-leftovers                          no staged file is left in the folder
+  lock NAME | unlock NAME               a folder that nobody may write, `.` the whole
 
 The first lines of a script can change the system it runs on:
   #! only init pci display              keeps these components of the system
@@ -155,6 +160,11 @@ enum Step {
     /// Changes of the shared folder.
     Put(String, Content),
     Remove(String),
+    Same(String, String),
+    Holds(String, String),
+    Absent(String),
+    NoLeftovers,
+    Lock(String, bool),
 }
 
 /// What a file that a script puts into the shared folder holds.
@@ -531,6 +541,41 @@ impl Player<'_> {
             Step::Put(name, content) => put(self.share()?, name, content)?,
             Step::Remove(name) => fs::remove_file(self.share()?.join(name))
                 .with_context(|| format!("cannot remove {name}"))?,
+            Step::Same(one, other) => {
+                let read = |name: &str| {
+                    fs::read(self.share()?.join(name))
+                        .with_context(|| format!("cannot read {name}"))
+                };
+                let (first, second) = (read(one)?, read(other)?);
+                ensure!(
+                    first == second,
+                    "{one} ({} bytes) and {other} ({} bytes) differ",
+                    first.len(),
+                    second.len()
+                );
+            }
+            Step::Holds(name, text) => {
+                let found = fs::read(self.share()?.join(name))
+                    .with_context(|| format!("cannot read {name}"))?;
+                ensure!(
+                    found == text.as_bytes(),
+                    "{name} holds {:?}",
+                    String::from_utf8_lossy(&found)
+                );
+            }
+            Step::Absent(name) => ensure!(
+                self.share()?.join(name).symlink_metadata().is_err(),
+                "{name} is there"
+            ),
+            Step::NoLeftovers => {
+                let found = leftovers(self.share()?)?;
+                ensure!(found.is_empty(), "staged files are left: {found:?}");
+            }
+            Step::Lock(name, locked) => {
+                let mode = if *locked { 0o555 } else { 0o755 };
+                fs::set_permissions(self.share()?.join(name), fs::Permissions::from_mode(mode))
+                    .with_context(|| format!("cannot lock {name}"))?;
+            }
         }
         Ok(())
     }
@@ -726,6 +771,8 @@ pub fn wants_share(script: &str) -> bool {
 /// An empty folder for the machine of a script.
 pub fn new_share(path: &Path) -> Result<PathBuf> {
     if path.exists() {
+        // A script that failed may have left the folder locked.
+        fs::set_permissions(path, fs::Permissions::from_mode(0o755))?;
         fs::remove_dir_all(path)?;
     }
     fs::create_dir_all(path)?;
@@ -764,6 +811,24 @@ fn put(share: &Path, name: &str, content: &Content) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// Files the export has staged and neither named nor removed.
+fn leftovers(folder: &Path) -> Result<Vec<PathBuf>> {
+    let mut found = Vec::new();
+    for entry in fs::read_dir(folder)? {
+        let entry = entry?;
+        if entry.file_type()?.is_dir() {
+            found.append(&mut leftovers(&entry.path())?);
+        } else if entry
+            .file_name()
+            .to_string_lossy()
+            .starts_with(".synordel-part-")
+        {
+            found.push(entry.path());
+        }
+    }
+    Ok(found)
 }
 
 /// Splits a script into (source text, step).
@@ -869,6 +934,12 @@ fn step(words: &[String]) -> Result<Step> {
         ["put-link", name, target] => Step::Put(name.to_owned(), Content::Link(target.to_owned())),
         ["put-locked", name] => Step::Put(name.to_owned(), Content::Locked),
         ["remove", name] => Step::Remove(name.to_owned()),
+        ["same", one, other] => Step::Same(one.to_owned(), other.to_owned()),
+        ["holds", name, text] => Step::Holds(name.to_owned(), text.to_owned()),
+        ["absent", name] => Step::Absent(name.to_owned()),
+        ["no-leftovers"] => Step::NoLeftovers,
+        ["lock", name] => Step::Lock(name.to_owned(), true),
+        ["unlock", name] => Step::Lock(name.to_owned(), false),
         ["layout", "de"] => Step::Layout(Layout::De),
         ["layout", "us"] => Step::Layout(Layout::Us),
         ["move", x, y] => Step::Move(point(x, y)?),

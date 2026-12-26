@@ -50,6 +50,9 @@ const MOST_LINES: usize = 200;
 const MAX_TEXT: u64 = 1 << 20;
 /// Drop target for Recovery. Numbers of objects are random, this one is not.
 pub const RECOVERY_TARGET: u64 = 1;
+/// Drop targets for the folder of the PC, and for files dragged out of it.
+pub const EXPORT_TARGET: u64 = 2;
+pub const IMPORT_TARGET: u64 = 3;
 /// Results with an excerpt in the picker of objects.
 const PICKED: usize = 200;
 
@@ -100,6 +103,8 @@ pub enum Message {
     Folder(Rc<Listing>),
     ReadFolder,
     SelectFiles(Selection),
+    /// The button went down on a file of the folder.
+    PressFile(usize, Modifiers),
     /// The chosen files of the folder, or all of them.
     Import,
     ImportFile(usize),
@@ -191,6 +196,8 @@ pub enum After {
     Offer,
     /// Puts what was made into this context, and opens it.
     Gather(ObjectId),
+    /// Puts what an import has brought into this context.
+    Into(ObjectId),
 }
 
 /// Why an object is chosen from a list.
@@ -491,6 +498,32 @@ impl ObjectSpace {
         }
         let call = Call::new("exchange.import", [exchange::chosen_files(paths)]);
         self.run(call, After::Offer)
+    }
+
+    /// Files of the folder were dragged onto a place of the sidebar.
+    fn import_onto(&mut self, target: u64) -> Task<Message> {
+        let files = self
+            .outside
+            .chosen()
+            .filter(|f| exchange::can_be_imported(f));
+        let paths: Vec<String> = files.map(|file| file.path.clone()).collect();
+        if paths.is_empty() || target == RECOVERY_TARGET || target == EXPORT_TARGET {
+            return Task::none();
+        }
+        let library = self.library.clone().unwrap_or_default();
+        let found = library.members.keys().find(|id| key(id) == target);
+        let container = found.and_then(|id| library.get(id));
+        let mut arguments = Vec::from([exchange::chosen_files(paths)]);
+        let after = match container {
+            Some(info) if info.kind == COLLECTION => {
+                arguments.push(property("collection", Value::Object(info.id)));
+                After::Offer
+            }
+            Some(info) => After::Into(info.id),
+            None if target == IMPORT_TARGET => After::Offer,
+            None => return Task::none(),
+        };
+        self.run(Call::new("exchange.import", arguments), after)
     }
 
     /// Opens an object: a collection here, everything else in its application.
@@ -834,6 +867,9 @@ impl ObjectSpace {
                         task = self.gather(context, Vec::from([*id]), true, "").and(open);
                     }
                     (Some(id), After::Select) => task = Task::message(Message::Choose(*id)),
+                    (_, After::Into(context)) if !found.is_empty() => {
+                        task = self.gather(context, found.clone(), true, "");
+                    }
                     _ => {}
                 }
                 if *quiet || summary.is_empty() {
@@ -907,12 +943,19 @@ impl ObjectSpace {
     }
 
     fn drop_on(&mut self, target: u64, cx: &Cx) -> Task<Message> {
+        if self.place == Place::Exchange && !self.is_searching() {
+            return self.import_onto(target);
+        }
         let ids = self.selected_ids();
         if ids.is_empty() {
             return Task::none();
         }
         if target == RECOVERY_TARGET {
             return self.update(Message::Discard, cx);
+        }
+        if target == EXPORT_TARGET {
+            let call = Call::new("exchange.export", [objects(&ids)]);
+            return self.run(call, After::Nothing);
         }
         let library = self.library.clone().unwrap_or_default();
         let found = library.members.keys().find(|id| key(id) == target);
@@ -1224,6 +1267,9 @@ impl ObjectSpace {
                 }
             }
             Message::SelectFiles(selection) => self.outside.selection = selection,
+            Message::PressFile(index, modifiers) => {
+                self.outside.selection = pressed(&self.outside.selection, index, modifiers);
+            }
             Message::Import => {
                 let files = self.outside.importable();
                 let paths = files.into_iter().map(|file| file.path.clone()).collect();
@@ -1289,18 +1335,13 @@ impl ObjectSpace {
                 return self.after_selection();
             }
             Message::Press(index, modifiers) => {
-                let mut selection = self.selection.clone();
-                if modifiers.shift {
-                    selection.extend_to(index);
-                } else if modifiers.control {
-                    selection.toggle(index);
-                } else if selection.contains(index) {
-                    // Several may be dragged.
-                    selection.set_caret(index);
-                } else {
-                    selection = Selection::single(index);
-                }
+                let selection = pressed(&self.selection, index, modifiers);
                 return self.react(Message::Select(selection), cx);
+            }
+            Message::Click(index) if self.place == Place::Exchange && !self.is_searching() => {
+                if self.outside.selection.len() > 1 {
+                    self.outside.selection = Selection::single(index);
+                }
             }
             Message::Click(index) => {
                 if self.selection.len() > 1 {
@@ -1682,6 +1723,22 @@ impl ObjectSpace {
 }
 
 /// Every object once, in the same order.
+/// The selection after the button went down on a row that can be dragged.
+fn pressed(before: &Selection, index: usize, modifiers: Modifiers) -> Selection {
+    let mut selection = before.clone();
+    if modifiers.shift {
+        selection.extend_to(index);
+    } else if modifiers.control {
+        selection.toggle(index);
+    } else if selection.contains(index) {
+        // Several may be dragged.
+        selection.set_caret(index);
+    } else {
+        selection = Selection::single(index);
+    }
+    selection
+}
+
 pub(crate) fn unique(ids: impl IntoIterator<Item = ObjectId>) -> Vec<ObjectId> {
     let mut seen = BTreeSet::new();
     ids.into_iter().filter(|id| seen.insert(*id)).collect()
