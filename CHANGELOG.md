@@ -5,6 +5,9 @@ publishes it as release notes. Only what a user notices.
 
 ## Unreleased
 
+- "Offene Aufgaben" in the object space lists the open tasks of all notes, also
+  only those of the current context. Tick them there, by a goal ("hake Rosmarin
+  ab") or in the console; if several fit, Synordel asks which one.
 - Type `@` in a note and choose an object: the note is linked with it. The link
   opens it (click or Alt+Enter) and follows when it is renamed, and every note
   lists under "Mentioned in" what refers to it. A note learns only about the
