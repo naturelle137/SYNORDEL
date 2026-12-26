@@ -10,8 +10,10 @@ description = "What applications that show objects share: contents, versions, se
 testing = ["dep:synordel-teststore", "dep:synordel-actions", "dep:synordel-settings", "synordel-appkit/testing"]
 
 [dependencies]
+synordel-action-kit.workspace = true
 synordel-actions = { path = "../../components/actions", optional = true }
 synordel-appkit.workspace = true
+synordel-contracts.workspace = true
 synordel-i18n.workspace = true
 synordel-idl.workspace = true
 synordel-rt.workspace = true

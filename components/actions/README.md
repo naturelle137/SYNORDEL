@@ -74,6 +74,23 @@ files are staged before any gets its name. No undo: files stay on the host.
 System objects, console objects and Recovery are left out. Largest object 128
 MiB, most 4096 per call.
 
+## Tasks
+
+A task is a line of a note, `- [ ] like this` (`lib/actions`, `tasks`: the one
+reading of them and an index derived from the notes; nothing is stored).
+
+| Action | |
+|---|---|
+| `task.find` | rows of `[note, line, words]` of what is open; at most 200 rows and 24 KiB of words |
+| `task.tick` | sets the sign of one line as a new version of the note, the draft included; `done` = false opens it again |
+| `task.open` | the note at the line (launch argument `line`) |
+
+`task.tick` never guesses. With `note` and `line` the line must still have the
+words (or be the only one that has them). By words alone, one task must have all
+of them; several, or only parts of words, answer with rows to choose from and
+change nothing. Its undo is the opposite tick, not the token of the store, so
+what was written since stays.
+
 ## Undo and log
 
 Each reversible action is one transaction of the store; its token is part of

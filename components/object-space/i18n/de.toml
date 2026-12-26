@@ -33,6 +33,7 @@ panel = "Details"
 show = "Zeigen"
 
 [place]
+tasks = "Offene Aufgaben"
 exchange = "Austauschordner"
 all = "Alle Objekte"
 recent = "Zuletzt geändert"
@@ -230,3 +231,10 @@ empty = "Der Ordner ist leer"
 empty_hint = "Was du auf dem PC in den Ordner Synordel-Austausch legst, erscheint hier von selbst."
 failed = "Der Austauschordner antwortet nicht"
 failed_hint = "Er wird weiter versucht. Die Objekte in Synordel sind davon nicht betroffen."
+
+[tasks]
+none = "Nichts offen."
+none_in = "In „{name}“ ist nichts offen."
+count = { one = "{count} Aufgabe", other = "{count} Aufgaben" }
+all = "Überall"
+tick = "{task} abhaken"

@@ -32,6 +32,7 @@ use crate::act::{self, Call, Done, Undo, objects, property, text};
 use crate::exchange::{self, Listing, Outside};
 use crate::library::{COLLECTION, CONTAINS, CONTEXT, Changed, Library, follow, is_container};
 use crate::place::{COLUMNS, Column, LOOKS, Look, Place, order};
+use crate::tasks::Tasks;
 use crate::texts::Texts;
 use crate::view;
 
@@ -90,6 +91,14 @@ pub enum Message {
     Start(ObjectId),
 
     Go(Place),
+    /// The open tasks of the notes are up to date.
+    TasksRead,
+    /// Only those of the current context.
+    TaskScope(bool),
+    SelectTask(Selection),
+    TickTask(usize),
+    /// The note of a row, at its line.
+    OpenTask(usize),
     /// What the folder of the host holds now.
     Folder(Rc<Listing>),
     ReadFolder,
@@ -236,6 +245,7 @@ pub struct ObjectSpace {
     pub(crate) medium: Option<Rc<Medium>>,
     pub(crate) descriptors: ActionList,
     pub(crate) outside: Outside,
+    pub(crate) tasks: Tasks,
 
     pub(crate) place: Place,
     past: Vec<Place>,
@@ -291,6 +301,7 @@ impl ObjectSpace {
             medium: None,
             descriptors: ActionList::default(),
             outside: Outside::new(kit.startup().service("exchange")),
+            tasks: Tasks::default(),
             place: Place::All,
             past: Vec::new(),
             future: Vec::new(),
@@ -433,10 +444,15 @@ impl ObjectSpace {
             _ => None,
         };
         self.outside.selection = Selection::none();
+        self.tasks.selection = Selection::none();
         self.arrange_rows();
         let folder = match place {
             Place::Exchange => self.read_folder(),
             _ => Task::cancel("folder"),
+        };
+        let folder = match place {
+            Place::Tasks => folder.and(self.read_tasks()).and(Task::focus("center")),
+            _ => folder,
         };
         folder.and(self.after_selection()).and(self.load_lines())
     }
@@ -450,6 +466,24 @@ impl ObjectSpace {
             self.future.clear();
         }
         self.enter(place)
+    }
+
+    /// Reads the notes that are new or have changed.
+    fn read_tasks(&mut self) -> Task<Message> {
+        let Some(library) = self.library.clone() else {
+            return Task::none();
+        };
+        // What is gone or ticked in the meantime shows at once.
+        self.tasks.arrange(&library);
+        let (link, index) = (self.store.clone(), self.tasks.index.clone());
+        let read = async move {
+            if let Some(store) = link.client().await {
+                let notes = crate::tasks::notes(&library);
+                index.keep(notes.clone());
+                index.update(&store, notes, "object-space").await;
+            }
+        };
+        Task::perform(read, |()| Message::TasksRead).keyed("tasks")
     }
 
     fn read_folder(&self) -> Task<Message> {
@@ -716,6 +750,9 @@ impl ObjectSpace {
         }
         if let Some(Question::Picker(_)) = &self.question {
             self.pick();
+        }
+        if self.place == Place::Tasks {
+            task = task.and(self.read_tasks());
         }
         task.and(self.load_lines())
     }
@@ -1186,6 +1223,38 @@ impl ObjectSpace {
             }
 
             Message::Go(place) => return self.go(place),
+            Message::TasksRead => {
+                if let Some(library) = self.library.clone() {
+                    self.tasks.arrange(&library);
+                    self.tasks.read = true;
+                }
+            }
+            Message::TaskScope(only) => {
+                self.tasks.only_context = only;
+                if let Some(library) = self.library.clone() {
+                    self.tasks.arrange(&library);
+                }
+            }
+            Message::SelectTask(selection) => self.tasks.selection = selection,
+            Message::TickTask(row) => {
+                if let Some((note, task)) = self.tasks.task(row) {
+                    let arguments = [
+                        property("note", Value::Object(note)),
+                        property("line", Value::Int(task.line.into())),
+                        text("text", &task.text),
+                    ];
+                    return self.run(Call::new("task.tick", arguments), After::Nothing);
+                }
+            }
+            Message::OpenTask(row) => {
+                if let Some((note, line)) = self.tasks.target(row) {
+                    let arguments = [
+                        property("note", Value::Object(note)),
+                        property("line", Value::Int(line.into())),
+                    ];
+                    return self.run(Call::new("task.open", arguments), After::Nothing);
+                }
+            }
             Message::Folder(listing) => {
                 if self.place == Place::Exchange {
                     self.outside.show((*listing).clone());

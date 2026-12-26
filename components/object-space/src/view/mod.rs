@@ -5,6 +5,7 @@ mod details;
 mod exchange;
 mod questions;
 mod sidebar;
+mod tasks;
 mod words;
 
 use alloc::format;
@@ -37,9 +38,9 @@ const FIND: Shortcut = Shortcut::ctrl('f');
 const NOTE: Shortcut = Shortcut::ctrl('n');
 const NEW_COLLECTION: Shortcut = Shortcut::ctrl('n').with_shift();
 
-/// Files of the folder have no details.
+/// Places that show no objects have no looks and no details.
 fn is_outside(space: &ObjectSpace) -> bool {
-    space.place == Place::Exchange && !space.is_searching()
+    matches!(space.place, Place::Exchange | Place::Tasks) && !space.is_searching()
 }
 
 fn has_panel(space: &ObjectSpace) -> bool {
@@ -76,7 +77,7 @@ pub fn view(space: &ObjectSpace, cx: &Cx) -> Element<Message> {
                 .push(sidebar::view(space, cx).width(SIDEBAR).fill_height())
                 .push(vertical_divider());
         }
-        let middle = match is_outside(space) {
+        let middle = match space.place == Place::Exchange && !space.is_searching() {
             true => exchange::view(space, cx),
             false => col![heading(space, cx)]
                 .push_some(warning(space, cx))
@@ -225,6 +226,9 @@ fn heading(space: &ObjectSpace, cx: &Cx) -> Element<Message> {
             .gap(8)
             .padding_xy(16, 10)
             .min_height(52);
+    }
+    if space.place == Place::Tasks {
+        return tasks::heading(space, cx);
     }
     let name = place_name(space, space.place, cx.locale);
     let count = space.rows.len() as i64;

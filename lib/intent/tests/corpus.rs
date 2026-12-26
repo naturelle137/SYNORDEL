@@ -10,6 +10,8 @@ use synordel_interpreter::{COLLECTION, Missing, Misunderstanding, Proposal, item
 const GERMAN: &str = include_str!("corpus/german.txt");
 const ENGLISH: &str = include_str!("corpus/english.txt");
 const FRESH: &str = include_str!("corpus/fresh.txt");
+const TASKS_DE: &str = include_str!("corpus/tasks-de.txt");
+const TASKS_EN: &str = include_str!("corpus/tasks-en.txt");
 const GERMAN_COLLECTIONS: &str = include_str!("corpus/collections-de.txt");
 const ENGLISH_COLLECTIONS: &str = include_str!("corpus/collections-en.txt");
 const GERMAN_CONDITIONS: &str = include_str!("corpus/conditions-de.txt");
@@ -44,6 +46,20 @@ const MORE: &[Row] = &[
         "Koffer für Rom",
     ),
     ("-Altes Projekt", "system/context", 40.0, 30.0, "", "", ""),
+];
+
+/// Notes with tasks, as a new system has them.
+const TASK_NOTES: &[Row] = &[
+    ("Einkaufsliste Balkon", "text/note", 2.0, 2.0, "", "", ""),
+    (
+        "Shopping list for the balcony",
+        "text/note",
+        2.0,
+        2.0,
+        "",
+        "",
+        "",
+    ),
 ];
 
 struct Case {
@@ -210,6 +226,12 @@ fn report_in(name: &str, source: &str, language: &str, more: &[Row], least: f64)
         "{name}: {:.1} % is too little",
         share * 100.0
     );
+}
+
+#[test]
+fn tasks() {
+    report_in("Tasks", TASKS_DE, "de-DE", TASK_NOTES, 1.0);
+    report_in("Tasks in English", TASKS_EN, "en-US", TASK_NOTES, 1.0);
 }
 
 #[test]

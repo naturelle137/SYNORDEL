@@ -5,7 +5,7 @@
 //! | Module | Content |
 //! |---|---|
 //! | `catalogue` | descriptors and phrases of the system's own actions |
-//! | `objects`, `system`, `import`, `export` | carry them out |
+//! | `objects`, `system`, `import`, `export`, `tasks` | carry them out |
 //! | `side`, `restore` | the side file of an export, and what an import takes from it |
 //! | `registry` | actions of other components |
 //! | `mandate`, `policy` | who may do what |
@@ -32,6 +32,7 @@ mod restore;
 mod service;
 mod side;
 mod system;
+mod tasks;
 mod undo;
 
 use core::time::Duration;

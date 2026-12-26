@@ -115,7 +115,7 @@ pub async fn call(link: &Link<Actions>, call: Call, locale: Locale) -> Done {
                 },
                 made,
                 found,
-                quiet: call.action == "object.open",
+                quiet: matches!(call.action.as_str(), "object.open" | "task.open"),
             }
         }
         // The user has just said no, and knows it.

@@ -33,6 +33,7 @@ panel = "Details"
 show = "Show"
 
 [place]
+tasks = "Open tasks"
 exchange = "Exchange folder"
 all = "All objects"
 recent = "Recently changed"
@@ -230,3 +231,10 @@ empty = "The folder is empty"
 empty_hint = "What you put into the folder Synordel-Austausch on the PC appears here by itself."
 failed = "The exchange folder does not answer"
 failed_hint = "It is tried again. The objects in Synordel are not affected."
+
+[tasks]
+none = "Nothing left to do."
+none_in = "Nothing left to do in “{name}”."
+count = { one = "{count} task", other = "{count} tasks" }
+all = "Everywhere"
+tick = "Tick off {task}"

@@ -40,6 +40,7 @@ mod failure;
 mod locale;
 mod provider;
 mod sentence;
+pub mod tasks;
 
 synordel_i18n::catalogue!(pub Texts, "i18n");
 

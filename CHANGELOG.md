@@ -1,15 +1,12 @@
 # Changelog
 
+<!-- A change does not edit this file: its lines go into changelog.d/<issue>.md. -->
+
 One section for each release, newest first; `.github/workflows/release.yml`
 publishes it as release notes. Only what a user notices.
 
 ## Unreleased
 
-- Take your things with you: "Export" in the object space, dragging onto the
-  exchange folder, or "exportiere die Sammlung Urlaub" writes ordinary files into
-  `Synordel-Austausch`; notes become Markdown, a collection becomes a folder.
-  Tags and relations go into one readable file beside them and come back when you
-  import again. Nothing on your PC is replaced without asking.
 - The desktop follows the size of its window: resize or maximise the window of
   the virtual machine, or go full screen, and Synordel fills it, sharp at every
   size. Windows stay within reach when it gets smaller and go back to their
