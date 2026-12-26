@@ -188,7 +188,10 @@ fn parts(dir: &Path) -> Result<Vec<(PathBuf, String)>> {
     let mut parts = Vec::new();
     for entry in std::fs::read_dir(dir).with_context(cannot)? {
         let path = entry.with_context(cannot)?.path();
-        if path.extension().is_some_and(|extension| extension == "toml") {
+        if path
+            .extension()
+            .is_some_and(|extension| extension == "toml")
+        {
             let text = std::fs::read_to_string(&path)
                 .with_context(|| format!("cannot read {}", path.display()))?;
             parts.push((path, text));
@@ -712,7 +715,13 @@ mod tests {
             ("component/storage".to_owned(), vec![1]),
             ("component/note".to_owned(), vec![2]),
         ]);
-        let bytes = compile(&text, &found, &paths::root(), &mut contents, Manifest::default());
+        let bytes = compile(
+            &text,
+            &found,
+            &paths::root(),
+            &mut contents,
+            Manifest::default(),
+        );
         let manifest: Manifest = wire::from_bytes(&bytes.unwrap()).unwrap();
         let ids: Vec<&str> = manifest.components.iter().map(|c| &*c.id).collect();
         assert_eq!(ids, ["storage", "note", "a", "b"]);
@@ -720,8 +729,17 @@ mod tests {
         // A part holds components only.
         found[0].1 = format!("version = \"1.0.0\"\n{}", tester("a"));
         let mut contents = Contents::from([("component/note".to_owned(), vec![2])]);
-        let error = compile(GOOD, &found, &paths::root(), &mut contents, Manifest::default());
+        let error = compile(
+            GOOD,
+            &found,
+            &paths::root(),
+            &mut contents,
+            Manifest::default(),
+        );
         let error = format!("{:#}", error.unwrap_err());
-        assert!(error.contains("a.toml") && error.contains("version"), "{error}");
+        assert!(
+            error.contains("a.toml") && error.contains("version"),
+            "{error}"
+        );
     }
 }
