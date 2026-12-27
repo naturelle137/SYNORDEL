@@ -366,6 +366,44 @@ enum Label {
     RightOf(i32, i32),
 }
 
+/// Where a name of this size stands: at its place if no tile and no other
+/// name is there, else somewhere else along the line. `None` if there is no
+/// free place.
+fn name_plate(way: &Way, (w, h): (i32, i32), gap: i32, taken: &[Rect]) -> Option<Rect> {
+    let wanted = match way.label {
+        Label::On(x, y) => Rect::new(x - w / 2, y - h / 2, w, h),
+        Label::RightOf(x, y) => Rect::new(x + gap, y - h / 2, w, h),
+        Label::LeftOf(x, y) => Rect::new(x - gap - w, y - h / 2, w, h),
+    };
+    let free = |plate: &Rect| !taken.iter().any(|other| other.intersects(plate));
+    if free(&wanted) {
+        return Some(wanted);
+    }
+    let length = |pair: &&[(f32, f32)]| {
+        ((pair[1].0 - pair[0].0).abs() + (pair[1].1 - pair[0].1).abs()) as i32
+    };
+    let mut pieces: Vec<&[(f32, f32)]> = way.points.windows(2).collect();
+    pieces.sort_by_key(|pair| core::cmp::Reverse(length(pair)));
+    let along = pieces.iter().flat_map(|pair| {
+        [4, 2, 6, 1, 3, 5, 7].map(|eighth| {
+            let at = |a: f32, b: f32| (a + (b - a) * eighth as f32 / 8.0) as i32;
+            (at(pair[0].0, pair[1].0), at(pair[0].1, pair[1].1))
+        })
+    });
+    // On the line, else beside it.
+    let beside = |(x, y): (i32, i32)| {
+        [
+            (x - w / 2, y - h / 2),
+            (x - w / 2, y - h - gap),
+            (x - w / 2, y + gap),
+            (x + gap, y - h / 2),
+            (x - gap - w, y - h / 2),
+        ]
+    };
+    let mut places = along.flat_map(beside).map(|(x, y)| Rect::new(x, y, w, h));
+    places.find(free)
+}
+
 /// How a line runs from one tile to another.
 #[derive(Clone, Debug, PartialEq)]
 struct Way {
@@ -855,7 +893,18 @@ impl<M: Clone + 'static> Plane<M> {
             .current
             .filter(known)
             .or_else(|| self.selected.first().copied().filter(known));
+        // The keys are with the plane again, not with something in a tile.
+        if arrow.is_some() || key.key() == Key::Escape {
+            cx.request_focus();
+        }
         match (arrow, key.key()) {
+            (_, Key::Space) if !key.modifiers.control => {
+                let at = self.places.iter().position(|p| Some(p.id) == current);
+                let child = at.and_then(|at| children.get(at));
+                if !child.is_some_and(|child| cx.focus_within(child)) {
+                    return;
+                }
+            }
             (Some((dx, dy)), _)
                 if key.modifiers.control && key.modifiers.shift && self.on_resize.is_some() =>
             {
@@ -1026,26 +1075,41 @@ impl<M: Clone + 'static> Widget<M> for Plane<M> {
             let end = Point::new(way.end.0 as f32, way.end.1 as f32);
             cx.diamond(end, measures.mark as f32, cx.color(tone));
             if !edge.label.is_empty() {
-                labels.push((edge.label.as_str(), way.label, active));
+                labels.push((edge.label.as_str(), way, active));
             }
         }
-        for (label, place, active) in labels {
+        let mut taken: Vec<Rect> = self
+            .places
+            .iter()
+            .map(|p| self.rect(p, state, scale))
+            .collect();
+        // Those without a free place go above the tiles, to be read at all.
+        let mut above = Vec::new();
+        for (label, way, active) in labels {
             let style = cx.style(TextRole::Small);
             let layout = cx.text(label, &style, &LayoutOptions::label(cx.px(160) as f32));
-            let (w, h) = (layout.width() + cx.px(8), layout.height());
-            let (x, y) = match place {
-                Label::On(x, y) => (x - w / 2, y),
-                Label::RightOf(x, y) => (x + cx.px(4), y),
-                Label::LeftOf(x, y) => (x - cx.px(4) - w, y),
-            };
-            let plate = Rect::new(x, y - h / 2, w, h);
-            cx.fill(plate, cx.color(self.ground));
+            let size = (layout.width() + cx.px(8), layout.height());
             let tone = if active {
                 Tone::AccentText
             } else {
                 Tone::TextSecondary
             };
-            cx.draw_text(&layout, plate.x + cx.px(4), plate.y, cx.color(tone));
+            match name_plate(&way, size, cx.px(4), &taken) {
+                Some(plate) => {
+                    taken.push(plate);
+                    cx.fill(plate, cx.color(self.ground));
+                    cx.draw_text(&layout, plate.x + cx.px(4), plate.y, cx.color(tone));
+                }
+                None => {
+                    let (x, y) = match way.label {
+                        Label::On(x, y) => (x - size.0 / 2, y),
+                        Label::RightOf(x, y) => (x + cx.px(4), y),
+                        Label::LeftOf(x, y) => (x - cx.px(4) - size.0, y),
+                    };
+                    let plate = Rect::new(x, y - size.1 / 2, size.0, size.1);
+                    above.push((layout, plate, tone));
+                }
+            }
         }
         let cut = Chamfer::control(cx.px(size::CUT));
         // Moved tiles are in front of the others.
@@ -1076,6 +1140,10 @@ impl<M: Clone + 'static> Widget<M> for Plane<M> {
                     cx.shape(rect.inset(-reach), ring, Color::TRANSPARENT, Some(color));
                 }
             }
+        }
+        for (layout, plate, tone) in above {
+            cx.fill(plate, cx.color(self.ground));
+            cx.draw_text(&layout, plate.x + cx.px(4), plate.y, cx.color(tone));
         }
         if let Action::Framing { x, y } = state.action {
             let frame = frame((x, y), state.pointer);
@@ -1160,6 +1228,8 @@ impl<M: Clone + 'static> Widget<M> for Plane<M> {
                     PointerAction::Down(button @ (Button::Left | Button::Right), clicks) => {
                         let several = p.modifiers.control || p.modifiers.shift;
                         state.current = over;
+                        // The press may be inside something in a tile.
+                        cx.request_focus();
                         let mut only = None;
                         match over {
                             Some(id) if several && button == Button::Left => {
@@ -1396,6 +1466,39 @@ mod tests {
             for pair in way.points.windows(2) {
                 let hit = others.iter().any(|r| cuts(pair[0], pair[1], *r));
                 assert!(!hit, "{x} {y} {way:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn names_keep_clear_of_tiles() {
+        let measures = Measures {
+            mark: 4,
+            stub: 12,
+            margin: 14,
+            corner: 10,
+            enough: 48,
+        };
+        // Tiles of different sizes, close and far, in every direction.
+        let a = Rect::new(0, 0, 320, 320);
+        for (x, y, w, h) in (-3..4)
+            .flat_map(|x| (-3..4).map(move |y| (x * 250, y * 230)))
+            .map(|(x, y)| (x, y, 240, 56))
+            .chain([(344, 0, 480, 360), (0, 344, 96, 56)])
+        {
+            let b = Rect::new(x, y, w, h);
+            if b.intersects(&a.inset(-8)) {
+                continue;
+            }
+            let way = way(a, b, &[], measures);
+            if let Some(plate) = name_plate(&way, (120, 16), 4, &[a, b]) {
+                assert!(!plate.intersects(&a) && !plate.intersects(&b), "{x} {y}");
+                // And the next name does not lie on it.
+                let next = name_plate(&way, (120, 16), 4, &[a, b, plate]);
+                assert!(next.is_none_or(|next| !next.intersects(&plate)));
+            } else {
+                // Only where the tiles leave no room between them.
+                assert!(a.inset(-120).intersects(&b), "{x} {y}");
             }
         }
     }

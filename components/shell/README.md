@@ -41,6 +41,14 @@ property `draft` is applied if it belongs to the head. Pictures: decoded at the
 size shown by `decoder-png`, 12 Mpx for all. Members of a collection: asked
 again after every change of the store.
 
+A box of a task on a tile calls `task.tick` with note, line and words; the
+action refuses if the line has changed.
+
+## Arranging
+
+`src/arrange.rs`. "Aufräumen" and the first contexts of a new system share it;
+contexts that exist are never arranged by themselves.
+
 ## The menu of the plane
 
 The plane lies below all windows, so its menu opens on the overlay layer

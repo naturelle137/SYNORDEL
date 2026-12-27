@@ -64,7 +64,7 @@ pub enum Underline {
 }
 
 /// Side of the box of a task, logical.
-const BOX: i32 = 14;
+pub(super) const BOX: i32 = 14;
 
 pub struct EditorView<M> {
     buffer: TextBuffer,
