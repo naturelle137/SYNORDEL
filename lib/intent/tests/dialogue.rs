@@ -398,6 +398,16 @@ fn a_change_is_cut_down_or_taken_back() {
 }
 
 #[test]
+fn an_object_named_again_is_not_only_referred_to() {
+    let mut talk = Talk::new("de");
+    let goal = "markiere Pflanzplan mit wichtig";
+    let alone = talk.plan(talk.say(goal));
+    talk.carried_out(&alone, 1);
+    let again = talk.plan(talk.say(goal));
+    assert_eq!(again.confidence, alone.confidence);
+}
+
+#[test]
 fn what_cannot_be_taken_back_is_said() {
     let mut talk = Talk::new("de-DE");
     moved(&mut talk);

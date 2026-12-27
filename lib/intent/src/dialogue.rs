@@ -975,18 +975,39 @@ pub async fn converse(
                 ..Given::default()
             };
             match understand(interpreter, knowledge, goal, &given).await {
-                Turn::Plans(plans) => Turn::Plans(shown_first(plans, &given.last)),
+                // A goal that means the same without the last result named
+                // its objects itself.
+                Turn::Plans(plans) if changes(&plans, &given.last) => {
+                    match understand(interpreter, knowledge, goal, &Given::default()).await {
+                        Turn::Plans(alone) if same_steps(&alone, &plans) => Turn::Plans(alone),
+                        _ => Turn::Plans(shown_first(plans, &given.last)),
+                    }
+                }
                 turn => turn,
             }
         }
     }
 }
 
+/// Whether the plan changes one of these objects.
+fn touches(plan: &Proposal, objects: &[ObjectId]) -> bool {
+    plan.max_effect() != Effect::Observe && objects_of(plan).iter().any(|id| objects.contains(id))
+}
+
+fn changes(plans: &[Proposal], objects: &[ObjectId]) -> bool {
+    plans.iter().any(|plan| touches(plan, objects))
+}
+
+fn same_steps(one: &[Proposal], other: &[Proposal]) -> bool {
+    one.iter()
+        .map(|plan| &plan.steps)
+        .eq(other.iter().map(|plan| &plan.steps))
+}
+
 /// Plans that change what was only referred to are shown before they run.
 fn shown_first(mut plans: Vec<Proposal>, last: &[ObjectId]) -> Vec<Proposal> {
     for plan in &mut plans {
-        let refers = objects_of(plan).iter().any(|id| last.contains(id));
-        if refers && plan.max_effect() != Effect::Observe {
+        if touches(plan, last) {
             plan.confidence = plan.confidence.min(SHOWN);
         }
     }
