@@ -65,6 +65,11 @@ sentence; the objects are listed on request (`Intent.objects`). The steps
 that is open already. The last 50 goals are in an object of kind
 `system/goals`.
 
+An unclear goal comes back as a question (`Intent.converse`): the line empties
+for the answer, the candidates are below. The shell tells the service when it
+carried out a step itself (`done`) and when another context is shown
+(`moved_on`).
+
 ## Actions for others
 
 `context.create`, `.open`, `.close`, `.show`, `.hide`, `desktop.overview` and

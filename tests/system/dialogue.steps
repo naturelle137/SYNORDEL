@@ -1,0 +1,143 @@
+# Goals ask back and follow up (issue 24): a question with candidates, answered
+# in words and by keys, Escape without effect, the next goal about the last
+# result, taken back, and not after a change of context.
+wait-line "synordel: desktop ready" 60s
+settle
+key esc
+settle
+
+# ---- two notes of one name and a collection
+key ctrl+space
+wait 300ms
+type "Notiz Skizze: Ein Solarofen aus Karton"
+wait 300ms
+key enter
+wait 2500ms
+key ctrl+space
+wait 300ms
+type "Notiz Skizze: Ein Drachen aus Papier"
+wait 300ms
+key enter
+wait 2500ms
+key ctrl+space
+wait 300ms
+type "Erstelle eine Sammlung Kiste"
+wait 500ms
+key enter
+wait 2500ms
+count "synordel_intent::service: 1 steps done" 3
+
+# ---- which one: answered in words
+key ctrl+space
+wait 300ms
+type "Öffne Skizze"
+wait 500ms
+key enter
+wait 2000ms
+screenshot 01-which
+type "die ältere"
+wait 500ms
+key enter
+wait 2500ms
+screenshot 02-answered
+
+# ---- "and now": shown before it changes anything
+key ctrl+space
+wait 300ms
+type "und jetzt in die Sammlung Kiste"
+wait 500ms
+key enter
+wait 2000ms
+screenshot 03-follow-up
+count "synordel_intent::service: 1 steps done" 3
+key enter
+wait 2500ms
+count "synordel_intent::service: 1 steps done" 4
+
+# ---- never mind: taken back at once
+key ctrl+space
+wait 300ms
+type "doch nicht"
+wait 500ms
+key enter
+wait 2500ms
+screenshot 04-taken-back
+
+# ---- a name is asked for; Escape ends it without effect
+key ctrl+space
+wait 300ms
+type "Erstelle eine Sammlung"
+wait 500ms
+key enter
+wait 2000ms
+screenshot 05-what-name
+type "Fundus"
+wait 300ms
+key esc
+wait 1500ms
+count "synordel_intent::service: 1 steps done" 4
+key ctrl+space
+wait 300ms
+type "Erstelle eine Sammlung"
+wait 500ms
+key enter
+wait 2000ms
+type "Balkon"
+wait 300ms
+key enter
+wait 2500ms
+count "synordel_intent::service: 1 steps done" 5
+
+# ---- a missing object, chosen with the keys
+key ctrl+space
+wait 300ms
+type "Lege Skizzenblock in die Sammlung Balkon"
+wait 500ms
+key enter
+wait 2000ms
+screenshot 06-instead
+key down
+wait 300ms
+key enter
+wait 2500ms
+screenshot 07-chosen
+# the choice continues the goal
+count "synordel_intent::service: 1 steps done" 6
+
+# ---- what does not exist is said, with nothing beside it
+key esc
+wait 500ms
+key esc
+wait 500ms
+key ctrl+space
+wait 300ms
+type "sperre den Bildschirm"
+wait 500ms
+key enter
+wait 2000ms
+screenshot 08-cannot
+key esc
+wait 300ms
+key esc
+wait 500ms
+
+# ---- in another context the last result is not referred to
+key ctrl+space
+wait 300ms
+type "Zeige alle Notizen"
+wait 500ms
+key enter
+wait 2500ms
+key esc
+wait 300ms
+key esc
+wait 500ms
+key ctrl+alt+2
+wait 2000ms
+key ctrl+space
+wait 300ms
+type "nur die ersten zwei"
+wait 500ms
+key enter
+wait 2000ms
+screenshot 09-moved-on
