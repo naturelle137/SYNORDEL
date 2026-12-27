@@ -1292,7 +1292,7 @@ fn invalidate_all<M: 'static>(node: &mut Node<M>) {
     node.children.iter_mut().for_each(invalidate_all);
 }
 
-fn focusable<M: 'static>(node: &Node<M>, core: &Core) -> Vec<NodeId> {
+pub(crate) fn focusable<M: 'static>(node: &Node<M>, core: &Core) -> Vec<NodeId> {
     let mut list = Vec::new();
     node.visit((0, 0), core, &mut |node, _| {
         if node.widget.focus(node.state.as_ref()) != Focus::None {

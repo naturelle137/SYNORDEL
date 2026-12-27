@@ -37,8 +37,12 @@ const TOGETHER: Duration = Duration::from_millis(15);
 /// Writes of positions and views wait for the next one this long.
 const WRITE_DELAY: Duration = Duration::from_millis(150);
 const RETRY: Duration = Duration::from_secs(2);
-/// Height of the plane before it is known.
-const PLANE: i32 = 760;
+/// The plane before its size is known: that of a display of 1280 x 800.
+const PLANE: (i32, i32) = (1224, 752);
+/// What the first contexts of a new system show their objects in.
+const FIRST_NOTE: (i32, i32) = (296, 296);
+const FIRST_PICTURE: (i32, i32) = (296, 240);
+const FIRST_COLLECTION: (i32, i32) = (296, 200);
 /// Collections of a store without contexts that become one.
 const FIRST: usize = 2;
 
@@ -148,16 +152,16 @@ impl Shell {
         (Rc::new(context), info.created)
     }
 
-    fn plane_height(&self) -> i32 {
-        match self.state.borrow().plane.1 {
-            0 => PLANE,
-            height => height,
+    fn plane_size(&self) -> (i32, i32) {
+        match self.state.borrow().plane {
+            (0, _) | (_, 0) => PLANE,
+            plane => plane,
         }
     }
 
     /// Takes over what the store has and gives new objects a place.
     fn take(self: &Rc<Self>, mut contexts: Vec<Rc<Context>>) {
-        let height = self.plane_height();
+        let height = self.plane_size().1;
         for context in &mut contexts {
             let missing: Vec<ObjectId> = context
                 .members
@@ -252,7 +256,7 @@ impl Shell {
         };
         let collections = store.query(&query).await?;
         let texts = self.texts();
-        let height = self.plane_height();
+        let plane = self.plane_size();
         let message = texts.context_first();
         let transaction = store.begin(Origin::System, AUTHOR, message).await?;
         let transaction = transaction.into_client();
@@ -284,8 +288,15 @@ impl Shell {
                 // The next step from here, last and without lines.
                 objects.extend(collections.iter().skip(1).map(|other| other.id));
             }
-            let sized: Vec<_> = objects.iter().map(|id| (*id, SMALLEST)).collect();
-            let tiles = arrange(&sized, &links, height);
+            let mut sized = Vec::with_capacity(objects.len());
+            for id in &objects {
+                let kind = match members.iter().find(|member| member.id == *id) {
+                    Some(member) => &member.kind,
+                    None => COLLECTION,
+                };
+                sized.push((*id, first_size(kind)));
+            }
+            let tiles = arrange(&sized, &links, plane);
             let properties = first_properties(index, now, &tiles);
             let name = short_name(&collection.name);
             let context = transaction.create(KIND, &name, &[], &properties).await?;
@@ -549,7 +560,7 @@ impl Shell {
             };
             let ids: Vec<ObjectId> = objects.iter().map(|(id, _)| *id).collect();
             let links = links_between(&store, &ids).await.unwrap_or_default();
-            let tiles = arrange(&objects, &links, shell.plane_height());
+            let tiles = arrange(&objects, &links, shell.plane_size());
             shell.place(&tiles);
         });
     }
@@ -577,7 +588,7 @@ impl Shell {
         if new.is_empty() {
             return Ok(None);
         }
-        let height = self.plane_height();
+        let height = self.plane_size().1;
         let mut place = 0;
         for (index, object) in new.iter().enumerate() {
             // Where it was dropped, unless a larger tile is there.
@@ -722,6 +733,16 @@ impl Shell {
         if core::mem::take(&mut self.state.borrow_mut().greeting) {
             self.open(Opening::Greeting);
         }
+    }
+}
+
+/// How large a tile of the first contexts is.
+fn first_size(kind: &str) -> (i32, i32) {
+    match kind {
+        COLLECTION => FIRST_COLLECTION,
+        kind if kind.starts_with("image/") => FIRST_PICTURE,
+        kind if kind.starts_with("text/") => FIRST_NOTE,
+        _ => SMALLEST,
     }
 }
 

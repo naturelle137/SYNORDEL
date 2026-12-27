@@ -16,6 +16,7 @@
 - F2: umbenennen
 - Entf: löschen, bis zur Wiederherstellung
 - Strg+N: neue Notiz
+- Leertaste: Aufgaben auf der Kachel wählen und abhaken
 - Strg+F: suchen
 
 ## Text

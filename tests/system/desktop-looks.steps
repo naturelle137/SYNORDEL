@@ -14,7 +14,7 @@ wait 1s
 screenshot 02-object-space
 key ctrl+alt+2
 settle
-double-click 980 180
+double-click 1040 416
 wait-line "synordel: ready image"
 wait 1s
 screenshot 03-image

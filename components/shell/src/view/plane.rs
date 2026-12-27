@@ -5,7 +5,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use synordel_appkit::contracts::actions::{ActionDescriptor, Effect};
-use synordel_appkit::contracts::common::ObjectId;
+use synordel_appkit::contracts::common::{ObjectId, Property, Value};
 use synordel_appkit::contracts::storage::{ObjectInfo, Relation};
 use synordel_appkit::ui::*;
 use synordel_appkit::{ActionPrompt, actions_for, glyph};
@@ -25,6 +25,7 @@ use crate::texts::Texts;
 const OPEN: &str = "object.open";
 const RENAME: &str = "object.rename";
 const DISCARD: &str = "object.discard";
+const TICK: &str = "task.tick";
 /// Relations are shown for this many selected objects.
 const RELATED: usize = 12;
 /// Movements that can be taken back.
@@ -61,6 +62,8 @@ pub enum Message {
     /// The plane has been moved.
     View((i32, i32)),
     Open(u64),
+    /// A task on a tile: its note, line and words.
+    Tick(ObjectId, u32, String),
     Relations(Vec<ObjectId>, Vec<Relation>),
     /// An action on one object.
     Action(String, ObjectId),
@@ -261,26 +264,37 @@ fn tile(
         .padding_each(12, 0, 12, 0),
     };
     let whole = match content.filter(|_| shows) {
-        Some(content) => col![header.height(HEIGHT), body(content, t).grow(1)].into(),
+        Some(content) => col![header.height(HEIGHT), body(info.id, content, t).grow(1)].into(),
         None => header,
     };
     Tile::custom(id, at, place.size(), name, whole)
 }
 
 /// What a larger tile says about its object.
-fn body(content: &Content, t: &Texts) -> Element<Message> {
+fn body(note: ObjectId, content: &Content, t: &Texts) -> Element<Message> {
     let hint = |words: String| {
         let words = text(words).secondary().wrap();
         col![words].padding_each(12, 4, 12, 8)
     };
     match content {
         Content::Picture(picture) => whole_picture(picture),
-        Content::Note { text: body, tasks } => {
+        Content::Note {
+            text: body,
+            tasks,
+            open,
+        } => {
             let done = tasks.map(|(done, all)| {
                 let words = t.tasks_done(done, all);
                 text(words).role(TextRole::SmallLabel).secondary()
             });
-            let body = excerpt(body.clone()).styled(markup::styles);
+            let mut body = excerpt(body.clone()).styled(markup::styles);
+            if !open.is_empty() {
+                let open = open.clone();
+                body = body.on_sign(move |at| match open.get(at) {
+                    Some(Some(task)) => Message::Tick(note, task.line, task.words.clone()),
+                    _ => Message::Changed,
+                });
+            }
             col![]
                 .push_some(done)
                 .push(body.element().grow(1))
@@ -596,6 +610,21 @@ impl App for Plane {
                 if let Some(info) = shell.member_by_key(key) {
                     shell.open_object(&info);
                 }
+            }
+            Message::Tick(note, line, words) => {
+                let argument = |name: &str, value| Property {
+                    name: name.into(),
+                    value,
+                };
+                shell.act(
+                    TICK,
+                    [
+                        argument("note", Value::Object(note)),
+                        argument("line", Value::Int(line.into())),
+                        argument("text", Value::Text(words)),
+                    ]
+                    .into(),
+                );
             }
             Message::Relations(ids, relations) => {
                 if ids == self.related {
