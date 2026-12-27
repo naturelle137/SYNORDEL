@@ -141,3 +141,68 @@ wait 500ms
 key enter
 wait 2000ms
 screenshot 09-moved-on
+
+# ---- after a move into a new collection "sie" are the notes, not the collection
+key esc
+wait 500ms
+key esc
+wait 500ms
+key ctrl+alt+1
+wait 2000ms
+key ctrl+space
+wait 300ms
+type "Lege alle Notizen in die Sammlung Fundus"
+wait 500ms
+key enter
+wait 2000ms
+screenshot 10-new-collection
+key enter
+wait 2500ms
+count "synordel_intent::service: 2 steps done" 1
+key ctrl+space
+wait 300ms
+type "lösche sie"
+wait 500ms
+key enter
+wait 2000ms
+screenshot 11-them
+key esc
+wait 500ms
+key esc
+wait 500ms
+
+# ---- a position is one of the last list and shown first; words that only point
+# are no missing name
+key ctrl+space
+wait 300ms
+type "Zeige alle Notizen"
+wait 500ms
+key enter
+wait 2500ms
+key esc
+wait 300ms
+key esc
+wait 500ms
+key ctrl+space
+wait 300ms
+type "lösche die erste"
+wait 500ms
+key enter
+wait 2000ms
+screenshot 12-first
+key esc
+wait 500ms
+key esc
+wait 500ms
+key ctrl+space
+wait 300ms
+type "lösche die anderen"
+wait 500ms
+key enter
+wait 2000ms
+screenshot 13-others
+key enter
+wait 2000ms
+# nothing was discarded: the two more are the two lists shown
+count "synordel_intent::service: 1 steps done" 8
+count "synordel_intent::service: 2 steps done" 1

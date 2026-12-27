@@ -121,7 +121,12 @@ Follow-ups, within ten minutes of the last result and in the same context:
 |---|---|
 | `und jetzt in die Sammlung X`, `lösche sie`, `und löschen` | about its objects |
 | `nur die ersten zwei`, `only the last one` | of a search, those; of a change, undone and done for those |
+| `lösche die erste`, `die ältesten zwei`, `all but the first`, `them all` | that position within its objects; the goal is read about those |
 | `doch nicht`, `never mind` | the change is taken back |
+
+A position without a noun (`die erste`) never changes anything without a
+result that counts. Words that only point (`die anderen`, `davon die Bilder`)
+are no missing name: not understood, no candidates.
 
 A change that rests on an earlier result is shown before it runs. Without a
 result that counts, the answer says why. With an object in view `diese Notiz`

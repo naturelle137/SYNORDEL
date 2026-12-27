@@ -520,3 +520,161 @@ fn a_sentence_is_no_search_and_no_name() {
     let question = talk.question("make a folder for my thesis papers");
     assert!(question.free && question.text.ends_with("Wie soll es heißen?"));
 }
+
+/// The last result is this list, as a search shows it.
+fn listed(talk: &mut Talk, names: &[&str]) {
+    let plan = talk.plan(talk.say("Zeige alle Notizen"));
+    let done = Done {
+        objects: names.iter().map(|name| talk.id(name)).collect(),
+        steps: plan.steps,
+        undo: 0,
+    };
+    talk.memory.remember(done, talk.now);
+}
+
+const LIST: [&str; 4] = ["Flight Plan", "Meeting Protokoll", "Strömungslehre", "Tragflächen"];
+
+#[test]
+fn a_position_is_one_of_the_last_result_and_shown_first() {
+    let mut talk = Talk::new("de-DE");
+    listed(&mut talk, &LIST);
+    for (text, expected) in [
+        ("lösche die erste", &LIST[..1]),
+        ("lösche die zweite", &LIST[1..2]),
+        ("lösche die letzte", &LIST[3..]),
+        ("die erste löschen", &LIST[..1]),
+        ("lösche nur die ersten zwei", &LIST[..2]),
+        ("lösche alle außer der ersten", &LIST[1..]),
+        ("delete the last one", &LIST[3..]),
+        ("delete all but the first", &LIST[1..]),
+        ("delete them all", &LIST[..]),
+        ("lösche die erste Notiz", &LIST[..1]),
+    ] {
+        let plan = talk.plan(talk.say(text));
+        assert_eq!(plan.steps[0].action, "object.discard", "{text}");
+        assert_eq!(about(&talk, &plan), expected, "{text}");
+        assert!(plan.confidence < 90, "{text}: {}", plan.confidence);
+    }
+    // By age within the result, never outside it.
+    let mut by_age: Vec<&str> = LIST.to_vec();
+    by_age.sort_by_key(|name| talk.known.0.index.get(talk.id(name)).unwrap().modified);
+    let plan = talk.plan(talk.say("und die ältesten zwei löschen"));
+    let mut meant = about(&talk, &plan);
+    meant.sort();
+    let mut expected = by_age[..2].to_vec();
+    expected.sort();
+    assert_eq!(meant, expected);
+    assert!(plan.confidence < 90);
+}
+
+#[test]
+fn a_position_in_no_list_changes_nothing() {
+    let mut talk = Talk::new("de-DE");
+    let nothing = Turn::Not(Misunderstanding::Forgotten(Stale::Nothing));
+    for text in ["lösche die erste", "delete all but the first"] {
+        assert_eq!(talk.say(text), nothing, "{text}");
+    }
+    listed(&mut talk, &LIST);
+    talk.now = REMEMBERED;
+    let old = Turn::Not(Misunderstanding::Forgotten(Stale::Old));
+    assert_eq!(talk.say("lösche die erste"), old);
+}
+
+#[test]
+fn words_that_only_point_are_no_missing_name() {
+    let mut talk = Talk::new("de-DE");
+    let texts = [
+        "lösche nur die ersten zwei",
+        "lösche die anderen",
+        "lösche alle anderen",
+        "lösche davon die Bilder",
+        "delete them all",
+        "delete the others",
+        "and everything else too",
+        "lösche die anderen beiden",
+        "lösche die erste wieder",
+        "lösche nummer eins",
+        "lösche die oberste",
+    ];
+    for text in texts {
+        let turn = talk.say(text);
+        assert!(matches!(turn, Turn::Not(_)), "{text}: {turn:?}");
+    }
+    // No object is offered for them.
+    for text in texts {
+        assert!(!matches!(talk.say(text), Turn::Question(_)), "{text}");
+    }
+    listed(&mut talk, &LIST);
+    for text in texts {
+        match talk.say(text) {
+            Turn::Not(_) => {}
+            turn => {
+                let plan = talk.plan(turn);
+                assert!(plan.confidence < 90, "{text}: {plan:?}");
+                let meant = about(&talk, &plan);
+                assert!(meant.iter().all(|n| LIST.contains(&n.as_str())), "{text}");
+            }
+        }
+    }
+}
+
+#[test]
+fn after_a_move_into_a_new_collection_it_is_about_what_was_moved() {
+    let mut talk = Talk::new("de-DE");
+    let plan = talk.plan(talk.say("Lege alle Notizen aus Arbeit in die Sammlung Fundus"));
+    assert_eq!(plan.steps[0].action, "collection.create");
+    let added = plan.steps[1].clone();
+    let new = ObjectId { bytes: [0xee; 16] };
+    let results = [Value::Object(new), Value::None];
+    let objects = subjects(&plan.steps, &results, &talk.known.0.catalogue);
+    let moved: Vec<String> = objects.iter().map(|id| talk.name(*id)).collect();
+    assert_eq!(moved.len(), 4, "{moved:?}");
+    // A plan that only creates is about the new object.
+    let created = subjects(&plan.steps[..1], &results[..1], &talk.known.0.catalogue);
+    assert_eq!(created, [new]);
+
+    let done = Done {
+        objects,
+        steps: plan.steps.clone(),
+        undo: 7,
+    };
+    talk.memory.remember(done, talk.now);
+    let discard = talk.plan(talk.say("lösche sie"));
+    assert_eq!(about(&talk, &discard), moved);
+
+    let Turn::Replace { run, undo, .. } = talk.say("nur die ersten zwei") else {
+        panic!("not replaced");
+    };
+    assert_eq!((run.len(), undo), (2, 7));
+    assert_eq!(run[0], plan.steps[0]);
+    let collection = |step: &synordel_contracts::intent::intent::Step| {
+        step.arguments.iter().find(|a| a.name == "collection").cloned()
+    };
+    assert_eq!(collection(&run[1]), collection(&added));
+    let Value::List(kept) = &run[1].arguments[0].value else {
+        panic!("{:?}", run[1].arguments);
+    };
+    let kept: Vec<String> = kept
+        .iter()
+        .map(|item| match item {
+            Value::Object(id) => talk.name(*id),
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    assert_eq!(kept, moved[..2]);
+}
+
+#[test]
+fn a_position_with_its_own_description_is_a_goal_of_its_own() {
+    let mut talk = Talk::new("de-DE");
+    let goal = "lösche die ersten zwei Notizen aus Arbeit";
+    let alone = talk.plan(talk.say(goal));
+    listed(&mut talk, &["Pflanzplan"]);
+    let turn = talk.say(goal);
+    assert_eq!(about(&talk, &talk.plan(turn)), about(&talk, &alone));
+
+    listed(&mut talk, &LIST);
+    let plan = talk.plan(talk.say("die letzten zwei in die Sammlung Archiv"));
+    assert_eq!(plan.steps[0].action, "collection.add");
+    assert!(plan.confidence < 90);
+}

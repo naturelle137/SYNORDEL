@@ -92,19 +92,57 @@ impl Memory {
     }
 }
 
-/// What the objects of a plan are that a later goal can mean: what it found or
-/// made, else what it changed, never where it put it. `results` are the values
-/// of the steps.
+/// What the objects of a plan are that a later goal can mean: what it found,
+/// changed or made, never where it put it. A new collection that took objects
+/// is where they were put. `results` are the values of the steps.
 pub fn subjects(steps: &[Step], results: &[Value], catalogue: &crate::Catalogue) -> Vec<ObjectId> {
-    let mut out = Vec::new();
     let found = |value: &Value, out: &mut Vec<ObjectId>| crate::rules::objects_in(value, out);
-    for (step, result) in steps.iter().zip(results) {
-        let observes = step.effect == Effect::Observe;
-        let creates = matches!(result, Value::Object(_));
-        if creates || observes && matches!(result, Value::List(_)) {
-            found(result, &mut out);
+    let mut out = Vec::new();
+    let mut made = Vec::new();
+    let mut destinations = BTreeSet::new();
+    for (number, (step, result)) in steps.iter().zip(results).enumerate() {
+        if step.effect == Effect::Observe {
+            if matches!(result, Value::List(_) | Value::Object(_)) {
+                found(result, &mut out);
+            }
+            continue;
+        }
+        if let Value::Object(id) = result {
+            made.push((number, *id));
+            continue;
+        }
+        let Some(action) = catalogue.find(&step.action) else {
+            continue;
+        };
+        let mut objects = action
+            .parameters
+            .iter()
+            .filter(|parameter| parameter.r#type == ValueType::Object)
+            .filter_map(|parameter| step.arguments.iter().find(|a| a.name == parameter.name));
+        if let Some(argument) = objects.next() {
+            let mut ids = Vec::new();
+            found(&argument.value, &mut ids);
+            // What an earlier step makes is that step's result.
+            out.extend(ids.into_iter().filter_map(|id| match step_of(id) {
+                Some(step) => match results.get(usize::from(step) - 1) {
+                    Some(Value::Object(id)) => Some(*id),
+                    _ => None,
+                },
+                None => Some(id),
+            }));
+        }
+        for argument in objects {
+            if let Value::Object(id) = argument.value {
+                destinations.extend(step_of(id).map(|step| usize::from(step) - 1));
+            }
         }
     }
+    let changed = !out.is_empty();
+    out.extend(
+        made.into_iter()
+            .filter(|(number, _)| !(changed && destinations.contains(number)))
+            .map(|made| made.1),
+    );
     if out.is_empty() {
         for step in steps {
             // A search that found nothing is about nothing.
@@ -364,6 +402,222 @@ pub fn follow(text: &str) -> Option<Follow> {
     Some(Follow::Continue(goals))
 }
 
+// ---- positions -------------------------------------------------------------
+
+/// `die erste`, `the last two`, `alle außer der ersten`, `them all`: which of
+/// the last result a goal is about.
+#[derive(Clone, Debug, PartialEq)]
+struct Place {
+    part: Part,
+    /// Objects of that order before the first one meant.
+    skip: usize,
+    count: usize,
+    /// All but these.
+    but: bool,
+    kind: Option<&'static str>,
+    /// Bytes of the goal that say it.
+    start: usize,
+    end: usize,
+    english: bool,
+}
+
+const ARTICLE: &[&str] = &["die", "der", "das", "den", "dem", "the"];
+const ONLY: &[&str] = &["nur", "bloss", "only", "just"];
+const EVERY: &[&str] = &["alle", "alles", "all", "everything"];
+const EXCEPT: &[&str] = &["ausser", "except", "but"];
+/// What can follow a position without saying which objects are meant.
+const DOING: &[&str] = &[
+    "loeschen",
+    "entfernen",
+    "wegwerfen",
+    "verwerfen",
+    "oeffnen",
+    "zeigen",
+    "anzeigen",
+    "duplizieren",
+    "kopieren",
+    "weg",
+    "bitte",
+    "please",
+    "too",
+    "auch",
+];
+/// What a position can be followed by to say where to or how.
+const TOWARDS: &[&str] = &[
+    "in", "ins", "nach", "zu", "zur", "zum", "into", "to", "onto", "mit", "with", "als", "as",
+];
+
+/// Position in a list by its number, `zweite`.
+fn nth(word: &str) -> Option<usize> {
+    let stem = ["en", "er", "es", "e"]
+        .iter()
+        .find_map(|end| word.strip_suffix(end))
+        .unwrap_or(word);
+    Some(match stem {
+        "zweit" | "second" => 1,
+        "dritt" | "third" => 2,
+        "viert" | "fourth" => 3,
+        "fuenft" | "fifth" => 4,
+        _ => return None,
+    })
+}
+
+fn ranked(word: &str) -> Option<(Part, usize)> {
+    part(word)
+        .map(|part| (part, 0))
+        .or_else(|| nth(word).map(|skip| (Part::First, skip)))
+}
+
+/// The position said from `words[at]` on.
+fn place_at(words: &[&Token], at: usize) -> Option<Place> {
+    let is = |i: usize, list: &[&str]| words.get(i).is_some_and(|w| w.is_any(list));
+    let kind = |i: usize| words.get(i).and_then(|w| kind_word(w)).map(|k| k.0);
+    let mut place = Place {
+        part: Part::First,
+        skip: 0,
+        count: 0,
+        but: false,
+        kind: None,
+        start: words[at].start,
+        end: 0,
+        english: false,
+    };
+    let done = |mut place: Place, end: usize| {
+        place.end = words[end - 1].end;
+        place.english = words[at..end]
+            .iter()
+            .any(|w| w.is_any(&["the", "all", "them", "only", "just", "everything"]));
+        Some(place)
+    };
+    // `them all`, `sie alle`, `all of them`
+    if is(at, PLURAL) && is(at + 1, EVERY) {
+        place.count = usize::MAX;
+        return done(place, at + 2);
+    }
+    if is(at, EVERY) && is(at + 1, &["of"]) && is(at + 2, PLURAL) {
+        place.count = usize::MAX;
+        return done(place, at + 3);
+    }
+    let mut i = at;
+    while is(i, ONLY) {
+        i += 1;
+    }
+    let every = is(i, EVERY);
+    if every {
+        i += 1;
+        if let Some(pattern) = kind(i) {
+            place.kind = Some(pattern);
+            i += 1;
+        }
+    }
+    if every && is(i, EXCEPT) {
+        place.but = true;
+        i += 1;
+    } else if every && is(i, &["bis"]) && is(i + 1, &["auf"]) {
+        place.but = true;
+        i += 2;
+    } else if every {
+        return None;
+    }
+    let article = words.get(i).filter(|w| w.is_any(ARTICLE));
+    i += usize::from(article.is_some());
+    // `die zwei ersten`
+    let mut count = words.get(i).and_then(|w| number(&w.norm));
+    i += usize::from(count.is_some());
+    let word = words.get(i)?;
+    (place.part, place.skip) = ranked(&word.norm)?;
+    i += 1;
+    if count.is_none()
+        && let Some(n) = words.get(i).and_then(|w| number(&w.norm))
+    {
+        count = Some(n);
+        i += 1;
+    }
+    if let Some(pattern) = kind(i) {
+        place.kind = Some(pattern);
+        i += 1;
+    } else if is(i, &["davon", "one", "ones"]) {
+        i += 1;
+    }
+    // `die ersten` does not say how many.
+    let many = article.is_some_and(|a| a.is("die")) && word.norm.ends_with("en")
+        || words[i - 1].is("ones");
+    if count.is_none() && many {
+        return None;
+    }
+    place.count = count.unwrap_or(1);
+    done(place, i)
+}
+
+/// The one position a goal speaks of, if nothing else says which objects.
+fn position(text: &str) -> Option<Place> {
+    let (all, complete) = tokens(text);
+    let words = words(&all);
+    if !complete {
+        return None;
+    }
+    let place = (0..words.len()).find_map(|at| place_at(&words, at))?;
+    let tail: Vec<&&Token> = words.iter().filter(|w| w.start >= place.end).collect();
+    let fits = match tail.first() {
+        None => true,
+        // `die erste Notiz in Reisen` is a description of its own.
+        Some(first) if first.is_any(TOWARDS) => place.kind.is_none() || !first.is("in"),
+        Some(_) => tail.iter().all(|w| w.is_any(DOING)),
+    };
+    fits.then_some(place)
+}
+
+/// Whether a goal speaks of a position without saying of what.
+fn bare_position(text: &str) -> bool {
+    let (all, _) = tokens(text);
+    let words = words(&all);
+    let numbered = |at: usize| words.get(at).is_some_and(|w| number(&w.norm).is_some());
+    words.iter().enumerate().any(|(at, word)| {
+        if !(word.is_any(ARTICLE) || word.is_any(EXCEPT)) {
+            return false;
+        }
+        // `die zwei ersten`, `die ersten zwei`
+        let mut next = at + 1 + usize::from(numbered(at + 1));
+        if words.get(next).is_none_or(|w| ranked(&w.norm).is_none()) {
+            return false;
+        }
+        next += 1;
+        next += usize::from(numbered(next));
+        words.get(next).is_none_or(|next| {
+            next.is_any(&["und", "and", ",", "davon", "one", "ones"])
+                || next.is_any(DOING)
+                || next.is_any(TOWARDS)
+        })
+    })
+}
+
+/// The objects of the last result at a position. `None` if none of them is of
+/// the kind said, so that the goal means something else.
+fn placed(objects: &[ObjectId], place: &Place, index: &Index) -> Option<Vec<ObjectId>> {
+    let of_kind: Vec<ObjectId> = objects
+        .iter()
+        .copied()
+        .filter(|id| {
+            index.get(*id).is_some_and(|entry| {
+                place
+                    .kind
+                    .is_none_or(|kind| kind_matches(kind, &entry.kind))
+            })
+        })
+        .collect();
+    if of_kind.is_empty() {
+        return None;
+    }
+    let end = place.skip.saturating_add(place.count);
+    let mut meant = pick(&of_kind, place.part, end, index);
+    meant.drain(..place.skip.min(meant.len()));
+    if place.but {
+        let others = of_kind.into_iter().filter(|id| !meant.contains(id));
+        return Some(others.collect());
+    }
+    Some(meant)
+}
+
 // ---- questions -------------------------------------------------------------
 
 /// One candidate.
@@ -542,6 +796,81 @@ fn candidates<'a>(name: &str, kinds: &[String], index: &'a Index) -> Vec<&'a Ent
         CHOICES
     };
     all.into_iter().take(most).map(|found| found.1).collect()
+}
+
+/// Words that point at a result instead of naming something.
+const REFERRING: &[&str] = &[
+    "nur",
+    "bloss",
+    "only",
+    "just",
+    "alle",
+    "alles",
+    "all",
+    "everything",
+    "andere",
+    "anderen",
+    "anderes",
+    "other",
+    "others",
+    "else",
+    "rest",
+    "uebrige",
+    "uebrigen",
+    "restliche",
+    "restlichen",
+    "davon",
+    "sie",
+    "them",
+    "those",
+    "these",
+    "beide",
+    "both",
+    "beiden",
+    "ausser",
+    "except",
+    "but",
+    "nummer",
+    "number",
+    "obere",
+    "oberen",
+    "oberste",
+    "obersten",
+    "untere",
+    "unteren",
+    "unterste",
+    "untersten",
+    "top",
+    "bottom",
+    "vorige",
+    "vorigen",
+    "naechste",
+    "naechsten",
+    "next",
+    "previous",
+];
+/// What can stand with them without making a name of it.
+const BESIDE: &[&str] = &[
+    "too", "of", "one", "ones", "wieder", "sofort", "treffer", "ergebnis", "eintrag", "hit",
+    "result", "entry",
+];
+
+/// Whether words say which of a result, and are no name.
+fn refers(name: &str) -> bool {
+    let (all, _) = tokens(name);
+    let words = words(&all);
+    let points = |w: &&Token| {
+        w.is_any(REFERRING) || ranked(&w.norm).is_some() || number(&w.norm).is_some()
+    };
+    words.iter().any(points)
+        && words.iter().all(|w| {
+            points(w)
+                || w.is_any(ARTICLES)
+                || w.is_any(AFTER)
+                || w.is_any(BESIDE)
+                || w.is_any(crate::words::FILLERS)
+                || kind_word(w).is_some()
+        })
 }
 
 /// The question an outcome asks for, if one short question helps.
@@ -901,11 +1230,90 @@ pub async fn understand(
         };
         question(&with, &world, &outcome)
     });
+    // Asking which object is meant would offer one that was not.
+    let pointing = matches!(
+        &outcome,
+        Err(Misunderstanding::Object(Missing::Name { text: name, .. }
+            | Missing::Collection(name))) if refers(name)
+    );
+    if pointing {
+        return Turn::Not(Misunderstanding::Unknown);
+    }
     match (asked, outcome) {
         (Some(question), _) => Turn::Question(question),
         (None, Ok(plans)) => Turn::Plans(plans),
         (None, Err(why)) => Turn::Not(why),
     }
+}
+
+/// Whether one of the plans changes something.
+fn changing(turn: &Turn) -> bool {
+    matches!(turn, Turn::Plans(plans)
+        if plans.iter().any(|plan| plan.max_effect() != Effect::Observe))
+}
+
+/// A goal about a position, read within the last result: `lösche die erste`.
+/// `None` if the goal means something else.
+async fn at_position(
+    interpreter: &impl Interpreter,
+    knowledge: &impl Knowledge,
+    goal: &Goal<'_>,
+    last: Result<&Done, Stale>,
+) -> Option<Turn> {
+    let place = position(goal.text);
+    if place.is_none() && !bare_position(goal.text) {
+        return None;
+    }
+    let alone = understand(interpreter, knowledge, goal, &Given::default()).await;
+    // `zeige die neuesten drei Notizen` says of what.
+    let named = place.as_ref().is_some_and(|place| place.kind.is_some());
+    if named && !changing(&alone) {
+        return None;
+    }
+    let done = match last {
+        Ok(done) if !done.objects.is_empty() => done,
+        // Never change what a position in no list happens to hit.
+        _ if named || !changing(&alone) => return None,
+        Ok(_) => return Some(Turn::Not(Misunderstanding::Unknown)),
+        Err(why) => return Some(Turn::Not(Misunderstanding::Forgotten(why))),
+    };
+    let Some(place) = place else {
+        return changing(&alone).then_some(Turn::Not(Misunderstanding::Unknown));
+    };
+    let meant = knowledge.look(|index, _| placed(&done.objects, &place, index))?;
+    if meant.is_empty() {
+        return Some(Turn::Not(Misunderstanding::Object(Missing::Nothing)));
+    }
+    let pronoun = if place.english { "them" } else { "sie" };
+    let (before, after) = (&goal.text[..place.start], &goal.text[place.end..]);
+    let text = alloc::format!("{before}{pronoun}{after}");
+    let mut goals = match follow(&text) {
+        Some(Follow::Continue(goals)) => goals,
+        _ => Vec::new(),
+    };
+    // `die letzten zwei in die Sammlung Archiv`
+    if before.trim().is_empty()
+        && let Some(Follow::Continue(more)) = follow(after.trim())
+    {
+        goals.extend(more);
+    }
+    goals.push(text);
+    let given = Given {
+        last: meant,
+        ..Given::default()
+    };
+    for text in &goals {
+        let rewritten = Goal {
+            text,
+            focus: None,
+            ..*goal
+        };
+        let turn = understand(interpreter, knowledge, &rewritten, &given).await;
+        if let Turn::Plans(plans) = turn {
+            return Some(Turn::Plans(shown_first(plans, &given.last)));
+        }
+    }
+    Some(Turn::Not(Misunderstanding::Unknown))
 }
 
 /// A goal in the light of what was before.
@@ -919,6 +1327,11 @@ pub async fn converse(
     let follows = follow(goal.text);
     let last = memory.last(now);
     let stale = |why: Stale| Turn::Not(Misunderstanding::Forgotten(why));
+    if !matches!(follows, Some(Follow::TakeBack | Follow::Narrow(..)))
+        && let Some(turn) = at_position(interpreter, knowledge, goal, last).await
+    {
+        return turn;
+    }
     match follows {
         Some(Follow::TakeBack) => match last {
             Ok(done) => take_back(done, goal, knowledge),
@@ -1077,15 +1490,30 @@ fn pick(objects: &[ObjectId], part: Part, count: usize, index: &Index) -> Vec<Ob
 /// The steps of a plan for only these of its objects. `None` if they cannot be
 /// told apart that way.
 fn only(steps: &[Step], keep: &[ObjectId], all: &[ObjectId]) -> Option<Vec<Step>> {
+    // A copy, say, is in no argument: cutting down would repeat everything.
+    let mut named = Vec::new();
+    for argument in steps.iter().flat_map(|step| &step.arguments) {
+        crate::rules::objects_in(&argument.value, &mut named);
+    }
+    if !all.iter().all(|id| named.contains(id)) {
+        return None;
+    }
     let dropped = |id: &ObjectId| all.contains(id) && !keep.contains(id);
-    let mut out = Vec::new();
+    let mut out: Vec<Step> = Vec::new();
+    // Where each step went.
+    let mut moved: Vec<Option<usize>> = Vec::new();
     for step in steps {
         let mut step = step.clone();
         let mut none = false;
         for argument in &mut step.arguments {
             match &mut argument.value {
-                Value::Object(id) if step_of(*id).is_some() => return None,
-                Value::Object(id) => none |= dropped(id),
+                Value::Object(id) => match step_of(*id) {
+                    Some(made) => match moved.get(usize::from(made) - 1).copied().flatten() {
+                        Some(now) => *id = crate::result_of(u8::try_from(now + 1).ok()?),
+                        None => none = true,
+                    },
+                    None => none |= dropped(id),
+                },
                 Value::List(items) => {
                     let before = items.len();
                     items.retain(|item| !matches!(item, Value::Object(id) if dropped(id)));
@@ -1094,6 +1522,7 @@ fn only(steps: &[Step], keep: &[ObjectId], all: &[ObjectId]) -> Option<Vec<Step>
                 _ => {}
             }
         }
+        moved.push((!none).then_some(out.len()));
         if !none {
             out.push(step);
         }
