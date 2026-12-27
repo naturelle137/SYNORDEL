@@ -497,7 +497,7 @@ fn a_sentence_is_no_search_and_no_name() {
     for text in [
         "zeige mir was im Speicher passiert wenn ich eine Datei lösche",
         "was ist mit dem zweiten Objekt gemeint",
-        "zeig mir Ideen für die Geschenke",
+        "search for guest ideas for presents",
     ] {
         let turn = talk.say(text);
         let (reason, _) = talk.reason(text, turn);
@@ -507,6 +507,6 @@ fn a_sentence_is_no_search_and_no_name() {
         );
     }
     // A new name that only says what for is asked for.
-    let question = talk.question("Erstelle eine Sammlung für meine Unterlagen");
+    let question = talk.question("make a folder for my thesis papers");
     assert!(question.free && question.text.ends_with("Wie soll es heißen?"));
 }

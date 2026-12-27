@@ -155,6 +155,18 @@ pub fn is_sentence(words: &[Token], most: usize) -> bool {
     words.len() > most || words.len() > 1 && words.iter().any(|token| token.is_any(SENTENCE))
 }
 
+/// Whether words that nothing is called are no name at all, but part of a
+/// sentence that was read wrongly.
+pub fn no_name(text: &str, most: usize) -> bool {
+    let (words, _) = tokens(text);
+    let preposition = words.first().is_some_and(|first| {
+        first.is_any(&[
+            "in", "im", "vom", "von", "zu", "zur", "to", "from", "of", "for",
+        ])
+    });
+    words.len() > 1 && preposition || is_sentence(&words, most)
+}
+
 /// Articles as they are spoken, and as they are written.
 pub const SPOKEN: &[(&str, &str)] = &[
     ("ne", "eine"),
