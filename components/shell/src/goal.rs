@@ -9,7 +9,9 @@ use synordel_appkit::contracts::actions::{Consent, Effect};
 use synordel_appkit::contracts::audio::Sound;
 use synordel_appkit::contracts::common::{ObjectId, Origin, Property, Value};
 use synordel_appkit::contracts::intent::Intent;
-use synordel_appkit::contracts::intent::intent::{IntentError, Plan, Step, Suggestion};
+use synordel_appkit::contracts::intent::intent::{
+    IntentError, Plan, Question, Reply, Step, Suggestion,
+};
 use synordel_appkit::contracts::storage::{ObjectInfo, ObjectStore, Query};
 use synordel_idl::Contract;
 use synordel_rt::time::unix_time;
@@ -38,6 +40,9 @@ pub enum Understanding {
     Plans(Vec<Plan>),
     /// Why not, and what would work.
     Advice(String, Vec<Suggestion>),
+    Question(Rc<Question>),
+    /// A question was closed without effect.
+    Closed,
 }
 
 /// What a plan has done.
@@ -141,20 +146,59 @@ impl Shell {
             return Understanding::Advice(t.problem_gone().into(), Vec::new());
         };
         let _ = intent.set_locale(self.locale().language.code());
-        match intent.interpret(text, focus).await {
-            Ok(plans) if !plans.is_empty() => return Understanding::Plans(plans),
-            Err(error) if error.service().is_none() => {
-                return Understanding::Advice(t.problem_gone().into(), Vec::new());
-            }
-            _ => {}
-        }
-        match intent.advise(text, focus).await {
-            Ok(advice) if !advice.reason.is_empty() => {
-                Understanding::Advice(advice.reason, advice.suggestions)
-            }
-            Ok(advice) => Understanding::Advice(t.goal_unknown().into(), advice.suggestions),
+        match intent.converse(text, focus).await {
+            Ok(reply) => self.understanding(reply),
             Err(_) => Understanding::Advice(t.problem_gone().into(), Vec::new()),
         }
+    }
+
+    /// The answer to a question: the candidate at `choice`, or words.
+    pub async fn reply(&self, question: u64, choice: Option<u32>, words: &str) -> Understanding {
+        let t = self.texts();
+        let Some(intent) = self.links.intent.client().await else {
+            return Understanding::Advice(t.problem_gone().into(), Vec::new());
+        };
+        let _ = intent.set_locale(self.locale().language.code());
+        match intent.answer(question, choice, words).await {
+            Ok(reply) => self.understanding(reply),
+            Err(error) => Understanding::Advice(
+                match error.service() {
+                    Some(IntentError::Expired) => t.goal_expired().into(),
+                    Some(_) => t.goal_unknown().into(),
+                    None => t.problem_gone().into(),
+                },
+                Vec::new(),
+            ),
+        }
+    }
+
+    fn understanding(&self, reply: Reply) -> Understanding {
+        match reply.question {
+            Some(question) => Understanding::Question(Rc::new(question)),
+            None if !reply.plans.is_empty() => Understanding::Plans(reply.plans),
+            None if !reply.reason.is_empty() => {
+                Understanding::Advice(reply.reason, reply.suggestions)
+            }
+            None => Understanding::Closed,
+        }
+    }
+
+    /// Closes a question without effect.
+    pub fn dismiss_question(self: &Rc<Self>, question: u64) {
+        self.spawn(move |shell| async move {
+            if let Some(intent) = shell.links.intent.client().await {
+                let _ = intent.dismiss(question);
+            }
+        });
+    }
+
+    /// The last result of a goal does not count in another context.
+    pub fn moved_on(self: &Rc<Self>) {
+        self.spawn(|shell| async move {
+            if let Some(intent) = shell.links.intent.client().await {
+                let _ = intent.moved_on();
+            }
+        });
     }
 
     /// The objects of a step, or of all, one line each.
@@ -189,6 +233,9 @@ impl Shell {
         if let [step] = &plan.steps[..]
             && self.open_here(step).await
         {
+            if let Some(intent) = self.links.intent.client().await {
+                let _ = intent.done(plan.id);
+            }
             return Ok(Achieved::default());
         }
         let t = self.texts();

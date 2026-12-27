@@ -180,6 +180,9 @@ enter = "Enter"
 escape = "Esc"
 
 [keys]
+take = "take"
+answer = "answer"
+cancel = "cancel"
 tick = "tick off"
 run = "run"
 open = "open"

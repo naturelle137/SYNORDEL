@@ -46,6 +46,8 @@ pub struct Scope<'a> {
     pub changes: bool,
     /// Only what is in this collection is described: `A und B aus Y`.
     pub inside: Option<ObjectId>,
+    /// The object chosen as the answer to a question.
+    pub bound: Option<ObjectId>,
 }
 
 /// What the parameter accepts.
@@ -1272,6 +1274,11 @@ fn named(
     scope: &Scope<'_>,
 ) -> Result<Vec<Found>, Trouble> {
     let name = raw(text, tokens);
+    if name == crate::dialogue::BOUND
+        && let Some(id) = scope.bound
+    {
+        return Ok(alloc::vec![Found::new(alloc::vec![id], 100)]);
+    }
     let mut found = scope.index.find(&name, |entry| usable(entry, kind, want));
     found.retain(|found| found.score >= CERTAIN);
     if found.is_empty() {

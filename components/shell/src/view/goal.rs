@@ -7,7 +7,7 @@ use alloc::vec::Vec;
 
 use synordel_appkit::contracts::actions::Effect;
 use synordel_appkit::contracts::common::{ObjectId, Property, Value};
-use synordel_appkit::contracts::intent::intent::{Plan, Step, Suggestion};
+use synordel_appkit::contracts::intent::intent::{Choice, Plan, Question, Step, Suggestion};
 use synordel_appkit::contracts::storage::ObjectInfo;
 use synordel_appkit::ui::*;
 use synordel_appkit::{effect_badge, glyph};
@@ -36,6 +36,8 @@ enum Phase {
     Answer(Rc<Achieved>, usize),
     /// A goal was not understood; the suggestions say what works.
     Advice(String),
+    /// What is unclear, and the candidate chosen.
+    Question(Rc<Question>, usize),
     Trouble(String),
 }
 
@@ -63,6 +65,9 @@ pub enum Message {
 pub struct Goal {
     shell: Rc<Shell>,
     text: String,
+    /// The goal that was asked about, and what was sent last.
+    said: String,
+    sent: String,
     focus: Option<ObjectId>,
     suggestions: Rc<Vec<Suggestion>>,
     /// Suggestion chosen with the arrow keys.
@@ -85,6 +90,8 @@ impl Goal {
         Goal {
             shell,
             text: String::new(),
+            said: String::new(),
+            sent: String::new(),
             focus: None,
             suggestions: Rc::default(),
             chosen: None,
@@ -114,6 +121,9 @@ impl Goal {
 
     /// Nothing of it is left on the hidden layer.
     pub fn close(&mut self) -> Task<Outer> {
+        if let Phase::Question(question, _) = &self.phase {
+            self.shell.dismiss_question(question.id);
+        }
         self.listed = None;
         self.text.clear();
         self.suggestions = Rc::default();
@@ -140,6 +150,8 @@ impl Goal {
     fn understand(&mut self, text: String) -> Task<Outer> {
         self.phase = Phase::Thinking;
         self.chosen = None;
+        self.said.clone_from(&text);
+        self.sent.clone_from(&text);
         let (shell, focus) = (self.shell.clone(), self.focus);
         let ask = async move {
             let found = shell.understand(&text, focus).await;
@@ -147,6 +159,31 @@ impl Goal {
         };
         Task::perform(ask, |(text, found)| wrap(Message::Understood(text, found)))
             .keyed("understand")
+    }
+
+    /// Answers the question that is shown: with a candidate or with words.
+    fn answer(&mut self, choice: Option<usize>) -> Task<Outer> {
+        let Phase::Question(question, _) = &self.phase else {
+            return Task::none();
+        };
+        let (id, words) = (question.id, String::from(self.text.trim()));
+        let choice = choice.map(|at| at as u32);
+        if choice.is_none() && words.is_empty() {
+            return Task::none();
+        }
+        self.phase = Phase::Thinking;
+        self.sent.clone_from(&words);
+        self.text.clear();
+        let shell = self.shell.clone();
+        let ask = async move {
+            let found = shell.reply(id, choice, &words).await;
+            (words, found)
+        };
+        Task::perform(ask, |(words, found)| {
+            wrap(Message::Understood(words, found))
+        })
+        .keyed("understand")
+        .and(Task::focus(INPUT))
     }
 
     /// Asks for the objects of the chosen plan, or hides them.
@@ -188,7 +225,7 @@ impl Goal {
             return Task::none();
         };
         let mut history = core::mem::take(&mut self.history);
-        self.shell.remember_goal(&mut history, self.text.trim());
+        self.shell.remember_goal(&mut history, self.said.trim());
         self.history = history;
         self.phase = Phase::Running(plans, at);
         let shell = self.shell.clone();
@@ -213,6 +250,11 @@ impl Goal {
                     return Task::none();
                 }
                 self.understand(text)
+            }
+            // Words come before the candidate that is marked.
+            Phase::Question(question, at) => {
+                let choice = self.text.trim().is_empty() && !question.choices.is_empty();
+                self.answer(choice.then_some(at))
             }
             // What cannot be undone needs more than another Enter.
             Phase::Plans(plans, at) if plans[at].max_effect != Effect::Irreversible => {
@@ -250,6 +292,7 @@ impl Goal {
         };
         match &mut self.phase {
             Phase::Plans(plans, at) => *at = next(*at, plans.len()),
+            Phase::Question(question, at) => *at = next(*at, question.choices.len()),
             Phase::Answer(answer, at) => {
                 *at = next(*at, answer.objects.len().max(answer.tasks.len()));
             }
@@ -302,6 +345,10 @@ impl Goal {
                 self.at = None;
                 self.text = text;
                 self.chosen = None;
+                // The words are the answer.
+                if matches!(self.phase, Phase::Question(..)) {
+                    return Task::none();
+                }
                 self.phase = Phase::Typing;
                 return self.suggest().and(Task::cancel("understand"));
             }
@@ -330,6 +377,9 @@ impl Goal {
                 }
             }
             Message::Take(at) => {
+                if matches!(self.phase, Phase::Question(..)) {
+                    return self.answer(Some(at));
+                }
                 if let Phase::Plans(_, chosen) = &mut self.phase {
                     *chosen = at;
                     return Task::focus(INPUT);
@@ -340,7 +390,7 @@ impl Goal {
             Message::Down => return self.step(true),
             Message::Back => return self.back(),
             Message::Understood(text, found) => {
-                if text != self.text.trim() || !matches!(self.phase, Phase::Thinking) {
+                if text != self.sent || !matches!(self.phase, Phase::Thinking) {
                     return Task::none();
                 }
                 match found {
@@ -351,6 +401,11 @@ impl Goal {
                         }
                         self.phase = Phase::Plans(plans, 0);
                     }
+                    Understanding::Question(question) => {
+                        self.phase = Phase::Question(question, 0);
+                        self.text.clear();
+                    }
+                    Understanding::Closed => return Task::message(Outer::CloseGoal),
                     Understanding::Advice(reason, suggestions) => {
                         self.phase = Phase::Advice(reason);
                         self.suggestions = Rc::new(suggestions);
@@ -417,6 +472,8 @@ impl Goal {
     /// Esc: from the plan back to the line, from there out.
     fn back(&mut self) -> Task<Outer> {
         match self.phase {
+            // Ends the question and changes nothing.
+            Phase::Question(..) => Task::message(Outer::CloseGoal),
             Phase::Typing | Phase::Running(..) => Task::message(Outer::CloseGoal),
             _ if self.text.is_empty() => Task::message(Outer::CloseGoal),
             _ => {
@@ -462,6 +519,17 @@ impl Goal {
                 (Some(view_plans(plans, *at, listed, cx, &t)), Some(foot))
             }
             Phase::Running(plans, at) => (Some(view_plans(plans, *at, None, cx, &t)), None),
+            Phase::Question(question, at) => {
+                let mut list = Vec::new();
+                if !question.choices.is_empty() {
+                    list.push((t.key_enter(), t.keys_take()));
+                    list.push(("↑ ↓", t.keys_choose()));
+                } else {
+                    list.push((t.key_enter(), t.keys_answer()));
+                }
+                list.push((t.key_escape(), t.keys_cancel()));
+                (Some(view_question(question, *at)), Some(keys(&list)))
+            }
             Phase::Answer(answer, at) => {
                 let close = (t.key_escape(), t.keys_close());
                 let does = match answer.choice {
@@ -625,6 +693,44 @@ pub(super) fn keys(list: &[(&str, &str)]) -> Element<Outer> {
         .into()
     });
     row(pairs).gap(16).padding_xy(20, 0).height(36)
+}
+
+/// The question and its candidates: name, where and when, first words.
+fn view_question(question: &Question, at: usize) -> Element<Outer> {
+    let line = row![
+        icon("info").tone(Tone::AccentText),
+        text(question.text.as_str()).wrap().element().grow(1),
+    ]
+    .gap(16)
+    .align_items(Align::Start)
+    .padding_each(24, 14, 20, 10);
+    let rows = question
+        .choices
+        .iter()
+        .enumerate()
+        .map(|(index, choice)| choice_row(choice, index == at, index));
+    col![line, column(rows)].padding_each(0, 0, 0, 6)
+}
+
+fn choice_row(candidate: &Choice, chosen: bool, at: usize) -> Element<Outer> {
+    let top = row![
+        text(candidate.title.as_str()).role(TextRole::Label),
+        text(candidate.detail.as_str())
+            .role(TextRole::Small)
+            .tone(Tone::TextSecondary)
+            .right()
+            .element()
+            .grow(1),
+    ]
+    .gap(14);
+    let preview = (!candidate.preview.is_empty()).then(|| {
+        text(candidate.preview.as_str())
+            .role(TextRole::Small)
+            .tone(Tone::TextSecondary)
+    });
+    let content = col![top].push_some(preview).padding_xy(0, 6);
+    let content = row![icon(&candidate.icon).two_tone(), content.grow(1)].gap(14);
+    choice(content.element(), chosen, at)
 }
 
 type Listed = (u64, Option<usize>, Rc<Vec<String>>);

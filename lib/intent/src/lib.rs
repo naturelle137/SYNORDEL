@@ -18,6 +18,7 @@ extern crate std;
 mod advice;
 pub mod calc;
 mod catalogue;
+mod dialogue;
 mod index;
 mod moments;
 mod phrase;
@@ -38,8 +39,13 @@ use synordel_i18n::Locale;
 
 synordel_i18n::catalogue!(Texts, "i18n");
 
+pub use advice::Unavailable;
 pub use advice::{advise, suggest};
 pub use catalogue::Catalogue;
+pub use dialogue::{
+    BOUND, Choice, Done, Follow, Given, Memory, Next, Part, Question, REMEMBERED, Stale, Turn,
+    answer, converse, follow, subjects, understand,
+};
 pub use index::{COLLECTION, Entry, Index, Match, TAGS};
 pub use reference::Missing;
 pub use rules::{MAX_STEPS, NAMED, PAGE, Reading, describe_steps, items, objects, read, strongest};
@@ -55,6 +61,8 @@ pub struct Goal<'a> {
     /// Language of the answer and time zone. Goals are understood in every
     /// language.
     pub locale: Locale,
+    /// What the dialogue before adds to the words.
+    pub given: Option<&'a Given>,
 }
 
 /// What an interpretation is based on.
@@ -138,6 +146,12 @@ pub enum Misunderstanding {
     },
     /// An action for one object and too many of them.
     TooMany(usize),
+    /// Something Synordel cannot do at all, in the user's words for it.
+    Unavailable(Unavailable),
+    /// The goal refers to a result that does not count any more.
+    Forgotten(Stale),
+    /// The last result cannot be taken back or cut down.
+    NotTakenBack,
 }
 
 /// Proposes plans for goals. The only thing a model will ever do in Synordel's

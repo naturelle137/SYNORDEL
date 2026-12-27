@@ -9,6 +9,7 @@ use synordel_contracts::common::{Property, Value, ValueType};
 use synordel_contracts::intent::intent::{Step, Suggestion};
 use synordel_i18n::Language;
 
+use crate::dialogue::Stale;
 use crate::index::{CONTEXT, Entry};
 use crate::phrase::{Element, Mode, Pattern, Progress};
 use crate::reference::Missing;
@@ -60,6 +61,110 @@ const HELP: &[&str] = &[
     "how does this work",
 ];
 
+/// The word for a kind of object.
+pub(crate) fn kind_name(texts: &Texts, kind: &str) -> String {
+    match kind.split_once('/') {
+        Some(("text", "note")) => texts.kind_note().into(),
+        Some(("text", _)) => texts.kind_text().into(),
+        Some(("image", _)) => texts.kind_image().into(),
+        Some(("audio", _)) => texts.kind_audio().into(),
+        Some(("video", _)) => texts.kind_video().into(),
+        Some(("system", "collection")) => texts.kind_collection().into(),
+        Some(("system", "context")) => texts.kind_context().into(),
+        _ => texts.kind_object().into(),
+    }
+}
+
+/// What Synordel cannot do yet, so that it says so instead of guessing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unavailable {
+    LockScreen,
+    Screenshot,
+    Print,
+    Mail,
+    Browse,
+    Reminder,
+}
+
+/// Words that begin one of the things above. `*` stands for any ending.
+const UNAVAILABLE: &[(Unavailable, &[&[&str]])] = &[
+    (
+        Unavailable::LockScreen,
+        &[
+            &["sperr*", "bildschirm"],
+            &["bildschirm", "sperr*"],
+            &["sperr*", "rechner"],
+            &["sperr*", "computer"],
+            &["bildschirmsperre"],
+            &["lock", "screen"],
+            &["lock", "computer"],
+        ],
+    ),
+    (
+        Unavailable::Screenshot,
+        &[
+            &["screenshot*"],
+            &["bildschirmfoto"],
+            &["bildschirmaufnahme"],
+            &["screen", "capture"],
+            &["screen", "shot"],
+        ],
+    ),
+    (
+        Unavailable::Print,
+        &[&["drucke*"], &["ausdruck*"], &["print"]],
+    ),
+    (
+        Unavailable::Mail,
+        &[
+            &["email*"],
+            &["e-mail*"],
+            &["mail"],
+            &["mails"],
+            &["maile"],
+            &["sms"],
+            &["whatsapp"],
+        ],
+    ),
+    (
+        Unavailable::Browse,
+        &[
+            &["browser"],
+            &["webseite"],
+            &["website"],
+            &["google*"],
+            &["surf*"],
+        ],
+    ),
+    (
+        Unavailable::Reminder,
+        &[
+            &["erinner*"],
+            &["remind*"],
+            &["wecker"],
+            &["timer"],
+            &["alarm"],
+        ],
+    ),
+];
+
+/// Whether the goal asks for something that does not exist here.
+pub(crate) fn unavailable(words: &[Token]) -> Option<Unavailable> {
+    let has = |pattern: &str| {
+        words.iter().any(|token| {
+            token.kind == Kind::Word
+                && match pattern.strip_suffix('*') {
+                    Some(start) => token.norm.starts_with(start),
+                    None => token.norm == pattern,
+                }
+        })
+    };
+    let found = UNAVAILABLE
+        .iter()
+        .find(|(_, ways)| ways.iter().any(|way| way.iter().all(|word| has(word))));
+    found.map(|found| found.0)
+}
+
 struct Ranked {
     rank: i32,
     suggestion: Suggestion,
@@ -84,7 +189,7 @@ fn capital(text: &str) -> String {
 }
 
 /// Icon for a kind of object.
-fn icon(kind: &str) -> &'static str {
+pub(crate) fn icon(kind: &str) -> &'static str {
     match kind.split('/').next() {
         Some("text") => "note",
         Some("image") => "image",
@@ -125,22 +230,9 @@ impl Advice<'_> {
             .collect()
     }
 
-    fn kind_name(&self, kind: &str) -> String {
-        match kind.split_once('/') {
-            Some(("text", "note")) => self.texts.kind_note().into(),
-            Some(("text", _)) => self.texts.kind_text().into(),
-            Some(("image", _)) => self.texts.kind_image().into(),
-            Some(("audio", _)) => self.texts.kind_audio().into(),
-            Some(("video", _)) => self.texts.kind_video().into(),
-            Some(("system", "collection")) => self.texts.kind_collection().into(),
-            Some(("system", "context")) => self.texts.kind_context().into(),
-            _ => self.texts.kind_object().into(),
-        }
-    }
-
     fn describe(&self, entry: &Entry) -> String {
         let time = self.goal.locale.relative(entry.modified, self.goal.now);
-        alloc::format!("{} · {time}", self.kind_name(&entry.kind))
+        alloc::format!("{} · {time}", kind_name(&self.texts, &entry.kind))
     }
 
     /// Whether the goal is this action with this value already.
@@ -707,6 +799,29 @@ pub fn advise(
         Misunderstanding::Object(Missing::TooMany) => texts.why_many().into(),
         Misunderstanding::Object(Missing::NotOne) => texts.why_not_one().into(),
         Misunderstanding::TooMany(count) => texts.why_repeat(*count as i64),
+        // Nothing that sounds alike would help.
+        Misunderstanding::Unavailable(what) => {
+            let what = match what {
+                Unavailable::LockScreen => texts.cannot_lock(),
+                Unavailable::Screenshot => texts.cannot_screenshot(),
+                Unavailable::Print => texts.cannot_print(),
+                Unavailable::Mail => texts.cannot_mail(),
+                Unavailable::Browse => texts.cannot_browse(),
+                Unavailable::Reminder => texts.cannot_remind(),
+            };
+            return (texts.why_unavailable(what), Vec::new());
+        }
+        Misunderstanding::Forgotten(why) => {
+            let reason = match why {
+                Stale::Nothing => texts.why_no_result(),
+                Stale::Moved => texts.why_moved(),
+                Stale::Old => texts.why_old(),
+            };
+            return (reason.into(), Vec::new());
+        }
+        Misunderstanding::NotTakenBack => {
+            return (texts.why_not_taken_back().into(), Vec::new());
+        }
         Misunderstanding::Argument { action, label } => {
             let action = world.catalogue.find(action);
             texts.why_argument(action.map_or("", |action| action.label.as_str()), label)

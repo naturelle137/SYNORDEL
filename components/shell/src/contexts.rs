@@ -451,6 +451,7 @@ impl Shell {
             }
         });
         self.queue(id, ACTIVE, Value::Time(now));
+        self.moved_on();
         self.load_previews();
     }
 

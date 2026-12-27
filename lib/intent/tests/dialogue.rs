@@ -1,0 +1,461 @@
+//! Questions about unclear goals and goals that follow up on the last result.
+
+mod common;
+
+use core::pin::pin;
+use core::task::{Context, Poll, Waker};
+
+use common::{DAY, Fixture, NOW, Row};
+use synordel_contracts::actions::Effect;
+use synordel_contracts::common::{ObjectId, Value};
+use synordel_i18n::Locale;
+use synordel_interpreter::{
+    Catalogue, Done, Goal, Index, Knowledge, Memory, Misunderstanding, Next, Proposal, Question,
+    REMEMBERED, Rules, Search, Stale, Turn, World, advise, answer, converse, subjects, understand,
+};
+
+const MORE: &[Row] = &[
+    ("Ideen", "text/note", 9.0, 9.0, "Archiv", "", "Solarofen"),
+    ("Pflanzplan", "text/note", 3.0, 3.0, "Reisen", "", "Tomaten"),
+    (
+        "Einkaufsliste Balkon",
+        "text/note",
+        5.0,
+        4.0,
+        "",
+        "",
+        "Erde",
+    ),
+];
+
+fn run<T>(work: impl Future<Output = T>) -> T {
+    let mut work = pin!(work);
+    let mut cx = Context::from_waker(Waker::noop());
+    match work.as_mut().poll(&mut cx) {
+        Poll::Ready(value) => value,
+        Poll::Pending => panic!("nothing to wait for"),
+    }
+}
+
+struct Known(Fixture);
+
+impl Knowledge for Known {
+    fn look<R>(&self, with: impl FnOnce(&Index, &Catalogue) -> R) -> R {
+        with(&self.0.index, &self.0.catalogue)
+    }
+
+    async fn search(&self, wanted: &Search) -> Vec<ObjectId> {
+        self.0.search(wanted)
+    }
+}
+
+struct Talk {
+    known: Known,
+    memory: Memory,
+    language: &'static str,
+    now: i64,
+}
+
+impl Talk {
+    fn new(language: &'static str) -> Talk {
+        Talk {
+            known: Known(Fixture::with(language, MORE)),
+            memory: Memory::default(),
+            language,
+            now: 0,
+        }
+    }
+
+    fn id(&self, name: &str) -> ObjectId {
+        self.known.0.ids[name]
+    }
+
+    fn name(&self, id: ObjectId) -> String {
+        self.known.0.index.get(id).unwrap().name.clone()
+    }
+
+    fn goal<'a>(&self, text: &'a str, focus: Option<ObjectId>) -> Goal<'a> {
+        self.known.0.goal(text, focus, self.language)
+    }
+
+    fn say(&self, text: &str) -> Turn {
+        self.say_about(text, None)
+    }
+
+    fn say_about(&self, text: &str, focus: Option<ObjectId>) -> Turn {
+        let goal = self.goal(text, focus);
+        run(converse(&Rules, &self.known, &goal, &self.memory, self.now))
+    }
+
+    fn question(&self, text: &str) -> Question {
+        match self.say(text) {
+            Turn::Question(question) => question,
+            turn => panic!("{text}: {turn:?}"),
+        }
+    }
+
+    fn plan(&self, turn: Turn) -> Proposal {
+        match turn {
+            Turn::Plans(mut plans) => {
+                assert_eq!(plans.len(), 1, "{plans:#?}");
+                let locale = Locale::from_tag(self.language);
+                plans[0].check(&self.known.0.catalogue, locale).unwrap();
+                plans.remove(0)
+            }
+            turn => panic!("{turn:?}"),
+        }
+    }
+
+    /// The answer, read through like a new goal where it is one.
+    fn reply(&self, question: &Question, choice: Option<usize>, words: &str) -> Turn {
+        let fixture = &self.known.0;
+        let world = World {
+            index: &fixture.index,
+            catalogue: &fixture.catalogue,
+            searches: &Default::default(),
+        };
+        match answer(question, choice, words, &world) {
+            Next::Plans(plans) => Turn::Plans(plans),
+            Next::Read(text, given) => {
+                let goal = self.goal(&text, None);
+                run(understand(&Rules, &self.known, &goal, &given))
+            }
+            Next::Cancel => Turn::Cancelled,
+            Next::Other => Turn::Question(question.clone()),
+        }
+    }
+
+    /// What the plan has done, as the service notes it.
+    fn carried_out(&mut self, plan: &Proposal, undo: u64) {
+        let results: Vec<Value> = plan.steps.iter().map(|_| Value::None).collect();
+        let found = plan.steps.iter().zip(results).map(|(step, result)| {
+            match (step.effect, &step.arguments[..]) {
+                (Effect::Observe, [list]) => list.value.clone(),
+                _ => result,
+            }
+        });
+        let results: Vec<Value> = found.collect();
+        let done = Done {
+            objects: subjects(&plan.steps, &results, &self.known.0.catalogue),
+            steps: plan.steps.clone(),
+            undo,
+        };
+        self.memory.remember(done, self.now);
+    }
+
+    fn reason(&self, text: &str, turn: Turn) -> (String, usize) {
+        let Turn::Not(why) = turn else {
+            panic!("{text}: {turn:?}");
+        };
+        let fixture = &self.known.0;
+        let world = World {
+            index: &fixture.index,
+            catalogue: &fixture.catalogue,
+            searches: &Default::default(),
+        };
+        let (reason, suggestions) = advise(&self.goal(text, None), &world, &why);
+        (reason, suggestions.len())
+    }
+}
+
+/// The names of the objects the first step is about.
+fn about(talk: &Talk, plan: &Proposal) -> Vec<String> {
+    let mut all = Vec::new();
+    for argument in &plan.steps[0].arguments {
+        match &argument.value {
+            Value::Object(id) => all.push(talk.name(*id)),
+            Value::List(items) => all.extend(items.iter().filter_map(|item| match item {
+                Value::Object(id) => Some(talk.name(*id)),
+                _ => None,
+            })),
+            _ => {}
+        }
+    }
+    all
+}
+
+fn text_of(plan: &Proposal, name: &str) -> String {
+    let found = plan.steps[0].arguments.iter().find(|a| a.name == name);
+    match found.map(|a| &a.value) {
+        Some(Value::Text(text)) => text.clone(),
+        other => panic!("{other:?}"),
+    }
+}
+
+fn object_of(plan: &Proposal, name: &str) -> ObjectId {
+    let found = plan.steps[0].arguments.iter().find(|a| a.name == name);
+    match found.map(|a| &a.value) {
+        Some(Value::Object(id)) => *id,
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_name_of_two_objects_is_asked_about() {
+    let talk = Talk::new("de-DE");
+    let question = talk.question("Öffne Ideen");
+    assert_eq!(question.text, "Welches „Ideen“ meinst du?");
+    assert_eq!(question.choices.len(), 2);
+    assert!(!question.free);
+    let details: Vec<&str> = question.choices.iter().map(|c| c.detail.as_str()).collect();
+    assert!(details.iter().any(|d| d.contains("in „Archiv“")), "{details:?}");
+    assert!(details.iter().all(|d| d.starts_with("Notiz")), "{details:?}");
+
+    let (old, new) = (talk.id("Ideen#2"), talk.id("Ideen"));
+    let at = |id| question.choices.iter().position(|c| c.object == Some(id));
+    let opened = |turn| object_of(&talk.plan(turn), "object");
+    for (words, expected) in [
+        ("die aus dem Archiv", old),
+        ("Archiv", old),
+        ("die neuere", new),
+        ("die ältere", old),
+    ] {
+        assert_eq!(opened(talk.reply(&question, None, words)), expected, "{words}");
+    }
+    assert_eq!(opened(talk.reply(&question, at(old), "")), old);
+    let first = question.choices[0].object.unwrap();
+    let second = question.choices[1].object.unwrap();
+    for (words, expected) in [
+        ("die erste", first),
+        ("die zweite", second),
+        ("2", second),
+        ("the last one", second),
+    ] {
+        assert_eq!(opened(talk.reply(&question, None, words)), expected, "{words}");
+    }
+    for words in ["nein", "doch nicht", "keine", "cancel"] {
+        assert_eq!(talk.reply(&question, None, words), Turn::Cancelled, "{words}");
+    }
+    // Neither of them, nor both: asked again, nothing is guessed.
+    for words in ["die blaue", "die Notiz", "vielleicht", "3"] {
+        let turn = talk.reply(&question, None, words);
+        assert_eq!(turn, Turn::Question(question.clone()), "{words}");
+    }
+}
+
+#[test]
+fn a_missing_object_is_asked_about() {
+    let mut talk = Talk::new("en-US");
+    let gone = talk.id("Shopping List");
+    talk.known.0.index.remove(gone);
+    let question = talk.question("add coffee to my shopping list");
+    assert!(question.free);
+    assert_eq!(question.choices[0].title, "Einkaufsliste Balkon");
+    for (choice, words) in [(Some(0), ""), (None, "the first one"), (None, "Balkon")] {
+        let plan = talk.plan(talk.reply(&question, choice, words));
+        assert_eq!(plan.steps[0].action, "object.append", "{words}");
+        assert_eq!(object_of(&plan, "object"), talk.id("Einkaufsliste Balkon"));
+        assert_eq!(text_of(&plan, "text"), "coffee");
+    }
+    // Another object than one of those offered.
+    let plan = talk.plan(talk.reply(&question, None, "Pflanzplan"));
+    assert_eq!(object_of(&plan, "object"), talk.id("Pflanzplan"));
+}
+
+#[test]
+fn a_missing_name_is_asked_for() {
+    let talk = Talk::new("de-DE");
+    let question = talk.question("Benenne Pflanzplan um");
+    assert_eq!(question.text, "Umbenennen: Wie soll es heißen?");
+    assert!(question.choices.is_empty() && question.free);
+    let plan = talk.plan(talk.reply(&question, None, "Beetplan"));
+    assert_eq!(plan.steps[0].action, "object.rename");
+    assert_eq!(object_of(&plan, "object"), talk.id("Pflanzplan"));
+    assert_eq!(text_of(&plan, "name"), "Beetplan");
+    assert_eq!(talk.reply(&question, None, "abbrechen"), Turn::Cancelled);
+
+    let question = talk.question("Erstelle eine Sammlung");
+    let plan = talk.plan(talk.reply(&question, None, "Balkon"));
+    assert_eq!(plan.steps[0].action, "collection.create");
+    assert_eq!(text_of(&plan, "name"), "Balkon");
+}
+
+#[test]
+fn a_missing_target_is_asked_for() {
+    let talk = Talk::new("de-DE");
+    let question = talk.question("Lege Pflanzplan in eine Sammlung");
+    assert!(question.choices.iter().all(|c| c.detail.starts_with("Sammlung")));
+    let plan = talk.plan(talk.reply(&question, None, "Archiv"));
+    assert_eq!(plan.steps[0].action, "collection.add");
+    assert_eq!(object_of(&plan, "collection"), talk.id("Archiv"));
+
+    // Never the object in view without being said.
+    let turn = talk.say_about("lösche", Some(talk.id("Pflanzplan")));
+    let Turn::Question(question) = turn else {
+        panic!("{turn:?}");
+    };
+    let plan = talk.plan(talk.reply(&question, Some(0), ""));
+    assert_eq!(plan.steps[0].action, "object.discard");
+}
+
+fn moved(talk: &mut Talk) {
+    let plan = talk.plan(talk.say("Zeige alle Notizen aus Arbeit"));
+    let arbeit = ["Meeting Protokoll", "Flight Plan", "Strömungslehre", "Tragflächen"];
+    let found: Vec<Value> = arbeit.map(|n| Value::Object(talk.id(n))).into();
+    let done = Done {
+        objects: subjects(&plan.steps, &[Value::List(found)], &talk.known.0.catalogue),
+        steps: plan.steps.clone(),
+        undo: 0,
+    };
+    talk.memory.remember(done, talk.now);
+}
+
+#[test]
+fn what_is_said_next_is_about_the_last_result() {
+    let mut talk = Talk::new("de-DE");
+    moved(&mut talk);
+    let shown = talk.memory.last(talk.now).unwrap().objects.clone();
+    let shown: Vec<String> = shown.iter().map(|id| talk.name(*id)).collect();
+    let mut all = shown.clone();
+    all.sort();
+    assert_eq!(all.len(), 4);
+
+    for text in [
+        "und jetzt in die Sammlung Archiv",
+        "in die Sammlung Archiv",
+        "Lege sie in die Sammlung Archiv",
+    ] {
+        let plan = talk.plan(talk.say(text));
+        assert_eq!(plan.steps[0].action, "collection.add", "{text}");
+        let mut objects = about(&talk, &plan);
+        objects.retain(|name| name != "Archiv");
+        objects.sort();
+        assert_eq!(objects, all, "{text}");
+        // Shown before it changes anything.
+        assert!(plan.confidence < 90, "{text}: {}", plan.confidence);
+    }
+    let plan = talk.plan(talk.say("und löschen"));
+    assert_eq!(plan.steps[0].action, "object.discard");
+    assert_eq!(about(&talk, &plan).len(), 4);
+    assert!(plan.confidence < 90);
+
+    let plan = talk.plan(talk.say("nur die ersten zwei"));
+    assert_eq!(plan.steps[0].action, "object.find");
+    assert_eq!(about(&talk, &plan), shown[..2]);
+}
+
+#[test]
+fn a_change_is_cut_down_or_taken_back() {
+    let mut talk = Talk::new("de-DE");
+    let plan = talk.plan(talk.say("Lege alle Notizen aus Arbeit in die Sammlung Archiv"));
+    talk.carried_out(&plan, 7);
+
+    let Turn::Replace { run, undo, shown } = talk.say("nur die ersten zwei") else {
+        panic!("not replaced");
+    };
+    assert_eq!(undo, 7);
+    assert!(shown.confidence < 90);
+    let objects: Vec<Vec<String>> = run
+        .iter()
+        .map(|step| {
+            let plan = Proposal {
+                steps: vec![step.clone()],
+                ..shown.clone()
+            };
+            about(&talk, &plan)
+        })
+        .collect();
+    let changed: usize = objects.iter().map(|o| o.len() - 1).sum();
+    assert_eq!(changed, 2, "{objects:?}");
+
+    for text in ["doch nicht", "never mind", "Nee, doch nicht."] {
+        let Turn::Replace { run, undo, shown } = talk.say(text) else {
+            panic!("{text}");
+        };
+        assert_eq!((run.len(), undo), (0, 7), "{text}");
+        assert!(shown.understanding.starts_with("Rückgängig:"));
+        assert_eq!(shown.steps[0].action, "system.undo");
+    }
+}
+
+#[test]
+fn what_cannot_be_taken_back_is_said() {
+    let mut talk = Talk::new("de-DE");
+    moved(&mut talk);
+    let turn = talk.say("doch nicht");
+    assert_eq!(turn, Turn::Not(Misunderstanding::NotTakenBack));
+}
+
+#[test]
+fn after_a_while_or_elsewhere_nothing_is_referred_to() {
+    let follow_ups = [
+        "und jetzt in die Sammlung Archiv",
+        "nur die ersten zwei",
+        "doch nicht",
+        "lösche sie",
+    ];
+    let mut talk = Talk::new("de-DE");
+    let check = |talk: &Talk, why: Stale, told: &str| {
+        for text in follow_ups {
+            let turn = talk.say(text);
+            assert_eq!(turn, Turn::Not(Misunderstanding::Forgotten(why)), "{text}");
+            let (reason, suggestions) = talk.reason(text, turn);
+            assert!(reason.contains(told), "{text}: {reason}");
+            assert_eq!(suggestions, 0);
+        }
+    };
+    check(&talk, Stale::Nothing, "kein letztes Ergebnis");
+    moved(&mut talk);
+    talk.now = REMEMBERED - 1;
+    talk.plan(talk.say("nur die ersten zwei"));
+    talk.now = REMEMBERED;
+    check(&talk, Stale::Old, "zehn Minuten");
+    talk.now = 0;
+    talk.memory.move_on();
+    check(&talk, Stale::Moved, "Kontext");
+
+    // With an object in view `sie` can still mean that one.
+    let focus = talk.id("Pflanzplan");
+    let plan = talk.plan(talk.say_about("lösche sie", Some(focus)));
+    assert_eq!(object_of(&plan, "object"), focus);
+}
+
+#[test]
+fn a_goal_of_its_own_is_not_about_the_last_result() {
+    let mut talk = Talk::new("de-DE");
+    moved(&mut talk);
+    let plan = talk.plan(talk.say("und jetzt öffne den Pflanzplan"));
+    assert_eq!(object_of(&plan, "object"), talk.id("Pflanzplan"));
+    let focus = talk.id("Pflanzplan");
+    let plan = talk.plan(talk.say_about("Lösche diese Notiz", Some(focus)));
+    assert_eq!(object_of(&plan, "object"), focus);
+}
+
+#[test]
+fn what_does_not_exist_is_said_without_suggestions() {
+    let talk = Talk::new("de-DE");
+    for (text, told) in [
+        ("sperre den Bildschirm", "den Bildschirm sperren"),
+        ("mach einen Screenshot", "ein Bildschirmfoto machen"),
+    ] {
+        let turn = talk.say(text);
+        let (reason, suggestions) = talk.reason(text, turn);
+        assert!(reason.contains(told), "{text}: {reason}");
+        assert_eq!(suggestions, 0, "{text}");
+    }
+}
+
+/// The sentences of the product review on the issue.
+#[test]
+fn questions_about_one_object_and_about_changes() {
+    let talk = Talk::new("de-DE");
+    let plan = talk.plan(talk.say("was steht im Pflanzplan"));
+    assert_eq!(plan.steps[0].action, "object.open");
+
+    let plan = talk.plan(talk.say("zeig mir was sich seit gestern geändert hat"));
+    assert_eq!(plan.steps[0].action, "object.find");
+    let [from] = &plan.steps[0].arguments[..] else {
+        panic!("{:?}", plan.steps[0].arguments);
+    };
+    assert_eq!(from.name, "from");
+    let Value::Time(since) = from.value else {
+        panic!("{from:?}");
+    };
+    assert!(NOW - since < 2 * DAY);
+
+    let goal = "schreib in die notiz Pflanzplan dass die tomaten gegossen werden müssen";
+    let plan = talk.plan(talk.say(goal));
+    assert_eq!(plan.steps[0].action, "object.append");
+    assert_eq!(text_of(&plan, "text"), "die tomaten gegossen werden müssen");
+    assert_eq!(object_of(&plan, "object"), talk.id("Pflanzplan"));
+}

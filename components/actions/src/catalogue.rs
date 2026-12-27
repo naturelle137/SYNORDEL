@@ -629,6 +629,11 @@ fn objects(t: &Texts) -> Vec<ActionDescriptor> {
                 "en: open up {object}",
                 "en: (go|switch|jump) to {object}",
                 "{object}",
+                "de: öffne [etwas]",
+                "en: open [something]",
+                "de: was (steht|ist) (in|im|auf) [der|dem] [Notiz] {object}",
+                "en: (what is|what's) (in|inside|on) [the|my] {object}",
+                "en: what does [the|my] {object} say",
             ])
             .build(),
         Describe::new("object.rename", t.rename_label(), Effect::Reversible)
@@ -656,6 +661,9 @@ fn objects(t: &Texts) -> Vec<ActionDescriptor> {
                 "en: (change|set) the (name|title) of {object} to {name}",
                 "en: give {object} the (name|title) {name}",
                 "en: {object} should be (called|named) {name}",
+                "de: (benenne|benenn|nenne|nenn) {object} um",
+                "de: {object} umbenennen",
+                "en: rename [the] {object}",
             ])
             .build(),
         Describe::new("object.set_property", t.property_label(), Effect::Reversible)
@@ -722,6 +730,10 @@ fn objects(t: &Texts) -> Vec<ActionDescriptor> {
                 "en: (create|make|add|start) [a] [new] collection (with the name|for) {name}",
                 "en: new collection [called|named] {name}",
                 "en: a [new] collection [called|named] {name}",
+                "de: (erstelle|erstell|erzeuge|lege|leg|mach|mache) [eine] [neue] Sammlung [an]",
+                "de: neue Sammlung",
+                "en: (create|make) [a] [new] collection",
+                "en: new collection",
             ])
             .build(),
         Describe::new("collection.add", t.collection_add_label(), Effect::Reversible)
@@ -742,6 +754,8 @@ fn objects(t: &Texts) -> Vec<ActionDescriptor> {
                 "de: (füge|füg) {collection!} {object} hinzu",
                 "en: (add|put|place|file|sort|include|save) {object} (to|in|into|under) {collection}",
                 "en: {object} belongs (to|in) the collection {collection}",
+                "de: (lege|leg|pack|packe|steck|stecke|tu|tue) {object} in eine Sammlung",
+                "en: (add|put) {object} (to|into) a collection",
             ])
             .build(),
         Describe::new("collection.move", t.collection_move_label(), Effect::Reversible)
@@ -820,6 +834,9 @@ fn objects(t: &Texts) -> Vec<ActionDescriptor> {
                 "en: throw {object} away",
                 "en: (throw away|get rid of) {object}",
                 "en: (move|put) {object} (to|into|in) [the] (recovery|trash|bin)",
+                "de: (lösche|entferne) [etwas]",
+                "de: [etwas] löschen",
+                "en: (delete|remove) [something]",
             ])
             .build(),
         Describe::new("object.erase", t.erase_label(), Effect::Irreversible)
@@ -870,6 +887,8 @@ fn objects(t: &Texts) -> Vec<ActionDescriptor> {
                 "de: {text} (auf|in) {object!} (schreiben|setzen)",
                 "en: (add|append|write|put) {text} (to|on|in|into) {object!}",
                 "en: (add|append|write) (to|on|in) {object!} : {text*}",
+                "de: (schreib|schreibe|notiere) (in|auf) [die|der] [Notiz] {object!} [,] dass {text*}",
+                "en: (write|note) (in|to|on) [the] {object!} [,] that {text*}",
             ])
             .build(),
         Describe::new("object.duplicate", t.duplicate_label(), Effect::Reversible)
@@ -1007,6 +1026,11 @@ fn objects(t: &Texts) -> Vec<ActionDescriptor> {
                 "en: search {collection!} for {text}",
                 "en: search in {collection!} for {text}",
                 "{?!}",
+                "de: (zeige|zeig) [,] was sich {?!} geändert hat",
+                "de: was hat sich {?!} geändert",
+                "de: was ist {?!} neu",
+                "en: (show|find) [me] what [has] changed {?!}",
+                "en: what [has] changed {?!}",
             ])
             .build(),
         Describe::new("store.snapshot", t.snapshot_label(), Effect::Reversible)
