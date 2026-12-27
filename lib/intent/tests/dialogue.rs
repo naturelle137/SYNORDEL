@@ -456,6 +456,7 @@ fn what_does_not_exist_is_said_without_suggestions() {
     for (text, told) in [
         ("sperre den Bildschirm", "den Bildschirm sperren"),
         ("mach einen Screenshot", "ein Bildschirmfoto machen"),
+        ("lock the screen please", "den Bildschirm sperren"),
     ] {
         let turn = talk.say(text);
         let (reason, suggestions) = talk.reason(text, turn);
@@ -487,4 +488,25 @@ fn questions_about_one_object_and_about_changes() {
     assert_eq!(plan.steps[0].action, "object.append");
     assert_eq!(text_of(&plan, "text"), "die tomaten gegossen werden müssen");
     assert_eq!(object_of(&plan, "object"), talk.id("Pflanzplan"));
+}
+
+/// “Nothing found” reads like a lost object: a sentence is no search.
+#[test]
+fn a_sentence_is_no_search_and_no_name() {
+    let talk = Talk::new("de-DE");
+    for text in [
+        "zeige mir was im Speicher passiert wenn ich eine Datei lösche",
+        "was ist mit dem zweiten Objekt gemeint",
+        "zeig mir Ideen für die Geschenke",
+    ] {
+        let turn = talk.say(text);
+        let (reason, _) = talk.reason(text, turn);
+        assert!(
+            reason.starts_with("Das habe ich nicht verstanden"),
+            "{text}: {reason}"
+        );
+    }
+    // A new name that only says what for is asked for.
+    let question = talk.question("Erstelle eine Sammlung für meine Unterlagen");
+    assert!(question.free && question.text.ends_with("Wie soll es heißen?"));
 }

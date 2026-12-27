@@ -355,6 +355,11 @@ fn start(goal: &Goal<'_>, world: &World<'_>, words: &[Token]) -> Reading {
             plans.push(finish(draft, goal, world));
         }
     }
+    // `lock the screen` is no typing error of `look for the screen`.
+    let searches = |plan: &Proposal| plan.steps.iter().all(|step| step.action == "object.find");
+    if crate::advice::unavailable(words).is_some() && plans.iter().all(searches) {
+        plans.clear();
+    }
     if plans.is_empty() {
         let why = match crate::advice::unavailable(words) {
             Some(what) => Misunderstanding::Unavailable(what),
@@ -2076,7 +2081,12 @@ impl Rules<'_> {
                         && named
                             .iter()
                             .any(|token| crate::reference::kind_word(token).is_some());
-                    if is_sentence(named, 4) || kind {
+                    // `ideas for presents` is a description, too.
+                    let linked = named.len() > 2
+                        && named.iter().skip(1).any(|token| {
+                            token.is_any(&["in", "im", "for", "fuer", "of", "von", "vom"])
+                        });
+                    if is_sentence(named, 4) || kind || linked {
                         continue;
                     }
                     let text = raw(self.goal.text, named);
