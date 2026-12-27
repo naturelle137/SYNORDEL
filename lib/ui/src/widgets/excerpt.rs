@@ -14,7 +14,8 @@ use core::cell::RefCell;
 use synordel_gfx::text::LayoutOptions;
 use synordel_gfx::{Chamfer, Color, Rect};
 
-/// How far around its box a press still means it, logical pixels.
+/// How far beside its box a press still means it, logical pixels. Above and
+/// below it is the line and no more: the next box is that close.
 const REACH: i32 = 6;
 
 pub struct Excerpt<M = ()> {
@@ -149,7 +150,12 @@ impl<M: Clone + 'static> Widget<M> for Excerpt<M> {
                                 let middle = room.y - area.y + (room.h - side) / 2;
                                 state.boxes.borrow_mut().push(Shown {
                                     paragraph: index,
-                                    target: Rect::new(x, y, room.w, line).inset(-cx.px(REACH)),
+                                    target: Rect::new(
+                                        x - cx.px(REACH),
+                                        y,
+                                        room.w + 2 * cx.px(REACH),
+                                        line,
+                                    ),
                                     mark: Rect::new(x, middle, side, side),
                                 });
                             }
