@@ -859,9 +859,8 @@ const BESIDE: &[&str] = &[
 fn refers(name: &str) -> bool {
     let (all, _) = tokens(name);
     let words = words(&all);
-    let points = |w: &&Token| {
-        w.is_any(REFERRING) || ranked(&w.norm).is_some() || number(&w.norm).is_some()
-    };
+    let points =
+        |w: &&Token| w.is_any(REFERRING) || ranked(&w.norm).is_some() || number(&w.norm).is_some();
     words.iter().any(points)
         && words.iter().all(|w| {
             points(w)

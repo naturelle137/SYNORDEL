@@ -532,7 +532,12 @@ fn listed(talk: &mut Talk, names: &[&str]) {
     talk.memory.remember(done, talk.now);
 }
 
-const LIST: [&str; 4] = ["Flight Plan", "Meeting Protokoll", "Strömungslehre", "Tragflächen"];
+const LIST: [&str; 4] = [
+    "Flight Plan",
+    "Meeting Protokoll",
+    "Strömungslehre",
+    "Tragflächen",
+];
 
 #[test]
 fn a_position_is_one_of_the_last_result_and_shown_first() {
@@ -648,7 +653,10 @@ fn after_a_move_into_a_new_collection_it_is_about_what_was_moved() {
     assert_eq!((run.len(), undo), (2, 7));
     assert_eq!(run[0], plan.steps[0]);
     let collection = |step: &synordel_contracts::intent::intent::Step| {
-        step.arguments.iter().find(|a| a.name == "collection").cloned()
+        step.arguments
+            .iter()
+            .find(|a| a.name == "collection")
+            .cloned()
     };
     assert_eq!(collection(&run[1]), collection(&added));
     let Value::List(kept) = &run[1].arguments[0].value else {
