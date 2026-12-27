@@ -22,7 +22,9 @@ use crate::reference::{
     resolve,
 };
 use crate::sets::{self, Without};
-use crate::words::{FILLERS, Kind, SPOKEN, Token, fold, key, tokens, tolerance, typos};
+use crate::words::{
+    FILLERS, Kind, SPOKEN, Token, fold, is_sentence, key, tokens, tolerance, typos,
+};
 use crate::{Goal, Misunderstanding, Proposal, Search, Texts, World, calc, result_of, step_of};
 
 /// Steps a plan may have.
@@ -1645,6 +1647,19 @@ impl Rules<'_> {
                     return Err(None);
                 }
                 let quoted = slot.iter().any(|token| token.kind == Kind::Quoted);
+                if parameter.name == "name" && !(quoted && slot.len() == 1) {
+                    // `a folder for my papers` says what for, not its name.
+                    if slot.len() > 1 && slot[0].is_any(&["for", "about", "with", "mit", "fuer"]) {
+                        return Err(Some(Misunderstanding::Argument {
+                            action: action.id.clone(),
+                            label: parameter.label.clone(),
+                        }));
+                    }
+                    // `"Regeln" in Verein and add …` is no name.
+                    if quoted || slot.len() > 6 {
+                        return Err(None);
+                    }
+                }
                 if !(quoted && slot.len() == 1) {
                     // Long free texts are more likely to hide something.
                     let mut cost = 2 * slot.len().min(12) as i32;
@@ -1658,6 +1673,14 @@ impl Rules<'_> {
                         }
                     }
                     draft.rank -= cost;
+                }
+                // `write in it not the …` does not say to write that.
+                if !quoted
+                    && slot.len() > 1
+                    && (slot[0].is_any(&["nicht", "not"])
+                        || slot[0].is_any(&["auch", "also"]) && slot[1].is_any(&["nicht", "not"]))
+                {
+                    return Err(None);
                 }
                 if !(quoted && slot.len() == 1) && sets::first_marker(slot).is_some() {
                     draft.swallowed = Some(raw(self.goal.text, slot));
@@ -1995,6 +2018,7 @@ impl Rules<'_> {
                     let words: Vec<String> =
                         [filter.text, filter.name].into_iter().flatten().collect();
                     if !words.is_empty() {
+                        good &= !is_sentence(&tokens(&words.join(" ")).0, 5);
                         good &= add("text", Value::Text(words.join(" ")));
                     }
                     if let Some(collection) = filter.collection {
@@ -2045,6 +2069,16 @@ impl Rules<'_> {
                         }
                         _ => slot,
                     };
+                    // A search is for a few words. A whole sentence, or a
+                    // description that was not understood, finds nothing, and
+                    // “nothing found” reads like a lost object.
+                    let kind = named.len() > 1
+                        && named
+                            .iter()
+                            .any(|token| crate::reference::kind_word(token).is_some());
+                    if is_sentence(named, 4) || kind {
+                        continue;
+                    }
                     let text = raw(self.goal.text, named);
                     draft.rank -= 6 + slot.len() as i32;
                     let words = slot.iter().any(|token| token.kind != Kind::Mark);

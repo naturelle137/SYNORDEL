@@ -15,9 +15,9 @@ use synordel_contracts::intent::intent::Step;
 
 use crate::advice::{icon, kind_name};
 use crate::index::{COLLECTION, Entry, Index};
-use crate::reference::{Missing, kind_word};
+use crate::reference::{ARTICLES, Missing, kind_word};
 use crate::rules::{MAX_STEPS, describe_steps, strongest};
-use crate::words::{Kind, Token, key, tokens};
+use crate::words::{Kind, Token, is_sentence, key, tokens};
 use crate::{Goal, Interpreter, Knowledge, Misunderstanding, Proposal, Texts, World, step_of};
 
 /// How long the last result can be referred to.
@@ -177,6 +177,13 @@ const TAKE_BACK: &[&str] = &[
     "forget it",
     "on second thought no",
     "dont do that",
+    "vergiss das",
+    "vergiss es",
+    "vergiss das schon",
+    "nimm das zurueck",
+    "never mind i changed my mind",
+    "i changed my mind",
+    "ich habs mir anders ueberlegt",
 ];
 
 /// Words in front of a follow-up.
@@ -278,6 +285,11 @@ fn narrow(words: &[&Token]) -> Option<(Part, usize)> {
         && let Some(n) = number(&next.norm)
     {
         count = Some(n);
+        rest = more;
+    }
+    while let [more @ .., last] = rest
+        && last.is_any(&["bitte", "please"])
+    {
         rest = more;
     }
     // At most a noun: `only the first two notes`.
@@ -550,12 +562,19 @@ fn question(
                 Missing::Collection(name) => (name, alloc::vec![COLLECTION.to_string()]),
                 _ => return None,
             };
-            // The words have to be in the goal to be replaced.
-            if !goal.text.contains(name.as_str()) {
+            // The words have to be in the goal to be replaced, and be a
+            // name: not part of a sentence that was read wrongly.
+            let (words, _) = tokens(name);
+            let preposition = words.first().is_some_and(|first| {
+                first.is_any(&[
+                    "in", "im", "vom", "von", "zu", "zur", "to", "from", "of", "for",
+                ])
+            });
+            if !goal.text.contains(name.as_str()) || preposition || is_sentence(&words, 4) {
                 return None;
             }
             let found = candidates(name, &kinds, index);
-            if found.is_empty() {
+            if found.is_empty() || words.iter().all(|word| word.is_any(ARTICLES)) {
                 return None;
             }
             Some(Question {
@@ -923,8 +942,12 @@ pub async fn converse(
                 // With an object in view, `lösche sie` can mean that one.
                 let turn = understand(interpreter, knowledge, goal, &Given::default()).await;
                 let nothing = matches!(turn, Turn::Not(_)) || only_searches(&turn);
+                // In a long goal `sie` mostly means something said in it.
+                let (all, _) = tokens(goal.text);
+                let refers =
+                    words(&all).len() <= 6 || all.first().is_some_and(|first| first.is_any(AFTER));
                 return match last {
-                    Err(why) if nothing => stale(why),
+                    Err(why) if nothing && refers => stale(why),
                     _ => turn,
                 };
             }

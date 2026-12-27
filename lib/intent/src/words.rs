@@ -59,6 +59,25 @@ pub const FILLERS: &[&str] = &[
     "gern", "mir", "uns", "please", "just", "now", "quickly", "me", "kindly",
 ];
 
+/// Words that make a sentence of some words, so that they are no name and
+/// nothing to search for.
+const SENTENCE: &[&str] = &[
+    "ich", "du", "er", "wir", "ihr", "sie", "es", "mich", "dich", "ist", "sind", "war", "waren",
+    "wird", "werden", "wurde", "wurden", "kann", "kannst", "koennen", "soll", "sollen", "muss",
+    "muessen", "will", "wollen", "hat", "haben", "habe", "hast", "was", "wer", "wie", "warum",
+    "wann", "welche", "welcher", "und", "oder", "nicht", "wenn", "dass", "i", "you", "he", "she",
+    "it", "we", "they", "my", "is", "are", "was", "were", "be", "would", "can", "could", "should",
+    "must", "do", "does", "did", "have", "has", "had", "what", "who", "why", "how", "where",
+    "when", "which", "and", "or", "not", "if", "that",
+];
+
+/// Whether words are more than a name: longer than `most` words, or with a
+/// word that only a sentence has. What is quoted is a name.
+pub fn is_sentence(words: &[Token], most: usize) -> bool {
+    let words: Vec<&Token> = words.iter().filter(|t| t.kind != Kind::Mark).collect();
+    words.len() > most || words.len() > 1 && words.iter().any(|token| token.is_any(SENTENCE))
+}
+
 /// Articles as they are spoken, and as they are written.
 pub const SPOKEN: &[(&str, &str)] = &[
     ("ne", "eine"),

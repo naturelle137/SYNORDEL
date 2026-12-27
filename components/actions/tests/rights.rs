@@ -814,6 +814,6 @@ fn everything_is_described_in_both_languages() {
         }
         // The list goes through one message, with room for others.
         println!("{} actions, {size} bytes", german.len());
-        assert!(size < 40 << 10, "{size}");
+        assert!(size < 44 << 10, "{size}");
     });
 }

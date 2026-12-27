@@ -14,7 +14,7 @@ use crate::index::{CONTEXT, Entry};
 use crate::phrase::{Element, Mode, Pattern, Progress};
 use crate::reference::Missing;
 use crate::rules::{Reading, read};
-use crate::words::{Kind, Token, fold, key, tokens};
+use crate::words::{Kind, Token, fold, is_sentence, key, tokens};
 use crate::{Goal, Misunderstanding, Texts, World, calc};
 
 /// Suggestions at once.
@@ -782,6 +782,11 @@ pub fn advise(
         Misunderstanding::Empty => texts.why_empty().into(),
         Misunderstanding::Unknown => texts.why_unknown().into(),
         Misunderstanding::TooLong => texts.why_too_long().into(),
+        // Part of a sentence is no name that could be missing: said like
+        // that, it reads as if something were lost.
+        Misunderstanding::Object(Missing::Name { text, .. }) if is_sentence(&tokens(text).0, 5) => {
+            texts.why_unknown().into()
+        }
         Misunderstanding::Object(Missing::Name { text, .. }) => {
             texts.why_name(quote(text, goal.locale))
         }

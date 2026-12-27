@@ -1,5 +1,6 @@
 //! Questions about unclear goals and goals that follow up on the last result.
 
+#[allow(dead_code, reason = "shared with the corpus")]
 mod common;
 
 use core::pin::pin;
@@ -198,8 +199,14 @@ fn a_name_of_two_objects_is_asked_about() {
     assert_eq!(question.choices.len(), 2);
     assert!(!question.free);
     let details: Vec<&str> = question.choices.iter().map(|c| c.detail.as_str()).collect();
-    assert!(details.iter().any(|d| d.contains("in „Archiv“")), "{details:?}");
-    assert!(details.iter().all(|d| d.starts_with("Notiz")), "{details:?}");
+    assert!(
+        details.iter().any(|d| d.contains("in „Archiv“")),
+        "{details:?}"
+    );
+    assert!(
+        details.iter().all(|d| d.starts_with("Notiz")),
+        "{details:?}"
+    );
 
     let (old, new) = (talk.id("Ideen#2"), talk.id("Ideen"));
     let at = |id| question.choices.iter().position(|c| c.object == Some(id));
@@ -210,7 +217,11 @@ fn a_name_of_two_objects_is_asked_about() {
         ("die neuere", new),
         ("die ältere", old),
     ] {
-        assert_eq!(opened(talk.reply(&question, None, words)), expected, "{words}");
+        assert_eq!(
+            opened(talk.reply(&question, None, words)),
+            expected,
+            "{words}"
+        );
     }
     assert_eq!(opened(talk.reply(&question, at(old), "")), old);
     let first = question.choices[0].object.unwrap();
@@ -221,10 +232,18 @@ fn a_name_of_two_objects_is_asked_about() {
         ("2", second),
         ("the last one", second),
     ] {
-        assert_eq!(opened(talk.reply(&question, None, words)), expected, "{words}");
+        assert_eq!(
+            opened(talk.reply(&question, None, words)),
+            expected,
+            "{words}"
+        );
     }
     for words in ["nein", "doch nicht", "keine", "cancel"] {
-        assert_eq!(talk.reply(&question, None, words), Turn::Cancelled, "{words}");
+        assert_eq!(
+            talk.reply(&question, None, words),
+            Turn::Cancelled,
+            "{words}"
+        );
     }
     // Neither of them, nor both: asked again, nothing is guessed.
     for words in ["die blaue", "die Notiz", "vielleicht", "3"] {
@@ -274,7 +293,12 @@ fn a_missing_name_is_asked_for() {
 fn a_missing_target_is_asked_for() {
     let talk = Talk::new("de-DE");
     let question = talk.question("Lege Pflanzplan in eine Sammlung");
-    assert!(question.choices.iter().all(|c| c.detail.starts_with("Sammlung")));
+    assert!(
+        question
+            .choices
+            .iter()
+            .all(|c| c.detail.starts_with("Sammlung"))
+    );
     let plan = talk.plan(talk.reply(&question, None, "Archiv"));
     assert_eq!(plan.steps[0].action, "collection.add");
     assert_eq!(object_of(&plan, "collection"), talk.id("Archiv"));
@@ -290,7 +314,12 @@ fn a_missing_target_is_asked_for() {
 
 fn moved(talk: &mut Talk) {
     let plan = talk.plan(talk.say("Zeige alle Notizen aus Arbeit"));
-    let arbeit = ["Meeting Protokoll", "Flight Plan", "Strömungslehre", "Tragflächen"];
+    let arbeit = [
+        "Meeting Protokoll",
+        "Flight Plan",
+        "Strömungslehre",
+        "Tragflächen",
+    ];
     let found: Vec<Value> = arbeit.map(|n| Value::Object(talk.id(n))).into();
     let done = Done {
         objects: subjects(&plan.steps, &[Value::List(found)], &talk.known.0.catalogue),
