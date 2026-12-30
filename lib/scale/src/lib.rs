@@ -1,5 +1,9 @@
 //! Makes a picture smaller row by row: every new pixel is the average of the
-//! area it covers.
+//! area it covers. Shared by the decoders.
+#![cfg_attr(not(test), no_std)]
+#![forbid(unsafe_code)]
+
+extern crate alloc;
 
 use alloc::vec;
 use alloc::vec::Vec;

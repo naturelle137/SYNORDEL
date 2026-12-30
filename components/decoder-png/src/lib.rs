@@ -1,15 +1,14 @@
 //! Decoder for PNG pictures, `contracts/image.sidl`.
 //!
 //! Files come from anywhere, so this component has no permissions besides the
-//! log. [`png`] is the decoder, written without `unsafe`; [`scale`] makes
-//! pictures smaller while they are read.
+//! log. [`png`] is the decoder, written without `unsafe`; `synordel-scale`
+//! makes pictures smaller while they are read.
 #![no_std]
 #![forbid(unsafe_code)]
 
 extern crate alloc;
 
 pub mod png;
-pub mod scale;
 
 use alloc::rc::Rc;
 use alloc::vec;
@@ -23,6 +22,7 @@ use synordel_contracts::{Connection, Contract};
 use synordel_rt::exec::{Either, select};
 use synordel_rt::sync::Mutex;
 use synordel_rt::{Memory, Startup, thread, warn};
+use synordel_scale as scale;
 
 use png::Error;
 

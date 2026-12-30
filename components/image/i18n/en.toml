@@ -11,6 +11,7 @@ try_again = "Try again"
 gone = "This picture was erased."
 recovery = "This picture is in Recovery. You can bring it back in the object space."
 damaged = "The picture is damaged. {rows:number} of {all:number} rows are readable."
+damaged_coarse = "The picture is damaged and only partly readable."
 
 [none]
 title = "No picture is open"

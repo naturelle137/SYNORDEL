@@ -12,6 +12,7 @@ name = "decoder-png"
 miniz_oxide = { version = "0.9", default-features = false, features = ["with-alloc"] }
 synordel-contracts.workspace = true
 synordel-rt.workspace = true
+synordel-scale = { path = "../../lib/scale" }
 
 [dev-dependencies]
 png = "0.18"
