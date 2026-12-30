@@ -45,6 +45,7 @@ use crate::objects::Objects;
 use crate::policy;
 use crate::registry::{Provider, Registry, unknown};
 use crate::system::System;
+use crate::tasks::Tasks;
 use crate::undo::{Obstacle, Undo};
 
 /// Objects of a question whose names are told apart.
@@ -64,6 +65,7 @@ pub struct Hub {
     objects: Objects,
     system: System,
     import: Import,
+    tasks: Tasks,
     network: Network,
     registry: Registry,
     audit: Audit,
@@ -84,6 +86,7 @@ enum Source {
     Objects,
     System,
     Import,
+    Tasks,
     Network,
     Undo,
     Provider(Rc<Provider>),
@@ -109,6 +112,10 @@ impl Hub {
                 exchange: startup.service("exchange"),
                 one: Mutex::default(),
             },
+            tasks: Tasks::new(Objects {
+                storage: storage.clone(),
+                components: components.clone(),
+            }),
             network: Network {
                 components: components.clone(),
                 control: startup.service("network"),
@@ -190,6 +197,8 @@ impl Hub {
             Source::Undo
         } else if action.starts_with("exchange.") {
             Source::Import
+        } else if action.starts_with("task.") {
+            Source::Tasks
         } else if action.starts_with("network.") {
             Source::Network
         } else if action.starts_with("system.") || action.starts_with("component.") {
@@ -234,6 +243,17 @@ impl Hub {
             Undo::Snapshot(generation) => {
                 let done = store().await?.delete_snapshot(*generation).await;
                 done.map_err(failure)
+            }
+            Undo::Task {
+                note,
+                line,
+                words,
+                done,
+            } => {
+                let task = (*note, *line, words);
+                self.tasks
+                    .revert(task, !*done, entry.origin, author, locale)
+                    .await
             }
             Undo::Setting { key, old, new } => {
                 let language = locale.language.code();
@@ -580,6 +600,7 @@ impl Client {
             Source::Objects => self.hub.objects.invoke(&checked.call).await,
             Source::System => self.hub.system.invoke(&checked.call).await,
             Source::Import => self.hub.import.invoke(&checked.call).await,
+            Source::Tasks => self.hub.tasks.invoke(&checked.call).await,
             Source::Network => self.hub.network.invoke(&checked.call).await,
             Source::Provider(provider) => provider.invoke(&checked.call).await,
             Source::Undo => self.undo_last(&texts).await,
@@ -680,7 +701,18 @@ impl Client {
                     for item in items.drain(..) {
                         let visible = match &item {
                             Value::Object(id) => self.is_member(scope, *id).await,
-                            Value::List(_) => false,
+                            // A row, such as a task with its note.
+                            Value::List(row) => {
+                                let mut visible = true;
+                                for part in row {
+                                    visible &= match part {
+                                        Value::Object(id) => self.is_member(scope, *id).await,
+                                        Value::List(_) => false,
+                                        _ => true,
+                                    };
+                                }
+                                visible
+                            }
                             _ => true,
                         };
                         if visible {

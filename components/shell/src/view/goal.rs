@@ -6,7 +6,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use synordel_appkit::contracts::actions::Effect;
-use synordel_appkit::contracts::common::{ObjectId, Value};
+use synordel_appkit::contracts::common::{ObjectId, Property, Value};
 use synordel_appkit::contracts::intent::intent::{Plan, Step, Suggestion};
 use synordel_appkit::contracts::storage::ObjectInfo;
 use synordel_appkit::ui::*;
@@ -218,6 +218,9 @@ impl Goal {
             Phase::Plans(plans, at) if plans[at].max_effect != Effect::Irreversible => {
                 self.run(plans, at)
             }
+            Phase::Answer(answer, at) if at < answer.tasks.len() => {
+                Task::message(wrap(Message::Open(at)))
+            }
             Phase::Answer(answer, at) => match answer.objects.get(at) {
                 Some(_) => Task::message(wrap(Message::Open(at))),
                 None => Task::message(Outer::CloseGoal),
@@ -247,7 +250,9 @@ impl Goal {
         };
         match &mut self.phase {
             Phase::Plans(plans, at) => *at = next(*at, plans.len()),
-            Phase::Answer(answer, at) => *at = next(*at, answer.objects.len()),
+            Phase::Answer(answer, at) => {
+                *at = next(*at, answer.objects.len().max(answer.tasks.len()));
+            }
             Phase::Typing | Phase::Advice(_) | Phase::Trouble(_) => return self.step_line(down),
             _ => {}
         }
@@ -376,6 +381,24 @@ impl Goal {
             }
             Message::Open(at) => {
                 if let Phase::Answer(answer, _) = &self.phase
+                    && let Some(task) = answer.tasks.get(at)
+                {
+                    let mut arguments = Vec::from([
+                        property("note", Value::Object(task.note.id)),
+                        property("line", Value::Int(task.line)),
+                    ]);
+                    let action = match answer.choice {
+                        Some(done) => {
+                            arguments.push(property("text", Value::Text(task.text.clone())));
+                            arguments.push(property("done", Value::Bool(done)));
+                            "task.tick"
+                        }
+                        None => "task.open",
+                    };
+                    self.shell.act(action, arguments);
+                    return Task::message(Outer::CloseGoal);
+                }
+                if let Phase::Answer(answer, _) = &self.phase
                     && let Some(object) = answer.objects.get(at)
                 {
                     self.shell.open_object(object);
@@ -441,13 +464,13 @@ impl Goal {
             Phase::Running(plans, at) => (Some(view_plans(plans, *at, None, cx, &t)), None),
             Phase::Answer(answer, at) => {
                 let close = (t.key_escape(), t.keys_close());
-                let foot = match answer.objects.is_empty() {
+                let does = match answer.choice {
+                    Some(true) => t.keys_tick(),
+                    _ => t.keys_open(),
+                };
+                let foot = match answer.objects.is_empty() && answer.tasks.is_empty() {
                     true => keys(&[close]),
-                    false => keys(&[
-                        (t.key_enter(), t.keys_open()),
-                        ("↑ ↓", t.keys_choose()),
-                        close,
-                    ]),
+                    false => keys(&[(t.key_enter(), does), ("↑ ↓", t.keys_choose()), close]),
                 };
                 (Some(view_answer(answer, *at, cx)), Some(foot))
             }
@@ -743,7 +766,71 @@ fn view_listed(
     col![toggle].push_some(list).into()
 }
 
+/// Tasks below the names of their notes.
+fn view_tasks(answer: &Achieved, at: usize) -> Element<Outer> {
+    let picked = Rc::new(picked_rows(answer));
+    // The first row of a note is its name, the one after it its first task.
+    let heading = |row: usize, picked: &[usize]| picked.get(row + 1) == picked.get(row);
+    let last = picked.iter().rposition(|index| *index == at);
+    let chosen = last.unwrap_or(0);
+    let tasks = Rc::new(answer.tasks.clone());
+    let rows = picked.clone();
+    // No `on_select`: a single click takes a row, and the keys are those of
+    // the line above.
+    let list = list(picked.len(), move |row| {
+        let index = rows[row.index];
+        let task = &tasks[index];
+        let (content, name) = match heading(row.index, &rows) {
+            true => (
+                row![
+                    icon("note").two_tone(),
+                    text(task.note.name.as_str())
+                        .role(TextRole::Label)
+                        .element()
+                        .grow(1),
+                ]
+                .gap(14)
+                .padding_xy(24, 0),
+                task.note.name.as_str(),
+            ),
+            false => (
+                row![text(task.text.as_str()).element().grow(1)].padding_each(56, 0, 24, 0),
+                task.text.as_str(),
+            ),
+        };
+        pressable(content.height(32), name, wrap(Message::Open(index)))
+    })
+    .row_height(32)
+    .label(answer.summary.as_str())
+    .selection(&Selection::single(chosen));
+    let heading = text(answer.summary.as_str())
+        .role(TextRole::SmallLabel)
+        .tone(Tone::TextSecondary);
+    col![
+        heading.padding_each(24, 10, 20, 4),
+        list.element().max_height(ROW * 8),
+    ]
+    .padding_each(0, 0, 0, 6)
+}
+
+/// The task each row of [`view_tasks`] stands for; a name of a note stands for
+/// its first one.
+fn picked_rows(answer: &Achieved) -> Vec<usize> {
+    let mut rows = Vec::new();
+    for (index, task) in answer.tasks.iter().enumerate() {
+        let before = index.checked_sub(1).map(|i| answer.tasks[i].note.id);
+        if before != Some(task.note.id) {
+            rows.push(index);
+        }
+        rows.push(index);
+    }
+    rows
+}
+
 fn view_answer(answer: &Achieved, at: usize, cx: &Cx) -> Element<Outer> {
+    if !answer.tasks.is_empty() {
+        return view_tasks(answer, at);
+    }
     let is_list = matches!(answer.value, Value::List(_)) && !answer.objects.is_empty();
     if !is_list {
         // A value is what was asked for, so it comes first and large.
@@ -783,6 +870,13 @@ fn view_answer(answer: &Achieved, at: usize, cx: &Cx) -> Element<Outer> {
         scroll(column(rows)).element().max_height(ROW * 8),
     ]
     .padding_each(0, 0, 0, 6)
+}
+
+fn property(name: &str, value: Value) -> Property {
+    Property {
+        name: name.into(),
+        value,
+    }
 }
 
 fn view_object(object: &ObjectInfo, cx: &Cx) -> Element<Outer> {

@@ -24,6 +24,8 @@ pub fn view(space: &ObjectSpace, cx: &Cx) -> Element<Message> {
     let menu = menu(space, cx);
     let content = if space.is_searching() {
         results(space, cx)
+    } else if space.place == Place::Tasks {
+        return super::tasks::view(space, cx);
     } else if space.look() == Look::Graph && space.center.is_some() {
         graph(space, cx)
     } else if space.rows.is_empty() {

@@ -19,6 +19,8 @@ enum Look {
 pub struct Toggle<M> {
     look: Look,
     label: String,
+    /// Name for assistive technology where no label is drawn.
+    name: String,
     on: bool,
     /// Some of several things are on.
     mixed: bool,
@@ -32,6 +34,7 @@ pub fn toggle<M>(label: impl Into<String>, on: bool) -> Toggle<M> {
     Toggle {
         look: Look::Toggle,
         label: label.into(),
+        name: String::new(),
         on,
         mixed: false,
         enabled: true,
@@ -52,6 +55,12 @@ impl<M> Toggle<M> {
     pub fn on_change(mut self, message: impl Fn(bool) -> M + 'static) -> Self {
         self.on_change = Some(Box::new(message));
         self
+    }
+
+    /// What the switch is called if the text of its row says it.
+    pub fn name(self, name: impl Into<String>) -> Self {
+        let name = name.into();
+        Self { name, ..self }
     }
 
     pub fn enabled(self, enabled: bool) -> Self {
@@ -217,7 +226,11 @@ impl<M: Clone + 'static> Widget<M> for Toggle<M> {
             (_, true) => "on",
             _ => "off",
         };
-        let semantics = Semantics::new(role, self.label.as_str()).value(value);
+        let name = match self.name.is_empty() {
+            true => &self.label,
+            false => &self.name,
+        };
+        let semantics = Semantics::new(role, name.as_str()).value(value);
         Some(semantics.enabled(self.is_active()))
     }
 }

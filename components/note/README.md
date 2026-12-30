@@ -29,7 +29,9 @@ whose text a version after its base already has (it could not be removed, or
 the component ended first) is dropped at the next start.
 
 If somebody else has changed the object, changes of different lines are joined.
-For the same lines the user decides; the other text stays as a version.
+For the same lines the user decides; the other text stays as a version. A
+change that only ticks tasks (`task.tick`) is joined with anything typed, also
+in the ticked line, as long as that line keeps its words.
 Until then there is only the draft, also on closing; one that failed is written
 again after 2 s.
 
@@ -38,6 +40,8 @@ something that was taken back is removed first. If neither draft nor version can
 be written (a store that refuses, in a conflict also a difference over 20 KiB),
 or after 4 s, the user is asked. A change of somebody else that is joined while
 closing does not stop it; one that needs the user's choice does.
+
+A launch argument `line` places the caret at the end of that line.
 
 A note called "Neue Notiz" or "New note" is named after its first line with the
 first version, and goes on being called like it until somebody renames it. As

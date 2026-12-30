@@ -9,7 +9,7 @@ the details; outside of the distrobox put `scripts/dev` in front.
 | `lint` | clippy for the targets that are not the host |
 | `image` | system disk `<target>/synordel/system.img`; `--previous OLD.img --generation 2` adds a fallback generation |
 | `data FILE` | empty data disk, never overwrites |
-| `run` | window with the current sources, data disk kept in `build/vm/` |
+| `run` | window with the current sources; disks kept in `build/vm/` (`SYNORDEL_VM_DIR`) |
 | `test [SUITE [NAME…]]…` | boots in QEMU (loader, core, abi, storage, system; `test system notes` runs one script), summary in `<target>/synordel/test/summary.json` |
 | `shot` | boots without a window, plays a script, saves PNG pictures and the serial log |
 | `bench` | start times and measurements of the guest |
@@ -74,7 +74,8 @@ A crate for tests adds `test = true`: it is compiled only for test images.
 
 ## `system/system.toml`
 
-Compiled into the bundle entry `system/manifest` (`contracts/manifest.sidl`).
+With `system/components/*.toml` (one new component each, see the README there)
+compiled into the bundle entry `system/manifest` (`contracts/manifest.sidl`).
 The head of the file describes the format. Unknown fields, missing programs,
 providers and entries are errors. `[files]` adds further bundle entries, path
 from the root of the repository:

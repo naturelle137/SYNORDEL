@@ -11,6 +11,7 @@ use fatfs::{
 };
 use synordel_boot::config::{BootConfig, Tries};
 use synordel_boot::manifest::{BUNDLE, CORE, FileDigest, Manifest};
+use synordel_update::package;
 
 use crate::bundle::{self, Contents};
 use crate::{compile, gpt, paths, system};
@@ -18,6 +19,8 @@ use crate::{compile, gpt, paths, system};
 const MIB: u64 = 1024 * 1024;
 const LOADER: &str = "EFI/BOOT/BOOTX64.EFI";
 const CONFIG: &str = "synordel/boot.conf";
+/// Bundle entry with the trusted key, see `system/system.toml`.
+pub const KEY: &str = "update/key";
 
 #[derive(Args, Clone)]
 #[group(skip)]
@@ -36,6 +39,10 @@ pub struct Options {
     /// Starts without confirmation before the loader uses the fallback.
     #[arg(long, default_value_t = 3, requires = "previous")]
     pub tries: u32,
+    /// For a release: the system trusts no key for update packages, so none
+    /// is installed.
+    #[arg(long)]
+    pub release: bool,
     /// Result; default `<target>/synordel/system.img`.
     #[arg(long)]
     pub output: Option<PathBuf>,
@@ -49,6 +56,7 @@ impl Default for Options {
             cmdline: String::new(),
             previous: None,
             tries: 3,
+            release: false,
             output: None,
         }
     }
@@ -96,6 +104,13 @@ pub fn build(options: &Options) -> Result<PathBuf> {
     for (name, program) in &artifacts.components {
         contents.insert(format!("component/{name}"), read(program)?);
     }
+    // Whose update packages count: the public test key in development, and
+    // one byte, which is no key, in a release.
+    let key = match options.release {
+        true => vec![0],
+        false => package::public_key(package::TEST_SEED).to_vec(),
+    };
+    contents.insert(KEY.to_owned(), key);
     system::add(&mut contents)?;
     let generation = Generation {
         number: options.generation,
@@ -181,9 +196,9 @@ pub fn write_system(
     };
     let (disk_id, partition_id, volume_id) = (take(), take(), take());
 
-    // At least 64 MiB: FAT32 needs 65525 clusters. Room for a second
-    // generation, so that an update can be written next to this one.
-    let size = (content * 5 / 2).next_multiple_of(MIB).max(64 * MIB);
+    // Room for a second generation that is much larger than this one, so
+    // that an update can be written next to it. The file is sparse.
+    let size = (content * 4).next_multiple_of(MIB).max(128 * MIB);
     let mut partition = Cursor::new(vec![0; size as usize]);
     let options = FormatVolumeOptions::new()
         .fat_type(FatType::Fat32)

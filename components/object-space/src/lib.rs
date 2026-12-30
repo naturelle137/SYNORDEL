@@ -17,6 +17,7 @@ pub mod exchange;
 pub mod library;
 pub mod place;
 pub mod space;
+mod tasks;
 mod texts;
 mod view;
 

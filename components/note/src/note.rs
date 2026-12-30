@@ -6,6 +6,7 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use core::time::Duration;
 
+use synordel_appkit::contracts::common::Value;
 use synordel_appkit::contracts::storage::{
     DataObject, ObjectInfo, StoreError, VersionId, data_object,
 };
@@ -51,6 +52,8 @@ fn masked(line: &str) -> String {
 const NAME_PAUSE: Duration = Duration::from_millis(700);
 /// Time until a failed attempt is repeated.
 const RETRY: Duration = Duration::from_secs(2);
+/// Drafts that are remembered.
+const DRAFTS: usize = 4;
 /// How long closing waits for the store before it asks.
 const LAST_CHANCE: Duration = Duration::from_secs(4);
 
@@ -182,6 +185,9 @@ pub struct Note {
     /// Text that would survive the end of this component, `None` if a draft
     /// for an older version is in the store.
     safe: Option<Rc<str>>,
+    /// The last texts sent as drafts, the newest first: a tick may be made
+    /// into any of them.
+    drafted: Vec<Rc<str>>,
     pub(crate) name: String,
     /// The user has typed a name that is not stored yet.
     name_open: bool,
@@ -205,6 +211,8 @@ pub struct Note {
     pub(crate) look: Option<Look>,
     pub(crate) question: Option<Question>,
     closing: bool,
+    /// Line to begin at, counted from 1, as given at the start.
+    line: Option<i64>,
     pub(crate) links: linking::State,
 }
 
@@ -227,6 +235,7 @@ impl Note {
                 number: 0,
             },
             safe: Some(empty),
+            drafted: Vec::new(),
             name: String::new(),
             name_open: false,
             busy: Busy::No,
@@ -244,6 +253,10 @@ impl Note {
             look: None,
             question: None,
             closing: false,
+            line: match kit.startup().argument("line") {
+                Some(Value::Int(line)) => Some(*line),
+                _ => None,
+            },
             links: linking::State::new(kit.link("links")),
         }
     }
@@ -328,6 +341,11 @@ impl Note {
         info!("opened version {}{draft}", self.saved.number);
         let text = opened.draft.as_ref().unwrap_or(&self.saved.text).clone();
         self.buffer = buffer(&text);
+        if let Some(line) = self.line.take() {
+            // The caret at its end, where one goes on writing.
+            let at = edit::end_of_line(&text, line);
+            self.buffer.edit(|d| d.select(TextSelection::at(at)));
+        }
         self.length = text.len();
         self.safe = Some(text);
         self.name = self.saved.info.name.clone();
@@ -395,6 +413,9 @@ impl Note {
         }
         let (base, text) = (self.saved.clone(), self.text());
         let written = text.clone();
+        self.drafted.retain(|other| *other != text);
+        self.drafted.insert(0, text.clone());
+        self.drafted.truncate(DRAFTS);
         self.work(
             Busy::Journal,
             |link| async move { keep::journal(&link, &base, &text).await },
@@ -605,7 +626,13 @@ impl Note {
         }
         let ours = self.text();
         let is_changed = *ours != *self.saved.text;
-        let merged = difference::merge(&self.saved.text, &ours, &theirs.text);
+        // A tick from the list of open tasks may rest on what was typed here
+        // and is no version yet.
+        let drafts = self.safe.iter().chain(&self.drafted);
+        let ticked = drafts
+            .filter_map(|draft| difference::transplant(draft, &theirs.text, &ours))
+            .next();
+        let merged = ticked.or_else(|| difference::merge(&self.saved.text, &ours, &theirs.text));
         let Some(merged) = merged else {
             self.conflict = Some(theirs);
             return Task::none();

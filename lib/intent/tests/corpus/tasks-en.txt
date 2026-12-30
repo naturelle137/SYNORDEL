@@ -1,0 +1,10 @@
+show me all open tasks => task.find()
+what is still missing on the shopping list => task.find(note=Shopping List)
+tick off rosemary => task.tick(text="rosemary")
+tick off rosemary on the shopping list => task.tick(note=Shopping List, text="rosemary")
+tick off rosemary and tick off basil => task.tick(text="rosemary"); task.tick(text="basil")
+# written before the phrases were looked at again
+what do I still have to do => task.find()
+check off the rosemary => task.tick(text="the rosemary")
+what is left on the shopping list => task.find(note=Shopping List)
+list my open tasks => task.find()

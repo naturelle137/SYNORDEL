@@ -931,3 +931,63 @@ fn an_excerpt_never_cuts_a_line() {
     }
     assert!(height_of(166) > last);
 }
+
+/// In a list without blank lines every row of pixels of a box means that box,
+/// not the one of the line beside it.
+#[test]
+fn an_excerpt_box_is_pressed_up_to_its_edges() {
+    for scale in [100, 200] {
+        let probe = Probe {
+            view: |_| {
+                let style = |_: &str| {
+                    vec![Mark {
+                        range: 0..2,
+                        role: None,
+                        tone: None,
+                        sign: Some(Sign::Box { ticked: false }),
+                    }]
+                };
+                excerpt("o eins\no zwei\no drei")
+                    .styled(style)
+                    .on_sign(Msg::Choice)
+                    .into()
+            },
+            log: Vec::new(),
+            text: String::new(),
+            on: false,
+            value: 0.0,
+            choice: 0,
+            selection: Selection::none(),
+            dialog: false,
+            buffer: TextBuffer::new(""),
+        };
+        let setup = Setup {
+            width: 400,
+            height: 300,
+            scale,
+            ..Setup::default()
+        };
+        let mut s = Stage::new(probe, setup);
+        // The boxes as the picture shows them, down the middle of their column.
+        let image = s.image();
+        let x = 7 * scale / 100;
+        let pixel = |y: u32| image.pixels()[(y * image.width() + x) as usize];
+        let ground = pixel(image.height() - 1);
+        let mut boxes: Vec<(u32, u32)> = Vec::new();
+        for y in (0..image.height()).filter(|&y| pixel(y) != ground) {
+            match boxes.last_mut() {
+                Some(last) if last.1 + 1 == y => last.1 = y,
+                _ => boxes.push((y, y)),
+            }
+        }
+        assert_eq!(boxes.len(), 3, "{scale} %: {boxes:?}");
+        for (line, (top, bottom)) in boxes.into_iter().enumerate() {
+            assert_eq!(bottom - top + 1, 14 * scale / 100, "{scale} %");
+            for y in [top, bottom] {
+                s.click_pixel(x as i32, y as i32);
+                let pressed = s.app().log.last();
+                assert_eq!(pressed, Some(&Msg::Choice(line)), "{scale} %, row {y}");
+            }
+        }
+    }
+}

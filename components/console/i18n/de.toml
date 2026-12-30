@@ -60,6 +60,9 @@ budget = "Aufrufe"
 command = "Befehl"
 
 [column]
+note = "Notiz"
+line = "Zeile"
+task = "Aufgabe"
 access = "Zugang"
 hosts = "Darf erreichen"
 reached = "Erreicht"

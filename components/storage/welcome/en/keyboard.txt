@@ -16,6 +16,7 @@
 - F2: rename
 - Delete: move to Recovery
 - Ctrl+N: new note
+- Space: choose and tick the tasks on a tile
 - Ctrl+F: search
 
 ## Text

@@ -73,7 +73,7 @@ fn entries(space: &ObjectSpace, cx: &Cx) -> Vec<Entry> {
         },
         depth: 0,
     };
-    let mut entries = Vec::from([place(Place::All), place(Place::Recent)]);
+    let mut entries = Vec::from([place(Place::All), place(Place::Recent), place(Place::Tasks)]);
     let present = |kind: &'static str| {
         let all = library.objects.values();
         all.filter(move |info| info.kind == kind && !info.recovery)

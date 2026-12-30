@@ -343,6 +343,17 @@ impl Objects {
 
     async fn open_object(&self, call: &Call) -> Result<Done, Failure> {
         let id = call.object("object")?;
+        self.launch_for(call, id, &[]).await
+    }
+
+    /// Opens an object with the application for its kind, which gets these
+    /// arguments.
+    pub(crate) async fn launch_for(
+        &self,
+        call: &Call,
+        id: ObjectId,
+        arguments: &[Property],
+    ) -> Result<Done, Failure> {
         let info = call.info(id)?;
         let texts = call.texts();
         let name = call.name(id);
@@ -367,7 +378,10 @@ impl Objects {
         let Some((_, application)) = best else {
             return Err(Failure::failed(texts.open_nothing(&name)));
         };
-        match components.launch(&application.id, Some(id), &[]).await {
+        match components
+            .launch(&application.id, Some(id), arguments)
+            .await
+        {
             Ok(_) => Ok(Done::new(texts.open_done(&name))),
             Err(CallError::Service(ComponentError::AlreadyRunning)) => Ok(Done::new(
                 texts.open_running(call.quote(&application.label)),

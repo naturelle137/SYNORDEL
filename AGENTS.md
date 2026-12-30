@@ -22,7 +22,8 @@ intelligence, brand, iconography); read only the section your work needs.
 
 ## Rules
 - Kernel does mechanisms only. A new driver or service is a component with a
-  manifest entry and the smallest set of grants.
+  manifest entry (a new one in `system/components/<id>.toml`) and the smallest
+  set of grants.
 - Interfaces change in `abi/` or `contracts/` first; append, never renumber.
 - `unsafe`: smallest possible block with a `// SAFETY:` comment.
 - No panics on data from another domain, a device or the disk.
@@ -43,11 +44,12 @@ intelligence, brand, iconography); read only the section your work needs.
 - Name: "Synordel" in text, "SYNORDEL" only as wordmark, `synordel` in code.
 
 ## Releases
-`CHANGELOG.md` section for users, `version` in the workspace and in
-`system/system.toml`, merge, then tag `vX.Y.Z`: `.github/workflows/release.yml`
+`scripts/changelog.sh fold X.Y.Z` (`--dry-run` shows the section), `version` in
+the workspace and in `system/system.toml`, merge, then tag `vX.Y.Z`: `.github/workflows/release.yml`
 builds, starts and publishes the package (`scripts/release.sh`).
 
 ## Definition of done
 Gate green locally and in CI; tests prove the behaviour, for system behaviour
 as a boot test; visible changes with screenshots in the PR; documentation
-updated where behaviour changed.
+updated where behaviour changed; what a user notices in
+`changelog.d/<issue>.md`, never new lines in `CHANGELOG.md`.

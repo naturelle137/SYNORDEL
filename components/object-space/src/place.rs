@@ -50,6 +50,8 @@ pub fn can_be_erased(kind: &str) -> bool {
 pub enum Place {
     All,
     Recent,
+    /// What is left to do in the notes; it holds lines, no objects.
+    Tasks,
     /// A collection or context.
     In(ObjectId),
     Kind(Kind),
@@ -97,7 +99,7 @@ impl Place {
 
     pub fn has(self, library: &Library, info: &ObjectInfo) -> bool {
         match self {
-            Place::Exchange => false,
+            Place::Exchange | Place::Tasks => false,
             Place::Recovery => info.recovery,
             _ if info.recovery => false,
             // Contexts are places to work in, not things in them.

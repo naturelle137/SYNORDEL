@@ -32,8 +32,8 @@ Binding technical decisions. Source of the vision: `docs/concept/`
 applications   object-space · note · console · monitor · settings · …
 desktop        shell (bars, intent overlay) · compositor (windows, input, cursor)
 system         actions · intent · links · settings · storage · network · time ·
-               audio (mixer)
-drivers        pci · nvme · xhci (keyboard, pointer) · hda (sound) · display ·
+               audio (mixer) · update
+drivers        pci · nvme · virtio-blk · xhci (keyboard, pointer) · hda (sound) · display ·
                e1000e · exchange (virtio-9p) · display-virtio (virtio-gpu)
 init           component manager: manifest → domains, grants, supervision
 Synordel Core  objects · capabilities · memory · scheduling · IPC · interrupts
@@ -49,7 +49,7 @@ x86-64-v3 with NX, SMEP, SMAP, x2APIC or xAPIC, UEFI, ACPI, PCI Express, TSC
 with invariant rate. NVMe for storage, xHCI for input, optionally an Intel
 e1000e network adapter. No BIOS, no 32 bit.
 Reference machine: QEMU q35 + OVMF + KVM (`scripts/vm`); data disk NVMe,
-system disk virtio, which only the firmware reads.
+system disk virtio, which the firmware reads and `update` writes.
 
 Devices of the virtual machine are virtio 1.x over PCI: `lib/virtio` has the
 capabilities, the feature negotiation and the split queues every such driver
@@ -77,6 +77,13 @@ through the action `exchange.import`, so desktop, console and goals share one
 way with one undo step. A machine without the device has no `exchange`; the
 object space and the action say so.
 
+## Updates
+
+A signed package from the exchange folder becomes a second generation on the
+system disk; the loader counts the starts and goes back to the previous one
+(`boot/README.md`, `components/update/README.md`). `update` holds the virtio
+disks and no other; the shell confirms a start after its first frame.
+
 ## Toolchain
 
 - Pinned nightly in `rust-toolchain.toml` (needed for `build-std`).
@@ -94,8 +101,12 @@ object space and the action say so.
 
 ## Disk layout
 
-System disk (replaced as a whole on update): GPT, EFI system partition with
+System disk (replaced by a new image, or written beside the running
+generation by `update`): GPT, EFI system partition with
 `/EFI/BOOT/BOOTX64.EFI` and `/synordel/gen-<n>/{core.elf,system.bundle}`.
+`run` (and so `synordel-vm` and a release's `start.sh`) keeps the VM's system
+disk, with what `update` installed, until the image it was made from changes;
+then the image replaces it, also a newer installed version.
 Data disk: GPT partition of type `SYNORDEL_STORE`
 (`7d1f7a5e-5e0c-4d6b-9c57-53594e4f5244`), object store only. Losing the
 system disk never loses user data.

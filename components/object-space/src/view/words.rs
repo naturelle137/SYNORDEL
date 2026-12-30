@@ -16,6 +16,7 @@ pub(crate) fn place_name(space: &ObjectSpace, place: Place, locale: Locale) -> S
     match place {
         Place::All => t.place_all(),
         Place::Recent => t.place_recent(),
+        Place::Tasks => t.place_tasks(),
         Place::Kind(Kind::Notes) => t.place_notes(),
         Place::Kind(Kind::Pictures) => t.place_pictures(),
         Place::Kind(Kind::Others) => t.place_others(),
@@ -35,6 +36,7 @@ pub(super) fn place_icon(place: Place) -> &'static str {
     match place {
         Place::All => "object-space",
         Place::Recent => "clock",
+        Place::Tasks => "check",
         Place::Kind(Kind::Notes) => "note",
         Place::Kind(Kind::Pictures) => "image",
         Place::Kind(Kind::Others) => "object",

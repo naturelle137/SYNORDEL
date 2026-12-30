@@ -1,0 +1,20 @@
+[package]
+name = "synordel-update"
+description = "Update packages and the power-safe way of writing a new generation next to the running one"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+synordel-boot = { path = "../../boot" }
+blake3 = { version = "1.8", default-features = false, features = ["pure"] }
+ed25519-compact = { version = "2.2", default-features = false }
+
+[dev-dependencies]
+# Writes and checks the file system with an implementation of others.
+fatfs = { version = "0.3.6", default-features = false, features = ["std", "alloc"] }
+synordel-store.workspace = true
+
+[lints.clippy]
+await_holding_refcell_ref = "deny"
+undocumented_unsafe_blocks = "deny"

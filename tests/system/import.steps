@@ -35,7 +35,7 @@ key enter
 wait-line "synordel: ready object-space"
 settle
 screenshot 04-space
-click 200 593
+click 200 623
 wait 3s
 screenshot 05-folder
 # "Alle importieren" in the heading of the place.

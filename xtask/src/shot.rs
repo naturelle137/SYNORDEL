@@ -10,6 +10,7 @@ use anyhow::{Context, Result, bail, ensure};
 use clap::Args;
 use serde_json::{Value, json};
 use synordel_boot::config::{BootConfig, Tries};
+use synordel_update::package::TEST_SEED;
 
 use crate::gpt;
 use crate::keyboard::{self, Chord, Layout};
@@ -17,7 +18,8 @@ use crate::qemu::Video;
 use crate::qemu::is_success;
 use crate::recording::{self, Stretch};
 use crate::session::{MachineOptions, Session};
-use crate::{bundle, compile, image, paths, system};
+use crate::test::halting_core;
+use crate::{bundle, compile, image, package, paths, system};
 
 /// Time between two input events: longer than one USB polling interval.
 const GAP: Duration = Duration::from_millis(16);
@@ -66,6 +68,9 @@ Steps, separated by new lines or `;`, `#` starts a comment:
   put-copy NAME FILE                    a copy of a file of the repository
   put-link NAME TARGET                  a symbolic link
   put-locked NAME                       a file nobody may read
+  put-package NAME VERSION [FLAW]       an update package of the running system,
+                                        `unsigned`, `foreign`, `damaged` or
+                                        `broken` (its core halts)
   remove NAME                           removes a file of the shared folder
 
 The first lines of a script can change the system it runs on:
@@ -170,6 +175,20 @@ enum Content {
     Link(String),
     /// A file its owner may not read.
     Locked,
+    /// Exactly these.
+    Bytes(Vec<u8>),
+    /// An update package of the running system that says it is this version.
+    Package(String, Option<Flaw>),
+}
+
+/// What is wrong with a package.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Flaw {
+    Unsigned,
+    Foreign,
+    Damaged,
+    /// Signed and whole, but its kernel does nothing.
+    Broken,
 }
 
 type Point = (u32, u32);
@@ -528,6 +547,10 @@ impl Player<'_> {
                 let sent = self.session.frames()? - before;
                 ensure!(sent == 0, "the machine has sent {sent} frames");
             }
+            Step::Put(name, Content::Package(version, flaw)) => {
+                let file = update_package(self.session.system_image(), version, *flaw)?;
+                put(self.share()?, name, &Content::Bytes(file))?;
+            }
             Step::Put(name, content) => put(self.share()?, name, content)?,
             Step::Remove(name) => fs::remove_file(self.share()?.join(name))
                 .with_context(|| format!("cannot remove {name}"))?,
@@ -732,6 +755,40 @@ pub fn new_share(path: &Path) -> Result<PathBuf> {
     Ok(path.to_owned())
 }
 
+/// A package of the default generation of `image`.
+fn update_package(image: &Path, version: &str, flaw: Option<Flaw>) -> Result<Vec<u8>> {
+    let mut parts = package::Parts::read(image, Some(version))?;
+    parts.notes_de = vec![
+        "Aktualisieren aus dem Austauschordner, sicher auch bei Stromausfall.".into(),
+        "Startet eine neue Version nicht, läuft wieder die alte.".into(),
+    ];
+    parts.notes_en = vec![
+        "Update from the exchange folder, safe against a power cut.".into(),
+        "If a new version does not start, the old one runs again.".into(),
+    ];
+    if flaw == Some(Flaw::Broken) {
+        parts.core = halting_core();
+    }
+    let seed = match flaw {
+        Some(Flaw::Foreign) => [1; 32],
+        _ => TEST_SEED,
+    };
+    let mut file = parts.sign(seed)?;
+    match flaw {
+        Some(Flaw::Damaged) => {
+            let last = file.last_mut().context("empty package")?;
+            *last ^= 1;
+        }
+        Some(Flaw::Unsigned) => {
+            let files = parts.core.len() + parts.bundle.len();
+            let at = file.len() - files - 64;
+            file[at..at + 64].fill(0);
+        }
+        _ => {}
+    }
+    Ok(file)
+}
+
 /// Writes into the shared folder, never outside of it.
 fn put(share: &Path, name: &str, content: &Content) -> Result<()> {
     let inside = Path::new(name)
@@ -742,6 +799,8 @@ fn put(share: &Path, name: &str, content: &Content) -> Result<()> {
     fs::create_dir_all(path.parent().context("no folder")?)?;
     match content {
         Content::Text(text) => fs::write(&path, text)?,
+        Content::Bytes(bytes) => fs::write(&path, bytes)?,
+        Content::Package(..) => bail!("a package needs a running system"),
         Content::Size(size) => {
             let mut bytes = Vec::with_capacity(*size as usize);
             bytes.extend((0..*size).map(|at| (at % 251) as u8));
@@ -868,6 +927,22 @@ fn step(words: &[String]) -> Result<Step> {
         ["put-copy", name, from] => Step::Put(name.to_owned(), Content::Copy(from.to_owned())),
         ["put-link", name, target] => Step::Put(name.to_owned(), Content::Link(target.to_owned())),
         ["put-locked", name] => Step::Put(name.to_owned(), Content::Locked),
+        ["put-package", name, version] => {
+            Step::Put(name.to_owned(), Content::Package(version.to_owned(), None))
+        }
+        ["put-package", name, version, flaw] => {
+            let flaw = match flaw {
+                "unsigned" => Flaw::Unsigned,
+                "foreign" => Flaw::Foreign,
+                "damaged" => Flaw::Damaged,
+                "broken" => Flaw::Broken,
+                _ => bail!("`{flaw}` is no flaw of a package"),
+            };
+            Step::Put(
+                name.to_owned(),
+                Content::Package(version.to_owned(), Some(flaw)),
+            )
+        }
         ["remove", name] => Step::Remove(name.to_owned()),
         ["layout", "de"] => Step::Layout(Layout::De),
         ["layout", "us"] => Step::Layout(Layout::Us),

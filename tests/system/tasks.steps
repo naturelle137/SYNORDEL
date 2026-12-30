@@ -1,0 +1,100 @@
+# Open tasks (issue 39): the nine of the example shopping list are found by a
+# goal, ticked off by a goal and in the object space, and taken back there.
+wait-line "synordel: desktop ready" 60s
+settle
+key esc
+settle
+
+# ---- "show me all open tasks" answers with them
+key ctrl+space
+wait 300ms
+type "zeig mir alle offenen Aufgaben"
+wait 500ms
+key enter
+wait-line "synordel_intent::service: 1 steps done"
+wait 1500ms
+screenshot 01-all
+key esc
+wait 300ms
+key esc
+wait 800ms
+
+# ---- the shopping list alone, then one of its lines is ticked by name
+key ctrl+space
+wait 300ms
+type "was fehlt noch auf der Einkaufsliste"
+wait 500ms
+key enter
+wait 1500ms
+screenshot 02-shopping
+key esc
+wait 300ms
+key esc
+wait 800ms
+key ctrl+space
+wait 300ms
+type "hake Rosmarin ab"
+wait 500ms
+key enter
+wait-line "synordel_actions::tasks: ticked line 6"
+wait 1500ms
+screenshot 03-ticked
+
+# ---- the place in the object space
+key ctrl+space
+wait 300ms
+type "öffne Objektraum"
+wait 500ms
+key enter
+wait-line "synordel: ready object-space"
+settle
+screenshot 04-object-space
+click 200 203
+wait 1500ms
+screenshot 05-tasks
+
+# ---- a task opens its note at the line; what is typed there stays when the
+# same task is ticked meanwhile
+click 560 359
+click 560 359
+wait-line "synordel: ready note"
+wait 1500ms
+type " aus dem Markt"
+wait 300ms
+screenshot 06-note-at-line
+key ctrl+space
+wait 300ms
+type "hake Lavendel ab"
+wait 500ms
+key enter
+wait-line "synordel_actions::tasks: ticked line 5"
+wait 2000ms
+screenshot 07-ticked-while-open
+
+# ---- several fit: a choice, and nothing is ticked before it is made
+key ctrl+space
+wait 300ms
+type "hake Stück ab"
+wait 500ms
+key enter
+wait 1500ms
+screenshot 08-choice
+count "synordel_actions::tasks: ticked" 2
+key enter
+wait-line "synordel_actions::tasks: ticked line 7"
+wait 1500ms
+screenshot 09-chosen
+
+# ---- the console shows the same as a table
+key ctrl+space
+wait 300ms
+type "öffne Konsole"
+wait 500ms
+key enter
+wait-line "synordel: ready console"
+wait 1500ms
+type "task.find"
+key enter
+wait 1500ms
+screenshot 10-console
+count "synordel_actions::tasks: ticked" 3

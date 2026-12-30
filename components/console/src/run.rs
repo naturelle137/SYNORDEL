@@ -17,8 +17,8 @@ use synordel_i18n::Locale;
 
 use crate::commands::{BUILTINS, Builtin, is_called};
 use crate::data::{
-    Data, Fact, Format, INCOMING, Operator, Row, TAGS, Table, compare, kind_pattern, object_row,
-    read_for, state_word,
+    Column, Data, Fact, Format, INCOMING, Operator, Row, TAGS, Table, compare, kind_pattern,
+    object_row, read_for, state_word,
 };
 use crate::language::{self, Command, Line, Source, Span, quote};
 use crate::texts::Texts;
@@ -742,8 +742,11 @@ impl Run<'_> {
         self.objects_of(value).await.map(|data| (data, false))
     }
 
-    /// Objects in a result become a table of objects.
+    /// Objects in a result become a table of objects, tasks one of tasks.
     async fn objects_of(&self, value: Value) -> Result<Data> {
+        if let Some(tasks) = task_rows(&value) {
+            return self.task_table(tasks).await;
+        }
         let ids: Vec<ObjectId> = match &value {
             Value::Object(id) => Vec::from([*id]),
             Value::List(items) => items
@@ -767,6 +770,43 @@ impl Run<'_> {
             objects.push(self.session.world.object(id).await?);
         }
         Ok(self.object_table(objects))
+    }
+
+    /// No row stands for an object: what is done with a task must not happen
+    /// to its whole note.
+    async fn task_table(&self, tasks: Vec<(ObjectId, i64, &str)>) -> Result<Data> {
+        let column = |name, label: &str, kind, width| Column {
+            name,
+            label: label.into(),
+            kind,
+            format: Format::Plain,
+            width,
+            shown: true,
+        };
+        let columns = Vec::from([
+            column("note", self.t.column_note(), ValueType::Text, 220),
+            column("line", self.t.column_line(), ValueType::Int, 70),
+            column("task", self.t.column_task(), ValueType::Text, 0),
+        ]);
+        let mut rows = Vec::new();
+        let mut name: Option<(ObjectId, String)> = None;
+        for (note, line, task) in tasks {
+            // The rows of one note follow each other.
+            if name.as_ref().is_none_or(|(id, _)| *id != note) {
+                name = Some((note, self.session.world.object(note).await?.name));
+            }
+            let note = name.as_ref().map(|(_, name)| name.clone());
+            let cells = [
+                Value::Text(note.unwrap_or_default()),
+                Value::Int(line),
+                Value::Text(task.into()),
+            ];
+            rows.push(Row {
+                cells: cells.into(),
+                object: None,
+            });
+        }
+        Ok(Data::Table(Table::new(columns, rows)))
     }
 
     fn object_table(&self, objects: Vec<ObjectInfo>) -> Data {
@@ -1579,4 +1619,24 @@ fn join(a: Value, b: Value) -> Value {
         }
     }
     Value::List(all)
+}
+
+/// Note, line and words of each, as `task.find` answers.
+fn task_rows(value: &Value) -> Option<Vec<(ObjectId, i64, &str)>> {
+    let Value::List(items) = value else {
+        return None;
+    };
+    fn row(item: &Value) -> Option<(ObjectId, i64, &str)> {
+        let Value::List(row) = item else {
+            return None;
+        };
+        match &row[..] {
+            [Value::Object(note), Value::Int(line), Value::Text(task)] => {
+                Some((*note, *line, task.as_str()))
+            }
+            _ => None,
+        }
+    }
+    let rows: Option<Vec<_>> = items.iter().map(row).collect();
+    rows.filter(|rows| !rows.is_empty())
 }

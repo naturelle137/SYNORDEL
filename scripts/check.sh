@@ -20,6 +20,8 @@ run() {
 for step in "${steps[@]}"; do
     case $step in
         lint)
+            run scripts/conflicts.sh
+            run scripts/changelog.sh check
             # A stale lock file would change under the hands of others.
             run cargo metadata --quiet --locked --format-version 1 >/dev/null
             run cargo fmt --all --check
@@ -28,6 +30,7 @@ for step in "${steps[@]}"; do
             run cargo xtask lint
             ;;
         test)
+            run scripts/test.sh
             run cargo test --quiet
             run cargo test --quiet --package synordel-boot --lib
             ;;

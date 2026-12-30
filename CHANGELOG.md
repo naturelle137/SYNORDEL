@@ -1,12 +1,14 @@
 # Changelog
 
+<!-- A change does not edit this file: its lines go into changelog.d/<issue>.md. -->
+
 One section for each release, newest first; `.github/workflows/release.yml`
-publishes it as release notes. Only what a user notices.
+publishes it as release notes. Only what a user notices. For an update package
+(`scripts/release.sh KEY`) a section also needs its German notes below
+`### Deutsch`.
 
 ## Unreleased
 
-- Photos from a phone or camera (JPEG) open in Pictures and show on the desktop
-  and in the object space, the right way up.
 - The desktop follows the size of its window: resize or maximise the window of
   the virtual machine, or go full screen, and Synordel fills it, sharp at every
   size. Windows stay within reach when it gets smaller and go back to their

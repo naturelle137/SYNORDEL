@@ -85,13 +85,17 @@ impl components::Server for Connection {
         _: &Context,
         id: String,
         object: Option<ObjectId>,
-        _: Vec<Property>,
+        arguments: Vec<Property>,
     ) -> Result<u64, ComponentError> {
         let object = object.map_or("", |_| " object");
+        let arguments: String = arguments
+            .iter()
+            .map(|a| format!(" {}={:?}", a.name, a.value))
+            .collect();
         self.manager
             .calls
             .borrow_mut()
-            .push(format!("launch {id}{object}"));
+            .push(format!("launch {id}{object}{arguments}"));
         match id.as_str() {
             "console" => Err(ComponentError::AlreadyRunning),
             _ => Ok(1),

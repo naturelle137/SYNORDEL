@@ -14,6 +14,10 @@ action service trusts this id with the mandate of the user.
   and must not.
 - **Places:** `lib/objects-ui`, `places`. Outside of collections and contexts
   objects arrange themselves.
+- **Open tasks:** `tasks.rs`, a place of lines, not objects: what is open in
+  the notes (`task.*` of the action service; the index of `lib/actions` read
+  from the store), by note, optionally only the current context. The current
+  context is the one with the newest `active` property.
 - **Internal objects** (`system/…` except collections and contexts, `console/…`)
   appear only under "System objects".
 - **Exchange folder:** `exchange.rs`, `view/exchange.rs`. A place outside of
@@ -27,6 +31,7 @@ action service trusts this id with the mandate of the user.
 | Ctrl+F, Ctrl+N, Ctrl+Shift+N | search, new note, new collection |
 | Ctrl+1 … 4 | field, list, days, relations |
 | Enter, F2, Delete | open, rename, to Recovery |
+| Space, in Open tasks | tick |
 | Backspace or Alt+Left, Alt+Right | back, forward |
 | Ctrl+I, Ctrl+Z, Ctrl+A | details, undo, select all |
 

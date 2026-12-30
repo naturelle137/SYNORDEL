@@ -16,7 +16,9 @@ pub use synordel_idl::{
 };
 
 pub mod content;
+pub mod draft;
 pub mod endpoint;
+pub mod link;
 
 macro_rules! contracts {
     ($($module:ident $file:literal),* $(,)?) => {
@@ -69,4 +71,5 @@ contracts! {
     startup "startup.sidl",
     storage "storage.sidl",
     test "test.sidl",
+    update "update.sidl",
 }

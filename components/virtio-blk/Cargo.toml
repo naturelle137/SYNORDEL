@@ -1,0 +1,19 @@
+[package]
+name = "synordel-virtio-blk"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Driver for virtio block devices"
+
+[package.metadata.synordel]
+name = "virtio-blk"
+
+[dependencies]
+synordel-block.workspace = true
+synordel-contracts.workspace = true
+synordel-rt.workspace = true
+synordel-virtio.workspace = true
+
+[lints.clippy]
+await_holding_refcell_ref = "deny"
+undocumented_unsafe_blocks = "deny"

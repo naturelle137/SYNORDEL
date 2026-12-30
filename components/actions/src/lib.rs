@@ -5,7 +5,7 @@
 //! | Module | Content |
 //! |---|---|
 //! | `catalogue` | descriptors and phrases of the system's own actions |
-//! | `objects`, `system`, `import` | carry them out |
+//! | `objects`, `system`, `import`, `tasks` | carry them out |
 //! | `registry` | actions of other components |
 //! | `mandate`, `policy` | who may do what |
 //! | `consent` | the user's word on irreversible actions |
@@ -28,6 +28,7 @@ mod policy;
 mod registry;
 mod service;
 mod system;
+mod tasks;
 mod undo;
 
 use core::time::Duration;

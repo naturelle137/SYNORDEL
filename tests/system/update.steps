@@ -1,0 +1,62 @@
+# Updates from the exchange folder: packages that are refused, a new version
+# whose kernel hangs and gives way after three starts, then one that runs and
+# is announced once.
+#! share
+wait-line "synordel: desktop ready" 60s
+settle
+key esc
+settle
+put-package "synordel-9.9.9.update" 9.9.9 broken
+put-package "beschaedigt.update" 9.9.8 damaged
+put-package "fremd.update" 9.9.7 foreign
+put-package "alt.update" 0.0.1
+click 28 728
+wait-line "synordel: ready configuration"
+settle
+key ctrl+9
+wait 3s
+screenshot 01-available
+# "Aktualisieren"
+click 507 341
+wait-line "version 9.9.9 installed as generation 2" 60s
+wait 1s
+screenshot 02-installed
+# "Jetzt neu starten": the machine restarts into a kernel that does nothing.
+click 519 307
+again 60s
+wait-seen "entering core generation 2" 60s
+cut-power
+wait-seen "entering core generation 2" 60s
+cut-power
+wait-seen "entering core generation 2" 60s
+cut-power
+wait-line "generation 2 never confirmed, falling back" 60s
+wait-line "synordel: desktop ready" 60s
+wait-line "start of generation 1: Reverted" 30s
+settle
+screenshot 03-reverted
+# The same version again, now one that works.
+put-package "synordel-9.9.9.update" 9.9.9
+# The configuration is open again, as before the restart.
+key ctrl+9
+wait 3s
+screenshot 04-again
+click 507 341
+wait-line "version 9.9.9 installed as generation 3" 60s
+wait 1s
+click 519 307
+again 60s
+wait-seen "entering core generation 3" 60s
+wait-line "synordel: desktop ready" 60s
+wait-line "start of generation 3: Updated" 30s
+settle
+screenshot 05-running
+# Announced once: after a loss of power nothing is said again.
+cut-power
+wait-line "synordel: desktop ready" 60s
+wait 3s
+count "start of generation" 0
+settle
+key ctrl+9
+wait 3s
+screenshot 06-up-to-date

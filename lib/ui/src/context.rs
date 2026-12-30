@@ -653,6 +653,18 @@ impl<M: 'static> EventCx<'_, M> {
         self.core.focus_request = Some(self.node);
     }
 
+    /// Moves the focus to the first thing in `child` that takes it. False if
+    /// there is none.
+    pub fn focus_within(&mut self, child: &Node<M>) -> bool {
+        let found = crate::ui::focusable(child, self.core).first().copied();
+        if found.is_some() {
+            self.core.focus_request = found;
+            self.core.focus_visible = true;
+            self.core.repaint = true;
+        }
+        found.is_some()
+    }
+
     pub fn is_focused(&self) -> bool {
         self.core.focus == Some(self.node)
     }

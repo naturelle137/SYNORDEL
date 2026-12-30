@@ -5,57 +5,13 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::ops::Range;
 
+use synordel_action_kit::tasks::line_of;
 use synordel_i18n::Locale;
 
 use crate::texts::Texts;
 use crate::{links, markup};
 
-/// One replacement that turns a text into another: the part between what both
-/// have in common at the beginning and at the end.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Change {
-    /// Bytes of the old text.
-    pub range: Range<usize>,
-    pub text: String,
-}
-
-/// `None` if both are the same.
-pub fn change(old: &str, new: &str) -> Option<Change> {
-    if old == new {
-        return None;
-    }
-    let same = old.bytes().zip(new.bytes()).take_while(|(a, b)| a == b);
-    let mut start = same.count();
-    while !old.is_char_boundary(start) || !new.is_char_boundary(start) {
-        start -= 1;
-    }
-    let (rest_old, rest_new) = (&old[start..], &new[start..]);
-    let same = rest_old
-        .bytes()
-        .rev()
-        .zip(rest_new.bytes().rev())
-        .take_while(|(a, b)| a == b);
-    let mut end = same.count();
-    while !rest_old.is_char_boundary(rest_old.len() - end)
-        || !rest_new.is_char_boundary(rest_new.len() - end)
-    {
-        end -= 1;
-    }
-    Some(Change {
-        range: start..old.len() - end,
-        text: rest_new[..rest_new.len() - end].into(),
-    })
-}
-
-/// Applies a change. `None` if it does not fit the text.
-pub fn apply(old: &str, change: &Change) -> Option<String> {
-    let before = old.get(..change.range.start)?;
-    let after = old.get(change.range.end..)?;
-    if change.range.start > change.range.end {
-        return None;
-    }
-    Some([before, &change.text, after].concat())
-}
+pub use synordel_contracts::draft::{Change, apply, change};
 
 /// Lines that were replaced: numbers of old lines, numbers of new ones.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -125,6 +81,62 @@ pub fn hunks(old: &[&str], new: &[&str]) -> Vec<Hunk> {
     out
 }
 
+/// `ours` with the ticks `theirs` has made in `base`, if that is all `theirs`
+/// has done: a tick touches one sign, so it joins whatever was written around
+/// it, even in the lines next to it. `None` if `theirs` did more, or if a
+/// ticked task cannot be found again with the same words.
+pub fn transplant(base: &str, theirs: &str, ours: &str) -> Option<String> {
+    let (base, theirs) = (split(base), split(theirs));
+    if base.len() != theirs.len() {
+        return None;
+    }
+    let mut ticked = Vec::new();
+    for (at, (old, new)) in base.iter().zip(&theirs).enumerate() {
+        if old == new {
+            continue;
+        }
+        let (was, is) = (line_of(old)?, line_of(new)?);
+        let around =
+            |line: &str, sign: usize| (line[..sign].len(), line.get(sign + 1..).map(String::from));
+        if was.done == is.done || around(old, was.sign) != around(new, is.sign) {
+            return None;
+        }
+        ticked.push((at, &old[was.text..], is.done));
+    }
+    if ticked.is_empty() {
+        return None;
+    }
+    let mine = split(ours);
+    let changes = hunks(&base, &mine);
+    let words = |line: &str| line_of(line).map(|task| line[task.text..].trim_end() == "");
+    let mut out: Vec<String> = mine.iter().map(|line| String::from(*line)).collect();
+    for (at, text, done) in ticked {
+        let same = |line: &str| {
+            line_of(line).is_some_and(|task| line[task.text..].trim_end() == text.trim_end())
+        };
+        let inside = changes.iter().find(|hunk| hunk.old.contains(&at));
+        let found = match inside {
+            // Where it was, moved by what was added and removed above.
+            None => {
+                let above = changes.iter().filter(|hunk| hunk.old.end <= at);
+                above.fold(at, |at, hunk| at + hunk.new.len() - hunk.old.len())
+            }
+            Some(hunk) => {
+                let mut fits = hunk.new.clone().filter(|new| same(mine[*new]));
+                let first = fits.next()?;
+                fits.next().is_none().then_some(first)?
+            }
+        };
+        let line = mine
+            .get(found)
+            .filter(|line| same(line) && words(line) != Some(true))?;
+        let task = line_of(line)?;
+        let sign = if done { "x" } else { " " };
+        out[found] = [&line[..task.sign], sign, &line[task.sign + 1..]].concat();
+    }
+    Some(out.join("\n"))
+}
+
 /// Joins two changes of the same text. `None` if both touch the same or
 /// neighbouring lines, because then only the user knows what is meant.
 pub fn merge(base: &str, ours: &str, theirs: &str) -> Option<String> {
@@ -133,6 +145,10 @@ pub fn merge(base: &str, ours: &str, theirs: &str) -> Option<String> {
     }
     if ours == base {
         return Some(theirs.into());
+    }
+    let ticks = transplant(base, theirs, ours).or_else(|| transplant(base, ours, theirs));
+    if ticks.is_some() {
+        return ticks;
     }
     let (base, ours, theirs) = (split(base), split(ours), split(theirs));
     let mut all: Vec<(Hunk, &[&str])> = Vec::new();
@@ -216,43 +232,31 @@ mod tests {
     use synordel_i18n::Language;
 
     #[test]
-    fn the_changed_part() {
-        let check = |old: &str, new: &str| {
-            let Some(change) = change(old, new) else {
-                return assert_eq!(old, new);
-            };
-            assert_eq!(apply(old, &change).unwrap(), new);
-        };
-        let samples = [
-            "", "a", "aa", "aaa", "ä", "ö", "äö", "xäöy", "a\nb", "€", "\u{20ad}", "a€",
-        ];
-        for old in samples {
-            for new in samples {
-                check(old, new);
-            }
-        }
+    fn ticks_join_what_is_typed_around_them() {
+        let base = "a\n- [ ] Milch\n- [ ] Brot\nc";
+        let ticked = "a\n- [x] Milch\n- [ ] Brot\nc";
+        let join = |ours: &str| merge(base, ours, ticked);
+        // The next line, a new one right below, one above, the words behind.
         assert_eq!(
-            change("eins drei", "eins zwei drei").unwrap(),
-            Change {
-                range: 5..5,
-                text: "zwei ".into()
-            }
+            join("a\n- [ ] Milch\n- [ ] Brot und Butter\nc").unwrap(),
+            "a\n- [x] Milch\n- [ ] Brot und Butter\nc"
         );
-        let far = Change {
-            range: 3..9,
-            text: "x".into(),
-        };
-        assert_eq!(apply("kurz", &far), None);
         assert_eq!(
-            apply(
-                "ä",
-                &Change {
-                    range: 1..1,
-                    text: "x".into()
-                }
-            ),
-            None
+            join("a\n- [ ] Milch\n- [ ] Ei\n- [ ] Brot\nc").unwrap(),
+            "a\n- [x] Milch\n- [ ] Ei\n- [ ] Brot\nc"
         );
+        assert_eq!(
+            join("neu\nnoch\na\n- [ ] Milch\n- [ ] Brot\nc").unwrap(),
+            "neu\nnoch\na\n- [x] Milch\n- [ ] Brot\nc"
+        );
+        assert_eq!(
+            merge(base, ticked, "a\n- [ ] Milch\n- [ ] Brot\nC").unwrap(),
+            "a\n- [x] Milch\n- [ ] Brot\nC"
+        );
+        // The ticked task is another one now, or gone: the user is asked.
+        assert_eq!(join("a\n- [ ] Mehl\n- [ ] Brot\nc"), None);
+        assert_eq!(join("a\n- [ ] Brot\nc"), None);
+        assert_eq!(transplant(base, "a\n- [x] Mehl\n- [ ] Brot\nc", base), None);
     }
 
     #[test]

@@ -5,6 +5,7 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
 use synordel_contracts::common::{ObjectId, Value, ValueType};
+pub use synordel_contracts::link::parse_object_id;
 use synordel_i18n::{DateTime, Locale};
 
 use crate::texts::Texts;
@@ -28,20 +29,6 @@ pub fn kind_accepted<S: AsRef<str>>(patterns: &[S], kind: &str) -> bool {
 /// Identity of an object in figures, for the console and the log.
 pub fn object_id(id: &ObjectId) -> String {
     id.bytes.iter().map(|byte| format!("{byte:02x}")).collect()
-}
-
-/// The inverse of [`object_id`].
-pub fn parse_object_id(text: &str) -> Option<ObjectId> {
-    let digits = text.as_bytes().as_chunks::<2>();
-    if digits.0.len() != 16 || !digits.1.is_empty() {
-        return None;
-    }
-    let mut bytes = [0; 16];
-    for (byte, pair) in bytes.iter_mut().zip(digits.0) {
-        let digit = |c: u8| char::from(c).to_digit(16);
-        *byte = (digit(pair[0])? * 16 + digit(pair[1])?) as u8;
-    }
-    Some(ObjectId { bytes })
 }
 
 pub fn type_of(value: &Value) -> ValueType {

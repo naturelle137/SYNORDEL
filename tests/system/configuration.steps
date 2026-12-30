@@ -10,7 +10,7 @@ wait 300ms
 key enter
 wait-line "synordel: ready object-space"
 settle
-click 200 443
+click 200 473
 settle
 click 430 252
 settle
@@ -46,7 +46,7 @@ screenshot 07-intelligence
 key alt+f4
 # The object space is in front again.
 settle
-click 200 323
+click 200 353
 settle
 screenshot 08-space-light
 key ctrl+space

@@ -22,6 +22,9 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
+        with:
+          # The changelog check compares with the base branch.
+          fetch-depth: 0
       - uses: actions/cache@v6
         with:
           path: |

@@ -9,6 +9,7 @@ description = "Object space: browse, find and organise all objects"
 name = "object-space"
 
 [dependencies]
+synordel-action-kit.workspace = true
 synordel-appkit.workspace = true
 synordel-i18n.workspace = true
 synordel-idl.workspace = true

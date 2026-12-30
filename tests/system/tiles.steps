@@ -1,44 +1,32 @@
 # Larger tiles: dragged, by keyboard and from the menu, their content, taken
-# back like a movement, and the same after a restart and a power cut.
+# back like a movement, tasks ticked on them (issue 36), tidied up, and the
+# same after a restart and a power cut.
 wait-line "synordel: desktop ready" 60s
 settle
 key esc
 settle
 screenshot 01-first
 
-# ---- the welcome note: away from the others, then dragged at its corner
-drag 180 96 620 96
-wait 300ms
-drag 766 122 926 322
-wait-line "a tile is 400 x 256"
+# ---- the welcome note and the symbol are dragged at their corners
+drag 382 362 478 458
+wait-line "a tile is 392 x 392"
+drag 702 306 782 370
+wait-line "a tile is 376 x 304"
 settle
-screenshot 02-note
-
-# ---- the picture and the collection, too
-drag 180 176 1020 96
-wait 300ms
-drag 1166 122 1246 322
-wait-line "a tile is 320 x 256"
-drag 180 336 180 496
-wait 300ms
-drag 326 522 426 682
-wait-line "a tile is 344 x 216"
-settle
-screenshot 03-content
+screenshot 02-dragged
 
 # ---- by keyboard, taken back like a movement
-click 180 256
-key ctrl+shift+down
-key ctrl+shift+down
-key ctrl+shift+down
-key ctrl+shift+down
-wait-line "a tile is 240 x 88"
+click 180 96
+key ctrl+shift+up
+key ctrl+shift+up
+key ctrl+shift+up
+key ctrl+shift+up
+wait-line "a tile is 392 x 360"
 key ctrl+y
-settle
-screenshot 04-undone-one-step
+wait-line "a tile is 392 x 368"
 
 # ---- from the menu: large
-click 180 256 right
+click 180 96 right
 wait 300ms
 key down
 key down
@@ -51,24 +39,85 @@ key down
 key enter
 wait-line "a tile is 480 x 360"
 settle
-screenshot 05-from-menu
+screenshot 03-from-menu
 
-# ---- what is typed into the open note is on its tile before it is a version
-click 200 260 left
-click 200 260 left
+# ---- a task typed into the open note is on its tile, and is ticked there while
+# the typing goes on
+double-click 180 96
+wait-line "synordel: ready note"
 wait 1500ms
 key ctrl+alt+right
 wait 800ms
+key ctrl+end
+key enter
 type "- [ ] Blumen gießen"
 key enter
-wait 1s
-screenshot 06-typed
+key enter
+wait 1500ms
+screenshot 04-typed
+type "Und das bleibt stehen."
+click 107 158
+wait-line "synordel_actions::tasks: ticked line"
+wait 2000ms
+screenshot 05-ticked-while-typing
+# Both are in the note, also what was typed before the click.
+click 1232 708
+wait 9s
+click 1000 420
+key ctrl+end
+wait 800ms
+screenshot 05b-end-of-note
 key alt+f4
 wait 1s
 settle
-screenshot 07-closed
+
+# ---- the list of the example: one click, back, and by keyboard
+key ctrl+alt+2
+wait 1s
+settle
+screenshot 06-balcony
+click 970 280
+wait-line "synordel_actions::tasks: ticked line 6"
+wait 1500ms
+screenshot 07-ticked
+key ctrl+y
+wait-line "synordel_actions::tasks: opened again line 6"
+wait 1500ms
+click 1040 96
+# The list is where it was left, at the line clicked before.
+key space
+key down
+key space
+wait-line "synordel_actions::tasks: ticked line 7"
+wait 1500ms
+screenshot 08-ticked-by-keyboard
+
+# ---- tidying up: a tile is out of place, then back with its relations
+drag 1040 416 320 600
+wait 500ms
+click 610 224
+settle
+screenshot 09-out-of-place
+click 800 700 right
+wait 300ms
+key down
+key down
+key down
+key enter
+wait 1500ms
+click 610 224
+settle
+screenshot 10-tidied
+# One undo restores the old places.
+key ctrl+y
+wait 1500ms
+click 610 224
+settle
+screenshot 10b-undone
 
 # ---- the same after switching off and on, and after a power cut
+key ctrl+alt+1
+wait 500ms
 click 28 772
 wait-line "synordel: power menu open"
 settle
@@ -82,9 +131,9 @@ again
 wait-line "synordel: desktop ready" 60s
 wait-seen "a tile is 480 x 360"
 settle
-screenshot 08-after-restart
+screenshot 11-after-restart
 cut-power
 wait-line "synordel: desktop ready" 60s
 wait-seen "a tile is 480 x 360"
 settle
-screenshot 09-after-power-cut
+screenshot 12-after-power-cut
