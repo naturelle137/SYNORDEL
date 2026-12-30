@@ -1,7 +1,7 @@
 [problem]
 too_large = "The content is too large to be shown here."
 not_text = "The content is not text."
-unsupported = "Synordel cannot read this picture format yet. It reads PNG."
+unsupported = "Synordel cannot read this picture format yet. It reads PNG and JPEG."
 damaged = "The picture is damaged and cannot be read."
 decoder = "The picture could not be read."
 

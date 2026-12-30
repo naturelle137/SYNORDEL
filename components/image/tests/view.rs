@@ -41,6 +41,32 @@ fn file(width: u32, height: u32, transparent: bool) -> Vec<u8> {
     out
 }
 
+/// A photo as a camera writes it that was held upright: stored lying, with
+/// the orientation in Exif.
+fn photo(width: u16, height: u16, progressive: bool) -> Vec<u8> {
+    let mut data = Vec::new();
+    for y in 0..height {
+        for x in 0..width {
+            // Sky on the left of the file, which is the top of the picture.
+            let sky = x < width * 2 / 5;
+            let shade = (u32::from(y) * 60 / u32::from(height)) as u8;
+            data.extend(match sky {
+                true => [90, 150, 200 + shade / 2],
+                false => [40 + shade, 110, 60],
+            });
+        }
+    }
+    let mut out = Vec::new();
+    let mut encoder = jpeg_encoder::Encoder::new(&mut out, 90);
+    encoder.set_progressive(progressive);
+    // Exif with the orientation 6 alone.
+    let exif = b"Exif\0\0MM\0*\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0\x06\0\0\0\0\0\0";
+    encoder.add_app_segment(1, exif).unwrap();
+    let color = jpeg_encoder::ColorType::Rgb;
+    encoder.encode(&data, width, height, color).unwrap();
+    out
+}
+
 fn setup() -> Setup {
     Setup {
         width: 960,
@@ -56,20 +82,20 @@ async fn show(
     play: impl AsyncFnOnce(Live<Viewer>, ObjectId) + 'static,
 ) {
     let store = system.store.client();
-    let made = store.create(
-        "image/png",
-        "Skizze vom Balkon",
-        file,
-        &[],
-        Origin::User,
-        "test",
-    );
+    let kind = match file.starts_with(&[0xFF, 0xD8]) {
+        true => "image/jpeg",
+        false => "image/png",
+    };
+    let made = store.create(kind, "Skizze vom Balkon", file, &[], Origin::User, "test");
     let id = made.await.unwrap().id;
     let decoder = Component::spawn("decoder-png", synordel_decoder_png::run);
     decoder.ready().await;
+    let jpeg = Component::spawn("decoder-jpeg", synordel_decoder_jpeg::run);
+    jpeg.ready().await;
     let grants = system
         .application(id, "image")
-        .service::<ImageDecoder>("decoder", &decoder);
+        .service::<ImageDecoder>("decoder", &decoder)
+        .service::<ImageDecoder>("decoder-jpeg", &jpeg);
     let run = system.run(
         "image",
         grants,
@@ -157,7 +183,7 @@ fn damaged_and_foreign_files_are_explained() {
             b"GIF89a nichts",
             setup(),
             async move |mut app, id| {
-                app.expect("Lesbar ist PNG.").await;
+                app.expect("Lesbar sind PNG und JPEG.").await;
                 app.save("image", "foreign");
                 // The object gets another content: shown at once.
                 let store = inner.store.client();
@@ -173,6 +199,47 @@ fn damaged_and_foreign_files_are_explained() {
                     .await
                     .unwrap();
                 app.expect("100\\u{a0}%").await;
+            },
+        )
+        .await;
+    });
+}
+
+#[test]
+fn photos_stand_upright_and_damage_is_explained() {
+    block_on(async {
+        let system = Rc::new(System::new().await);
+        let file = photo(1600, 1200, false);
+        show(&system, &file, setup(), async move |mut app, _| {
+            app.expect("%").await;
+            app.press("Informationen").await;
+            app.expect("1200 × 1600 Bildpunkte (1,9 MP)").await;
+            app.expect("Bild (JPEG)").await;
+            app.save("image", "photo");
+        })
+        .await;
+        for (progressive, sentence) in [
+            (false, "Das Bild ist beschädigt. Lesbar sind"),
+            (
+                true,
+                "Das Bild ist beschädigt und nur unvollständig lesbar.",
+            ),
+        ] {
+            let file = photo(800, 600, progressive);
+            let cut = &file[..file.len() * 2 / 3];
+            show(&system, cut, setup(), async move |mut app, _| {
+                app.expect(sentence).await;
+                app.save("image", "photo-cut");
+            })
+            .await;
+        }
+        show(
+            &system,
+            b"\xff\xd8\xff nichts",
+            setup(),
+            async move |mut app, _| {
+                app.expect("Das Bild ist beschädigt und lässt sich nicht lesen.")
+                    .await;
             },
         )
         .await;

@@ -37,6 +37,7 @@ const ALL_INLINE: usize = 4 << 20;
 pub const FOLDER: &str = "Synordel-Austausch";
 
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
+const JPEG: &[u8] = b"\xff\xd8\xff";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Group {
@@ -67,6 +68,9 @@ pub fn group(path: &str) -> Group {
 pub fn read_as(path: &str, mut content: Vec<u8>) -> (&'static str, Vec<u8>) {
     if content.starts_with(PNG) {
         return ("image/png", content);
+    }
+    if content.starts_with(JPEG) {
+        return ("image/jpeg", content);
     }
     let text = group(path) == Group::Texts
         && content.len() as u64 <= LARGEST_NOTE
@@ -635,6 +639,8 @@ mod tests {
         assert_eq!(read_as("a.WAV", Vec::new()).0, "audio/wav");
         assert_eq!(read_as("a.flac", Vec::new()).0, "audio/flac");
         assert_eq!(read_as("a.mp3", Vec::new()).0, "audio/mpeg");
+        let jpeg = [JPEG, b"rest"].concat();
+        assert_eq!(read_as("IMG_1", jpeg.clone()), ("image/jpeg", jpeg));
     }
 
     #[test]
