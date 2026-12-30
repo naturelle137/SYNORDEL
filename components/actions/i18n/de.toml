@@ -299,7 +299,33 @@ pictures = "Bilder"
 texts = "Texte"
 sentence = "Dateien aus dem Austauschordner importieren."
 
+[export]
+label = "Exportieren"
+description = "Schreibt Objekte als gewöhnliche Dateien in den Austauschordner des PCs."
+sentence = "{{object}} nach Synordel-Austausch exportieren."
+preview = "{names} nach {folder} exportieren."
+preview_many = "{count:number} Objekte nach {folder} exportieren."
+replace = "{name} in {folder} überschreiben."
+replace_many = "{count:number} Dateien in {folder} überschreiben: {names}."
+replace_more = "{count:number} Dateien in {folder} überschreiben: {names} und {more:number} weitere."
+changed = "In {folder} hat sich inzwischen etwas geändert; es wurde nichts geschrieben."
+one = "{name} nach {target} geschrieben ({size})."
+done = "{count:number} Dateien nach {target} geschrieben ({size})."
+collection = { one = "{name} mit {count} Datei nach {target} geschrieben ({size}).", other = "{name} mit {count} Dateien nach {target} geschrieben ({size})." }
+details = "Die Angaben in {folder} sind aktualisiert."
+there = "In {folder} liegt das schon."
+nothing = "Hier ist nichts, was sich exportieren lässt."
+too_many = "Mehr als {count:number} Objekte lassen sich nicht auf einmal exportieren."
+full = "In {folder} ist nicht genug Platz; es wurde nichts geschrieben."
+read_only = "In {folder} darf nicht geschrieben werden; es wurde nichts geschrieben."
+in_the_way = "In {folder} ist etwas im Weg; es wurde nichts geschrieben."
+no_folder = "{name} in {folder} ist kein Ordner; es wurde nichts geschrieben."
+folder = "{name} in {folder} ist ein Ordner; es wurde nichts geschrieben."
+unread = "{name} lässt sich nicht lesen und fehlt."
+unread_many = "{count:number} Objekte lassen sich nicht lesen und fehlen."
+
 [exchange]
+collections = { one = "{count} Sammlung angelegt.", other = "{count} Sammlungen angelegt." }
 missing = "Es ist kein Austauschordner angeschlossen."
 broken = "Der Austauschordner antwortet nicht."
 property = "Herkunft"

@@ -1041,6 +1041,30 @@ fn objects(t: &Texts) -> Vec<ActionDescriptor> {
                 "en: (is|are) [all] my data (ok|okay|intact|fine|safe)",
             ])
             .build(),
+        // Irreversible for a call that would replace files, see `export`.
+        Describe::new("exchange.export", t.export_label(), Effect::Reversible)
+            .description(t.export_description())
+            .sentence(t.export_sentence())
+            .icon("export")
+            .returns(ValueType::None)
+            .on(ANY)
+            .parameter(many(object("object", t.parameter_object(), &[])))
+            // Set by the action service: the files the question has named.
+            .parameter(optional(parameter(
+                "replace",
+                t.parameter_files(),
+                ValueType::Bytes,
+            )))
+            .phrases(&[
+                "de: (exportiere|exportier) {object}",
+                "de: {object} exportieren",
+                "de: (exportiere|exportier) {object} (in den|nach) (Austauschordner|PC)",
+                "de: {object} (in den|nach) (Austauschordner|PC) exportieren",
+                "de: (exportiere|exportier) {object} (auf den|zum) PC",
+                "en: export {object}",
+                "en: export {object} to [the] [exchange|shared] (folder|PC)",
+            ])
+            .build(),
         // What is shown before it runs is written from what the folder holds.
         Describe::new("exchange.import", t.import_label(), Effect::Reversible)
             .description(t.import_description())

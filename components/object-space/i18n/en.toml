@@ -21,6 +21,7 @@ erase_more = "Erase …"
 erase_all = "Erase everything …"
 gather = "Add to collection …"
 tag = "Tag …"
+export = "Export"
 discard = "Delete"
 preview = "Preview"
 search = "Search"
@@ -211,8 +212,9 @@ create = "Create and add"
 relate = "Relate"
 
 [exchange]
+details = "Details of an export"
 files = { zero = "No files", one = "{count} file", other = "{count} files" }
-outside = "These files are on the PC, not in the object store. Importing makes objects of them."
+outside = "These files are on the PC, not in the object store. Importing makes objects of them; objects you drag onto the exchange folder are exported."
 import = "Import ({count:number} · {size})"
 import_all = "Import all ({count:number} · {size})"
 note = "Note"

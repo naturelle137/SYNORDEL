@@ -21,6 +21,7 @@ erase_more = "Endgültig löschen …"
 erase_all = "Alles endgültig löschen …"
 gather = "In Sammlung legen …"
 tag = "Schlagwort …"
+export = "Exportieren"
 discard = "Löschen"
 preview = "Vorschau"
 search = "Suchen"
@@ -211,8 +212,9 @@ create = "Anlegen und hineinlegen"
 relate = "Verbinden"
 
 [exchange]
+details = "Angaben zum Export"
 files = { zero = "Keine Dateien", one = "{count} Datei", other = "{count} Dateien" }
-outside = "Diese Dateien liegen auf dem PC, nicht im Objektspeicher. Importieren macht Objekte daraus."
+outside = "Diese Dateien liegen auf dem PC, nicht im Objektspeicher. Importieren macht Objekte daraus; Objekte, die du auf den Austauschordner ziehst, werden exportiert."
 import = "Importieren ({count:number} · {size})"
 import_all = "Alle importieren ({count:number} · {size})"
 note = "Hinweis"

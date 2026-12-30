@@ -364,7 +364,7 @@ fn has_device(name: &str) -> Result<bool> {
 /// The device behind the shared folder.
 const SHARE: &str = "virtio-9p-pci";
 
-/// Attaches a folder for reading, or says why it is left out: the machine must
+/// Attaches a folder for reading and writing, or says why it is left out: the machine must
 /// start without it.
 fn attach(command: &mut Command, share: &Path) -> Result<()> {
     if !share.is_dir() {
@@ -378,7 +378,7 @@ fn attach(command: &mut Command, share: &Path) -> Result<()> {
     command.args([
         "-fsdev",
         &format!(
-            "local,id=exchange,security_model=none,readonly=on,path={}",
+            "local,id=exchange,security_model=none,path={}",
             option_path(share)?
         ),
     ]);
