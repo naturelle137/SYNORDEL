@@ -1,4 +1,4 @@
-//! The part of 9P2000.L that reading a folder needs.
+//! The part of 9P2000.L that reading and writing a folder needs.
 
 use alloc::vec::Vec;
 
@@ -13,12 +13,19 @@ pub trait Wire {
 
 const RLERROR: u8 = 7;
 const TLOPEN: u8 = 12;
+const TLCREATE: u8 = 14;
 const TGETATTR: u8 = 24;
 const TREADDIR: u8 = 40;
+const TFSYNC: u8 = 50;
+const TLINK: u8 = 70;
+const TMKDIR: u8 = 72;
+const TRENAMEAT: u8 = 74;
+const TUNLINKAT: u8 = 76;
 const TVERSION: u8 = 100;
 const TATTACH: u8 = 104;
 const TWALK: u8 = 110;
 const TREAD: u8 = 116;
+const TWRITE: u8 = 118;
 const TCLUNK: u8 = 120;
 
 /// Linux error numbers the folder tells apart.
@@ -26,12 +33,22 @@ pub mod errno {
     pub const EPERM: u32 = 1;
     pub const ENOENT: u32 = 2;
     pub const EACCES: u32 = 13;
+    pub const EEXIST: u32 = 17;
     pub const ENOTDIR: u32 = 20;
+    pub const ENOSPC: u32 = 28;
+    pub const EROFS: u32 = 30;
+    pub const ENOSYS: u32 = 38;
     pub const ELOOP: u32 = 40;
+    pub const EOPNOTSUPP: u32 = 95;
+    pub const EDQUOT: u32 = 122;
 }
 
 /// `O_RDONLY | O_NOFOLLOW | O_NONBLOCK`
 const OPEN_FLAGS: u32 = 0o400000 | 0o4000;
+/// `O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW`
+const CREATE_FLAGS: u32 = 0o1 | 0o100 | 0o200 | 0o400000;
+/// `AT_REMOVEDIR`
+const REMOVE_FOLDER: u32 = 0x200;
 /// `P9_GETATTR_MODE | SIZE | MTIME`
 const ATTRIBUTES: u64 = 0x1 | 0x200 | 0x40;
 
@@ -271,5 +288,74 @@ impl<W: Wire> Client<W> {
         reply.truncate(4 + length as usize);
         reply.drain(..4);
         Ok(reply)
+    }
+
+    /// Largest part of a file one request writes.
+    pub fn write_size(&self) -> usize {
+        self.msize as usize - 24
+    }
+
+    /// Makes the file `name` in the folder of `fid`; `fid` then stands for it,
+    /// open for writing. `EEXIST`: there is something with this name.
+    pub async fn create(&mut self, fid: u32, name: &[u8]) -> Result<()> {
+        self.call(TLCREATE, |m| {
+            m.u32(fid).string(name).u32(CREATE_FLAGS).u32(0o644).u32(0)
+        })
+        .await
+        .map(drop)
+    }
+
+    /// Writes all of `part`, at most [`Client::write_size`] bytes.
+    pub async fn write(&mut self, fid: u32, mut offset: u64, mut part: &[u8]) -> Result<()> {
+        while !part.is_empty() {
+            let reply = self
+                .call(TWRITE, |m| {
+                    let mut m = m.u32(fid).u64(offset).u32(part.len() as u32);
+                    m.0.extend_from_slice(part);
+                    m
+                })
+                .await?;
+            let written = Reader(&reply).u32()? as usize;
+            if written == 0 || written > part.len() {
+                return Err(Error::Broken);
+            }
+            offset += written as u64;
+            part = &part[written..];
+        }
+        Ok(())
+    }
+
+    pub async fn sync(&mut self, fid: u32) -> Result<()> {
+        self.call(TFSYNC, |m| m.u32(fid).u32(0)).await.map(drop)
+    }
+
+    pub async fn make_folder(&mut self, folder: u32, name: &[u8]) -> Result<()> {
+        self.call(TMKDIR, |m| m.u32(folder).string(name).u32(0o755).u32(0))
+            .await
+            .map(drop)
+    }
+
+    /// Gives the file of `fid` a second name; never over an existing one.
+    pub async fn link(&mut self, folder: u32, fid: u32, name: &[u8]) -> Result<()> {
+        self.call(TLINK, |m| m.u32(folder).u32(fid).string(name))
+            .await
+            .map(drop)
+    }
+
+    /// Renames within one folder, over what has the new name.
+    pub async fn rename(&mut self, folder: u32, from: &[u8], to: &[u8]) -> Result<()> {
+        self.call(TRENAMEAT, |m| {
+            m.u32(folder).string(from).u32(folder).string(to)
+        })
+        .await
+        .map(drop)
+    }
+
+    /// Removes a file, or an empty folder.
+    pub async fn remove(&mut self, folder: u32, name: &[u8], is_folder: bool) -> Result<()> {
+        let flags = if is_folder { REMOVE_FOLDER } else { 0 };
+        self.call(TUNLINKAT, |m| m.u32(folder).string(name).u32(flags))
+            .await
+            .map(drop)
     }
 }

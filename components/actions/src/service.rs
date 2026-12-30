@@ -38,6 +38,7 @@ use crate::audit::{self, Audit, Entry};
 use crate::call::{Call, Done, store_failure};
 use crate::catalogue;
 use crate::consent::Consents;
+use crate::export::Export;
 use crate::import::Import;
 use crate::mandate::{Node, Refusal};
 use crate::network::Network;
@@ -65,6 +66,7 @@ pub struct Hub {
     objects: Objects,
     system: System,
     import: Import,
+    export: Export,
     tasks: Tasks,
     network: Network,
     registry: Registry,
@@ -86,6 +88,7 @@ enum Source {
     Objects,
     System,
     Import,
+    Export,
     Tasks,
     Network,
     Undo,
@@ -97,6 +100,7 @@ impl Hub {
         let storage = Rc::new(startup.service("storage"));
         let components = Rc::new(startup.service("components"));
         let settings = Rc::new(startup.service("settings"));
+        let exchange = Rc::new(startup.service("exchange"));
         Rc::new(Hub {
             objects: Objects {
                 storage: storage.clone(),
@@ -109,7 +113,13 @@ impl Hub {
             },
             import: Import {
                 storage: storage.clone(),
-                exchange: startup.service("exchange"),
+                exchange: exchange.clone(),
+                one: Mutex::default(),
+            },
+            export: Export {
+                storage: storage.clone(),
+                exchange,
+                writer: startup.service("exchange-write"),
                 one: Mutex::default(),
             },
             tasks: Tasks::new(Objects {
@@ -195,6 +205,8 @@ impl Hub {
         let found = all.into_iter().find(|known| known.id == action)?;
         let source = if action == "system.undo" {
             Source::Undo
+        } else if action == "exchange.export" {
+            Source::Export
         } else if action.starts_with("exchange.") {
             Source::Import
         } else if action.starts_with("task.") {
@@ -380,7 +392,7 @@ impl Client {
         {
             return Err(self.outside(*scope).await);
         }
-        Ok(Checked {
+        let mut checked = Checked {
             call: Call {
                 action: action.into(),
                 arguments,
@@ -393,7 +405,28 @@ impl Client {
             },
             descriptor,
             source,
-        })
+        };
+        if matches!(checked.source, Source::Export) {
+            self.weigh(&mut checked).await?;
+        }
+        Ok(checked)
+    }
+
+    /// An export that would replace files cannot be taken back. Which ones is
+    /// part of what the user agrees to.
+    async fn weigh(&self, checked: &mut Checked) -> Result<(), Failure> {
+        let mark = self.hub.export.plan(&checked.call).await?.mark();
+        if mark.is_some() {
+            checked.descriptor.effect = Effect::Irreversible;
+            let allowed = self
+                .node
+                .allows(&checked.call.action, checked.descriptor.effect, now());
+            allowed.map_err(|refusal| self.refusal(refusal, &checked.descriptor.label))?;
+        }
+        let arguments = core::mem::take(&mut checked.call.arguments);
+        let mark = mark.map_or(Value::None, Value::Bytes);
+        checked.call.arguments = arguments.with("replace", mark);
+        Ok(())
     }
 
     /// The objects of a call; each has to exist and be of a kind that fits.
@@ -499,7 +532,8 @@ impl Client {
                 }
             }
         }
-        match remarks.is_empty() {
+        // The files of an export are named by its own question.
+        match remarks.is_empty() || matches!(checked.source, Source::Export) {
             true => self.sentence(checked).await,
             false => Ok(self.filled(checked, &remarks)),
         }
@@ -532,6 +566,9 @@ impl Client {
         // What is in the folder is not known to the sentence.
         if matches!(checked.source, Source::Import) {
             return self.hub.import.preview(call).await;
+        }
+        if matches!(checked.source, Source::Export) {
+            return self.hub.export.preview(call).await;
         }
         Ok(self.filled(checked, &BTreeMap::new()))
     }
@@ -600,6 +637,7 @@ impl Client {
             Source::Objects => self.hub.objects.invoke(&checked.call).await,
             Source::System => self.hub.system.invoke(&checked.call).await,
             Source::Import => self.hub.import.invoke(&checked.call).await,
+            Source::Export => self.hub.export.invoke(&checked.call).await,
             Source::Tasks => self.hub.tasks.invoke(&checked.call).await,
             Source::Network => self.hub.network.invoke(&checked.call).await,
             Source::Provider(provider) => provider.invoke(&checked.call).await,
@@ -850,6 +888,17 @@ impl actions::Server for Shared {
     ) -> Result<Outcome, ActionError> {
         let result = self.0.call(&action, arguments, Word::Wait(cx)).await;
         result.map_err(|failure| self.0.fail(failure))
+    }
+
+    async fn effect(
+        &self,
+        _: &actions::Context,
+        action: String,
+        arguments: Vec<Property>,
+    ) -> Result<Effect, ActionError> {
+        let checked = self.0.check(&action, arguments).await;
+        let checked = checked.map_err(|failure| self.0.fail(failure))?;
+        Ok(checked.descriptor.effect)
     }
 
     async fn undo(&self, _: &actions::Context, token: u64) -> Result<String, ActionError> {

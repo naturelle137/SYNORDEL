@@ -113,6 +113,9 @@ contract synordel.system.Actions version 1 {
     /// agreed and is carried out then. `Denied`: the user has refused, or has
     /// not answered for ten minutes.
     method invoke_when_agreed(action: string, arguments: list<Property>) -> Outcome ! ActionError;
+    /// What this very call would do to the world: that of the descriptor, or
+    /// `Irreversible` for a call that would replace something.
+    method effect(action: string, arguments: list<Property>) -> Effect ! ActionError;
 
     event changed();
 }

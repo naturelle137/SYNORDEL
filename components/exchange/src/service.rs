@@ -1,13 +1,16 @@
 //! `contracts/exchange.sidl` for one client.
+//!
+//! What is staged belongs to the folder: the action service is the only writer.
 
 use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::cell::RefCell;
 
-use synordel_contracts::exchange::Exchange;
-use synordel_contracts::exchange::exchange::{self, ExchangeError, ListResult, SharedFile};
-use synordel_contracts::{Connection, ServeError};
+use synordel_contracts::exchange::exchange::{self, ListResult, SharedFile};
+use synordel_contracts::exchange::exchange_writer::{self, Found, LookResult};
+use synordel_contracts::exchange::{Exchange, ExchangeError, ExchangeWriter};
+use synordel_contracts::{Connection, Contract, ServeError};
 use synordel_rt::sync::Mutex;
 use synordel_rt::{Incoming, Memory};
 
@@ -24,16 +27,64 @@ struct Service<W> {
     listing: RefCell<(Vec<SharedFile>, bool)>,
 }
 
-pub fn serve<W: Wire + 'static>(
+pub async fn serve<W: Wire + 'static>(
     folder: Rc<Mutex<Folder<W>>>,
     client: Incoming,
-) -> impl Future<Output = Result<(), ServeError>> + use<W> {
+) -> Result<(), ServeError> {
+    if client.contract == ExchangeWriter::NAME {
+        let connection: Connection<ExchangeWriter> = client.into_end::<ExchangeWriter>().into();
+        let result = exchange_writer::serve(connection, Writer(folder.clone())).await;
+        // Nobody is left who could name what waits.
+        folder.lock().await.discard().await;
+        return result;
+    }
     let connection: Connection<Exchange> = client.into_end::<Exchange>().into();
     let service = Service {
         folder,
         listing: RefCell::default(),
     };
-    exchange::serve(connection, service)
+    exchange::serve(connection, service).await
+}
+
+struct Writer<W>(Rc<Mutex<Folder<W>>>);
+
+impl<W: Wire + 'static> exchange_writer::Server for Writer<W> {
+    async fn look(
+        &self,
+        _: &exchange_writer::Context,
+        path: String,
+    ) -> Result<LookResult, ExchangeError> {
+        let (found, size): (Found, u64) = self.0.lock().await.look(&path).await?;
+        Ok(LookResult { found, size })
+    }
+
+    async fn stage(
+        &self,
+        _: &exchange_writer::Context,
+        path: String,
+        data: Memory,
+        size: u64,
+        replace: bool,
+    ) -> Result<(), ExchangeError> {
+        let room = data.size().map_err(|_| ExchangeError::Device)? as u64;
+        if size > room {
+            return Err(ExchangeError::TooLarge);
+        }
+        let mut folder = self.0.lock().await;
+        folder
+            .stage(&path, size, replace, |offset, part| {
+                data.read(offset as usize, part).is_ok()
+            })
+            .await
+    }
+
+    async fn publish(&self, _: &exchange_writer::Context) -> Result<(), ExchangeError> {
+        self.0.lock().await.publish().await
+    }
+
+    async fn discard(&self, _: &exchange_writer::Context) {
+        self.0.lock().await.discard().await;
+    }
 }
 
 fn page(files: &[SharedFile], skip: usize) -> (Vec<SharedFile>, bool) {

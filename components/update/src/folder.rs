@@ -4,7 +4,8 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use synordel_contracts::exchange::Exchange;
-use synordel_contracts::exchange::exchange::{self, ExchangeError, Problem, SharedFile};
+use synordel_contracts::exchange::ExchangeError;
+use synordel_contracts::exchange::exchange::{self, Problem, SharedFile};
 use synordel_idl::CallError;
 use synordel_rt::{Memory, Rights, Service};
 use synordel_update::package::PACKAGE_MAX;

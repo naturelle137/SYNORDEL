@@ -299,7 +299,33 @@ pictures = "Pictures"
 texts = "Texts"
 sentence = "Import files from the exchange folder."
 
+[export]
+label = "Export"
+description = "Writes objects as ordinary files into the exchange folder of the PC."
+sentence = "Export {{object}} to Synordel-Austausch."
+preview = "Export {names} to {folder}."
+preview_many = "Export {count:number} objects to {folder}."
+replace = "Overwrite {name} in {folder}."
+replace_many = "Overwrite {count:number} files in {folder}: {names}."
+replace_more = "Overwrite {count:number} files in {folder}: {names} and {more:number} more."
+changed = "Something in {folder} has changed meanwhile; nothing was written."
+one = "Wrote {name} to {target} ({size})."
+done = "Wrote {count:number} files to {target} ({size})."
+collection = { one = "Wrote {name} with {count} file to {target} ({size}).", other = "Wrote {name} with {count} files to {target} ({size})." }
+details = "Updated the details in {folder}."
+there = "{folder} has this already."
+nothing = "There is nothing here that can be exported."
+too_many = "More than {count:number} objects cannot be exported at once."
+full = "{folder} does not have enough space; nothing was written."
+read_only = "{folder} must not be written to; nothing was written."
+in_the_way = "Something is in the way in {folder}; nothing was written."
+no_folder = "{name} in {folder} is not a folder; nothing was written."
+folder = "{name} in {folder} is a folder; nothing was written."
+unread = "{name} cannot be read and is missing."
+unread_many = "{count:number} objects cannot be read and are missing."
+
 [exchange]
+collections = { one = "Made {count} collection.", other = "Made {count} collections." }
 missing = "No exchange folder is connected."
 broken = "The exchange folder does not answer."
 property = "Source"
