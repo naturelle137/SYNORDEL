@@ -16,13 +16,15 @@ use synordel_i18n::Locale;
 use crate::catalogue::Catalogue;
 use crate::index::{COLLECTION, CONTEXT, Entry, Index};
 use crate::moments::{Clock, number, parse};
-use crate::phrase::{Alignment, Bind, Mode, Pattern};
+use crate::phrase::{Alignment, Bind, Element, Mode, Pattern};
 use crate::reference::{
     Filter, Found, Missing, Order, Scope, Target, Trouble, Want, describe, not_understood, raw,
     resolve,
 };
 use crate::sets::{self, Without};
-use crate::words::{FILLERS, Kind, SPOKEN, Token, fold, key, tokens, tolerance, typos};
+use crate::words::{
+    FILLERS, Kind, SPOKEN, Token, fold, is_sentence, key, tokens, tolerance, typos,
+};
 use crate::{Goal, Misunderstanding, Proposal, Search, Texts, World, calc, result_of, step_of};
 
 /// Steps a plan may have.
@@ -333,7 +335,11 @@ fn start(goal: &Goal<'_>, world: &World<'_>, words: &[Token]) -> Reading {
         search: RefCell::new(None),
         inside: Cell::new(None),
     };
-    let mut drafts = rules.follow(0, &Draft::start());
+    let mut first = Draft::start();
+    if let Some(given) = goal.given.filter(|given| !given.last.is_empty()) {
+        first.last = Some(Target::Objects(given.last.clone()));
+    }
+    let mut drafts = rules.follow(0, &first);
     if let Some(wanted) = rules.search.take() {
         return Reading::Search(wanted);
     }
@@ -349,8 +355,17 @@ fn start(goal: &Goal<'_>, world: &World<'_>, words: &[Token]) -> Reading {
             plans.push(finish(draft, goal, world));
         }
     }
+    // `lock the screen` is no typing error of `look for the screen`.
+    let searches = |plan: &Proposal| plan.steps.iter().all(|step| step.action == "object.find");
+    if crate::advice::unavailable(words).is_some() && plans.iter().all(searches) {
+        plans.clear();
+    }
     if plans.is_empty() {
-        return Reading::Not(rules.trouble.into_inner().1);
+        let why = match crate::advice::unavailable(words) {
+            Some(what) => Misunderstanding::Unavailable(what),
+            None => rules.trouble.into_inner().1,
+        };
+        return Reading::Not(why);
     }
     let steps = plans.iter().map(|plan| plan.steps.len()).sum::<usize>();
     if steps > MAX_ALL_STEPS {
@@ -1109,7 +1124,25 @@ impl Rules<'_> {
                         let fits_none = trouble == Misunderstanding::Object(Missing::Nothing)
                             && sets::first_marker(slot).is_some()
                             && complete(action, pattern, alignment);
-                        self.note(progress + if fits_none { 2000 } else { 0 }, trouble);
+                        // `add coffee to my list` misses the list, not an
+                        // object called `coffee`: where any words can be
+                        // written, what is not there is where to write them.
+                        let written = action
+                            .parameters
+                            .iter()
+                            .any(|p| p.r#type == ValueType::Text && p.choices.is_empty());
+                        let nowhere = matches!(
+                            &trouble,
+                            Misunderstanding::Object(Missing::Name { text, .. })
+                                if self
+                                    .world
+                                    .index
+                                    .find(text, |entry| !entry.is_internal())
+                                    .first()
+                                    .is_none_or(|found| found.score < 90)
+                        );
+                        let bonus = u32::from(written && nowhere);
+                        self.note(progress + bonus + if fits_none { 2000 } else { 0 }, trouble);
                     }
                     Err(None) => {}
                 }
@@ -1150,9 +1183,7 @@ impl Rules<'_> {
                 })
             });
             let within = within.as_ref();
-            if let Some(mut draft) =
-                self.complete(draft, pattern.action, (arguments, within), progress)
-            {
+            if let Some(mut draft) = self.complete(draft, pattern, (arguments, within), progress) {
                 draft.scoped |= placed;
                 out.push(draft);
             }
@@ -1180,17 +1211,33 @@ impl Rules<'_> {
     fn complete(
         &self,
         mut draft: Draft,
-        action: usize,
+        pattern: &Pattern,
         (mut arguments, within): (Vec<Property>, Option<&Within>),
         progress: u32,
     ) -> Option<Draft> {
-        let action = &self.world.catalogue.actions[action];
+        let action = &self.world.catalogue.actions[pattern.action];
+        // `lösche` alone does not say that the object in view is meant.
+        let wordless = !pattern
+            .elements
+            .iter()
+            .any(|element| matches!(element, Element::Slot { .. } | Element::Query { .. }));
+        if let Some((id, name, value)) = self.goal.given.and_then(|g| g.argument.as_ref())
+            && *id == action.id
+            && !arguments.iter().any(|a| a.name == *name)
+        {
+            arguments.push(Property {
+                name: name.clone(),
+                value: value.clone(),
+            });
+        }
         for parameter in &action.parameters {
             if !parameter.required || arguments.iter().any(|a| a.name == parameter.name) {
                 continue;
             }
             let implied = match parameter.r#type {
-                ValueType::Object => self.implied(parameter, &draft),
+                ValueType::Object if !wordless || draft.last.is_some() => {
+                    self.implied(parameter, &draft)
+                }
                 _ => None,
             };
             let Some(target) = implied else {
@@ -1528,6 +1575,7 @@ impl Rules<'_> {
             search,
             changes,
             inside: self.inside.get(),
+            bound: crate::dialogue::bound(self.goal),
         }
     }
 
@@ -1540,6 +1588,7 @@ impl Rules<'_> {
             search: &|_| None,
             changes: true,
             inside: None,
+            bound: crate::dialogue::bound(self.goal),
         };
         crate::reference::is_choice(self.goal.text, slot, &scope)
     }
@@ -1603,6 +1652,19 @@ impl Rules<'_> {
                     return Err(None);
                 }
                 let quoted = slot.iter().any(|token| token.kind == Kind::Quoted);
+                if parameter.name == "name" && !(quoted && slot.len() == 1) {
+                    // `a folder for my papers` says what for, not its name.
+                    if slot.len() > 1 && slot[0].is_any(&["for", "about", "with", "mit", "fuer"]) {
+                        return Err(Some(Misunderstanding::Argument {
+                            action: action.id.clone(),
+                            label: parameter.label.clone(),
+                        }));
+                    }
+                    // `"Regeln" in Verein and add …` is no name.
+                    if quoted || slot.len() > 6 {
+                        return Err(None);
+                    }
+                }
                 if !(quoted && slot.len() == 1) {
                     // Long free texts are more likely to hide something.
                     let mut cost = 2 * slot.len().min(12) as i32;
@@ -1616,6 +1678,14 @@ impl Rules<'_> {
                         }
                     }
                     draft.rank -= cost;
+                }
+                // `write in it not the …` does not say to write that.
+                if !quoted
+                    && slot.len() > 1
+                    && (slot[0].is_any(&["nicht", "not"])
+                        || slot[0].is_any(&["auch", "also"]) && slot[1].is_any(&["nicht", "not"]))
+                {
+                    return Err(None);
                 }
                 if !(quoted && slot.len() == 1) && sets::first_marker(slot).is_some() {
                     draft.swallowed = Some(raw(self.goal.text, slot));
@@ -1714,6 +1784,7 @@ impl Rules<'_> {
             search: &search,
             changes,
             inside: self.inside.get(),
+            bound: crate::dialogue::bound(self.goal),
         };
         let found = resolve(self.goal.text, slot, &want, &scope);
         let placed = |words: &[Token]| {
@@ -1901,6 +1972,7 @@ impl Rules<'_> {
                 search: &search,
                 changes: false,
                 inside: None,
+                bound: crate::dialogue::bound(self.goal),
             };
             let slot = trimmed(slot);
             let mut add = |name: &str, value: Value| {
@@ -1951,6 +2023,7 @@ impl Rules<'_> {
                     let words: Vec<String> =
                         [filter.text, filter.name].into_iter().flatten().collect();
                     if !words.is_empty() {
+                        good &= !is_sentence(&tokens(&words.join(" ")).0, 5);
                         good &= add("text", Value::Text(words.join(" ")));
                     }
                     if let Some(collection) = filter.collection {
@@ -2001,6 +2074,21 @@ impl Rules<'_> {
                         }
                         _ => slot,
                     };
+                    // A search is for a few words. A whole sentence, or a
+                    // description that was not understood, finds nothing, and
+                    // “nothing found” reads like a lost object.
+                    let kind = named.len() > 1
+                        && named
+                            .iter()
+                            .any(|token| crate::reference::kind_word(token).is_some());
+                    // `ideas for presents` is a description, too.
+                    let linked = named.len() > 2
+                        && named.iter().skip(1).any(|token| {
+                            token.is_any(&["in", "im", "for", "fuer", "of", "von", "vom"])
+                        });
+                    if is_sentence(named, 4) || kind || linked {
+                        continue;
+                    }
                     let text = raw(self.goal.text, named);
                     draft.rank -= 6 + slot.len() as i32;
                     let words = slot.iter().any(|token| token.kind != Kind::Mark);
@@ -2172,7 +2260,7 @@ fn target_of(value: &Value, draft: &Draft) -> Option<Target> {
     (!all.is_empty()).then_some(Target::Objects(all))
 }
 
-fn objects_in(value: &Value, out: &mut Vec<ObjectId>) {
+pub(crate) fn objects_in(value: &Value, out: &mut Vec<ObjectId>) {
     match value {
         Value::Object(id) => out.push(*id),
         Value::List(items) => items.iter().for_each(|item| objects_in(item, out)),

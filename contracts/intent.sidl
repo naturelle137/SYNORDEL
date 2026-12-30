@@ -22,6 +22,30 @@ contract synordel.system.Intent version 1 {
     }
     struct Suggestion { title: string, detail: string, icon: string, completion: string }
     struct Result { completed: u32, summary: string, undo: u64, failed: option<string>, value: Value }
+    /// One candidate of a question.
+    struct Choice {
+        title: string,
+        /// Kind, place and time.
+        detail: string,
+        /// The first words of its content, or nothing.
+        preview: string,
+        icon: string,
+    }
+    /// What is unclear about a goal.
+    struct Question {
+        id: u64,
+        text: string,
+        choices: list<Choice>,
+        /// Also words of the user's own are an answer.
+        free: bool,
+    }
+    /// What became of a goal or an answer: plans, a question, or why not.
+    struct Reply {
+        plans: list<Plan>,
+        question: option<Question>,
+        reason: string,
+        suggestions: list<Suggestion>,
+    }
     error IntentError { NotUnderstood, Ambiguous, Denied, Failed, Expired }
 
     /// `focus`: the object the user is looking at ("this").
@@ -43,4 +67,17 @@ contract synordel.system.Intent version 1 {
     /// The objects a plan changes, one line each, from line `from` on and not
     /// more than 200 at once; of one step, counted from 0, or of all.
     method objects(plan: u64, step: option<u32>, from: u32) -> list<string> ! IntentError;
+    /// Like `interpret` and `advise` in one, as part of a dialogue: the goal may
+    /// refer to the last result of this connection, and may be asked back.
+    method converse(text: string, focus: option<ObjectId>) -> Reply;
+    /// The answer to a question: a choice, counted from 0, or words. An empty
+    /// reply means that the question is closed without effect.
+    method answer(question: u64, choice: option<u32>, text: string) -> Reply ! IntentError;
+    /// Closes a question without effect.
+    oneway dismiss(question: u64);
+    /// The client has carried out a plan itself, without `execute`.
+    oneway done(plan: u64);
+    /// The user looks at another context: the last result does not count any
+    /// more.
+    oneway moved_on();
 }

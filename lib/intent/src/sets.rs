@@ -87,11 +87,11 @@ pub(crate) const UNTAGGED: &[&str] = &[
     "unverschlagwortete",
     "unverschlagworteten",
 ];
-const OLDER: &[&str] = &["aelter", "older"];
-const NEWER: &[&str] = &["neuer", "juenger", "newer", "younger"];
-const THAN: &[&str] = &["als", "than"];
+pub(crate) const OLDER: &[&str] = &["aelter", "older"];
+pub(crate) const NEWER: &[&str] = &["neuer", "juenger", "newer", "younger"];
+pub(crate) const THAN: &[&str] = &["als", "than"];
 const BE: &[&str] = &["sind", "ist", "are", "is"];
-const TAG_WORDS: &[&str] = &[
+pub(crate) const TAG_WORDS: &[&str] = &[
     "schlagwort",
     "schlagworte",
     "schlagwoerter",

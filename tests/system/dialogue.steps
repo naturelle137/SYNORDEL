@@ -1,0 +1,255 @@
+# Goals ask back and follow up (issue 24): a question with candidates, answered
+# in words and by keys, Escape without effect, the next goal about the last
+# result, taken back, and not after a change of context.
+wait-line "synordel: desktop ready" 60s
+settle
+key esc
+settle
+
+# ---- two notes of one name and a collection
+key ctrl+space
+wait 300ms
+type "Notiz Skizze: Ein Solarofen aus Karton"
+wait 300ms
+key enter
+wait 2500ms
+key ctrl+space
+wait 300ms
+type "Notiz Skizze: Ein Drachen aus Papier"
+wait 300ms
+key enter
+wait 2500ms
+key ctrl+space
+wait 300ms
+type "Erstelle eine Sammlung Kiste"
+wait 500ms
+key enter
+wait 2500ms
+count "synordel_intent::service: 1 steps done" 3
+
+# ---- which one: answered in words
+key ctrl+space
+wait 300ms
+type "Öffne Skizze"
+wait 500ms
+key enter
+wait 2000ms
+screenshot 01-which
+type "die ältere"
+wait 500ms
+key enter
+wait 2500ms
+screenshot 02-answered
+
+# ---- "and now": shown before it changes anything
+key ctrl+space
+wait 300ms
+type "und jetzt in die Sammlung Kiste"
+wait 500ms
+key enter
+wait 2000ms
+screenshot 03-follow-up
+count "synordel_intent::service: 1 steps done" 3
+key enter
+wait 2500ms
+count "synordel_intent::service: 1 steps done" 4
+
+# ---- never mind: taken back at once
+key ctrl+space
+wait 300ms
+type "doch nicht"
+wait 500ms
+key enter
+wait 2500ms
+screenshot 04-taken-back
+
+# ---- a name is asked for; Escape ends it without effect
+key ctrl+space
+wait 300ms
+type "Erstelle eine Sammlung"
+wait 500ms
+key enter
+wait 2000ms
+screenshot 05-what-name
+type "Fundus"
+wait 300ms
+key esc
+wait 1500ms
+count "synordel_intent::service: 1 steps done" 4
+key ctrl+space
+wait 300ms
+type "Erstelle eine Sammlung"
+wait 500ms
+key enter
+wait 2000ms
+type "Balkon"
+wait 300ms
+key enter
+wait 2500ms
+count "synordel_intent::service: 1 steps done" 5
+
+# ---- a missing object, chosen with the keys
+key ctrl+space
+wait 300ms
+type "Lege Skizzenblock in die Sammlung Balkon"
+wait 500ms
+key enter
+wait 2000ms
+screenshot 06-instead
+key down
+wait 300ms
+key enter
+wait 2500ms
+screenshot 07-chosen
+# the choice continues the goal
+count "synordel_intent::service: 1 steps done" 6
+
+# ---- what does not exist is said, with nothing beside it
+key esc
+wait 500ms
+key esc
+wait 500ms
+key ctrl+space
+wait 300ms
+type "sperre den Bildschirm"
+wait 500ms
+key enter
+wait 2000ms
+screenshot 08-cannot
+key esc
+wait 300ms
+key esc
+wait 500ms
+
+# ---- in another context the last result is not referred to
+key ctrl+space
+wait 300ms
+type "Zeige alle Notizen"
+wait 500ms
+key enter
+wait 2500ms
+key esc
+wait 300ms
+key esc
+wait 500ms
+key ctrl+alt+2
+wait 2000ms
+key ctrl+space
+wait 300ms
+type "nur die ersten zwei"
+wait 500ms
+key enter
+wait 2000ms
+screenshot 09-moved-on
+
+# ---- after a move into a new collection "sie" are the notes, not the collection
+key esc
+wait 500ms
+key esc
+wait 500ms
+key ctrl+alt+1
+wait 2000ms
+key ctrl+space
+wait 300ms
+type "Lege alle Notizen in die Sammlung Fundus"
+wait 500ms
+key enter
+wait 2000ms
+screenshot 10-new-collection
+key enter
+wait 2500ms
+count "synordel_intent::service: 2 steps done" 1
+key ctrl+space
+wait 300ms
+type "lösche sie"
+wait 500ms
+key enter
+wait 2000ms
+screenshot 11-them
+key esc
+wait 500ms
+key esc
+wait 500ms
+
+# ---- a position is one of the last list and shown first; words that only point
+# are no missing name
+key ctrl+space
+wait 300ms
+type "Zeige alle Notizen"
+wait 500ms
+key enter
+wait 2500ms
+key esc
+wait 300ms
+key esc
+wait 500ms
+key ctrl+space
+wait 300ms
+type "lösche die erste"
+wait 500ms
+key enter
+wait 2000ms
+screenshot 12-first
+key esc
+wait 500ms
+key esc
+wait 500ms
+# the same position in other words: within the list and shown, or refused
+key ctrl+space
+wait 300ms
+type "lösche die erste jetzt"
+wait 500ms
+key enter
+wait 2000ms
+screenshot 12-first-now
+key esc
+wait 500ms
+key esc
+wait 500ms
+key ctrl+space
+wait 300ms
+type "die erste kann weg"
+wait 500ms
+key enter
+wait 2000ms
+screenshot 12-first-may-go
+key esc
+wait 500ms
+key esc
+wait 500ms
+# a word of a name is not enough when it only builds the sentence
+key ctrl+space
+wait 300ms
+type "lösche die erste für immer"
+wait 500ms
+key enter
+wait 2000ms
+screenshot 12-first-for-good
+key esc
+wait 500ms
+key esc
+wait 500ms
+# a noun alone points into the list
+key ctrl+space
+wait 300ms
+type "die erste Notiz kann weg"
+wait 500ms
+key enter
+wait 2000ms
+screenshot 12-first-note
+key esc
+wait 500ms
+key esc
+wait 500ms
+key ctrl+space
+wait 300ms
+type "lösche die anderen"
+wait 500ms
+key enter
+wait 2000ms
+screenshot 13-others
+key enter
+wait 2000ms
+# nothing was discarded: the two more are the two lists shown
+count "synordel_intent::service: 1 steps done" 8
+count "synordel_intent::service: 2 steps done" 1

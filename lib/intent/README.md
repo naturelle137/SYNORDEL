@@ -12,6 +12,7 @@ nothing here changes anything.
 | `moments`, `calc` | time expressions; calculator and units |
 | `rules` | readings of a goal, the best one wins; steps joined by `und`, `dann` |
 | `advice` | suggestions while typing, reasons when nothing is understood |
+| `dialogue` | questions about unclear goals, follow-ups on the last result |
 | `index` | names, kinds, times and collections of all objects |
 
 ## Phrases
@@ -99,6 +100,50 @@ Notizen nach Archiv`).
 A set that nothing meets says so. The collection a set goes to is not part of
 it (`alles außer den Bildern nach Archiv`).
 
+## Dialogue
+
+One question instead of a refusal, never a guess:
+
+| Unclear | Question |
+|---|---|
+| a name of several objects, several readings | which one; candidates with kind, place, time, first words |
+| a name nothing has, at most four words | which of the related or recent objects; the words are replaced in the goal and it is read again |
+| a required value or target | asked for; `lösche` alone never takes the object in view |
+
+Answers: a candidate, its position (`die zweite`, `2`, `last`), age (`die
+neuere`), collection (`die aus Archiv`), name or kind; words of one's own where
+`free`; `nein`, `cancel`, `doch nicht` close it. Other words are read as a new
+goal, else the question stays.
+
+Follow-ups, within ten minutes of the last result and in the same context:
+
+| Says | Meaning |
+|---|---|
+| `und jetzt in die Sammlung X`, `lösche sie`, `und löschen` | about its objects |
+| `nur die ersten zwei`, `only the last one` | of a search, those; of a change, undone and done for those |
+| `lösche die erste`, `die ältesten zwei`, `all but the first`, `them all` | that position within its objects; the goal is read about those |
+| `doch nicht`, `never mind` | the change is taken back |
+
+A position (`die erste`, `erste`, `die alle`, `the top one`) without a noun or
+description of its own is about the last result, however the rest is worded:
+resolved within it and shown first, else not understood. Unshown, only a plan
+that looks or changes no object goes on. A description of its own is a kind the
+last result does not hold, a time or part (`Zeile`, `Version`), `aus` / `from` /
+`in` and a collection, `von` / `seit` and a time, a tag or age condition, a noun before an exception
+(`alle Notizen bis auf …`), or a word of an object's name. Such a word counts
+only if it is no function word (`für`, `den`) and all the plan changes has it.
+Without a result that counts, nothing changes. Words that only point (`die anderen`, `davon die Bilder`)
+are no missing name: not understood, no candidates.
+
+A change that rests on an earlier result is shown before it runs. Without a
+result that counts, the answer says why. With an object in view `diese Notiz`
+and, without a last result, `sie` mean that one.
+
+A search takes a few words: a sentence, or a description that was not
+understood, is refused and never ends in “Nichts gefunden”. What does not exist
+(lock screen, screenshot, print, mail, web, reminders) is said, without
+suggestions.
+
 ## Large sets
 
 Up to 8 objects are named; beyond that a sentence gives their number and
@@ -138,6 +183,11 @@ never seen: 93 % (123 goals), 82 % (67 goals in freer words); of the 20 misses
 claim with new goals.
 
 `suggest` with 10,000 objects: median 0.3 ms, at most 0.7 ms (release build), conditions included.
+
+Blind sentences (2 × 200, written by qwen3.5:9b from the changelog and an
+object list, none corrected; many ask for what does not exist): first run 22 %
+understood, 14.5 % wrong plans; after fixes by class of error, on new ones,
+19 % and 5.5 %. Far from 92 % and under 1 %.
 
 Not understood, on purpose or not yet: conditions on the action (`falls`),
 `ohne` with anything but tags, `außer X in Y`, recurring goals.

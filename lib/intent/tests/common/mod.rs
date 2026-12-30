@@ -254,6 +254,7 @@ impl Fixture {
             focus,
             now: NOW,
             locale: locale(language),
+            given: None,
         }
     }
 

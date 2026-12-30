@@ -112,7 +112,10 @@ antialiasing, kerning on, tabular figures in tables and the clock.
   runs it, Esc goes back. Reversible one-step plans for at most three objects
   run at once. A plan that cannot be undone runs with Ctrl+Enter or its button
   only. Answers stay in the overlay, value first and large; everything else
-  closes it and is reported.
+  closes it and is reported. An unclear goal gets one question in place of the
+  plan: candidates as two-line rows (name; kind, place, time; first words),
+  chosen by arrows, pointer or words in the emptied line; Esc closes it without
+  effect.
 - **Reports** at the bottom, 520 wide, for 8 s (longer while the pointer is on
   them): every reversible action with "Undo", one at a time, earlier ones are in
   the log; parts of the system that have restarted; problems with what to do.

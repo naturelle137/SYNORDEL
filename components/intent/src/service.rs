@@ -10,11 +10,13 @@ use core::time::Duration;
 use synordel_contracts::actions::{Actions, Effect, Mandate, actions};
 use synordel_contracts::common::{ObjectId, Property, Value};
 use synordel_contracts::intent::intent::{
-    self, AdviseResult, Context, IntentError, Plan, Result as Outcome, Step, Suggestion,
+    self, AdviseResult, Choice, Context, IntentError, Plan, Question, Reply, Result as Outcome,
+    Step, Suggestion,
 };
 use synordel_i18n::Locale;
 use synordel_interpreter::{
-    Goal, Interpreter, Missing, Misunderstanding, NAMED, Proposal, Rules, advise, step_of, suggest,
+    Done, Given, Goal, Interpreter, Knowledge, Memory, Missing, Misunderstanding, NAMED, Next,
+    Proposal, Rules, Turn, advise, answer, converse, step_of, subjects, suggest, understand,
 };
 use synordel_rt::time::{Instant, unix_time};
 use synordel_rt::{Service, info, random, warn};
@@ -36,6 +38,8 @@ const OUTSIDE: &str = "exchange.import";
 const EXPORT: &str = "exchange.export";
 /// Confidence below the one at which the desktop runs a plan unshown.
 const SHOWN: u32 = 89;
+/// Characters of content shown with a candidate.
+const PREVIEW: usize = 80;
 /// Longer goals are refused.
 const MAX_TEXT: usize = 48 << 10;
 
@@ -50,6 +54,22 @@ struct Stored {
     understanding: String,
     steps: Vec<Step>,
     made: Instant,
+    /// Taken back first, before what is run.
+    replaces: Option<u64>,
+    /// The steps to run, if not those shown.
+    run: Option<Vec<Step>>,
+}
+
+/// The question that is open.
+struct Asked {
+    id: u64,
+    question: synordel_interpreter::Question,
+    focus: Option<ObjectId>,
+}
+
+/// Nanoseconds since the start; only differences count.
+fn clock() -> i64 {
+    i64::try_from(Instant::now().0).unwrap_or(i64::MAX)
 }
 
 /// One client.
@@ -59,6 +79,8 @@ pub struct Client {
     plans: RefCell<Vec<Stored>>,
     /// Undo tokens of the steps by the token of the plan.
     results: RefCell<Vec<(u64, Vec<u64>)>>,
+    memory: RefCell<Memory>,
+    asked: RefCell<Option<Asked>>,
 }
 
 fn error_of(why: &Misunderstanding) -> IntentError {
@@ -93,6 +115,8 @@ impl Client {
             locale: Cell::new(None),
             plans: RefCell::default(),
             results: RefCell::default(),
+            memory: RefCell::default(),
+            asked: RefCell::default(),
         }
     }
 
@@ -107,6 +131,7 @@ impl Client {
             focus,
             now: unix_time(),
             locale: self.locale(),
+            given: None,
         }
     }
 
@@ -187,6 +212,8 @@ impl Client {
             understanding: plan.understanding.clone(),
             steps: plan.steps.clone(),
             made: Instant::now(),
+            replaces: None,
+            run: None,
         });
         Plan {
             id,
@@ -200,7 +227,7 @@ impl Client {
     }
 
     async fn run(&self, plan: u64, consents: &[u64]) -> Result<Outcome, IntentError> {
-        let (steps, understanding) = {
+        let (shown, understanding, replaces, run) = {
             let mut plans = self.plans.borrow_mut();
             plans.retain(|plan| plan.made.elapsed() < PLAN_VALID);
             let index = plans.iter().position(|known| known.id == plan);
@@ -212,8 +239,22 @@ impl Client {
             }
             // Once only, so that a double click does nothing twice.
             let plan = plans.remove(index);
-            (plan.steps, plan.understanding)
+            (plan.steps, plan.understanding, plan.replaces, plan.run)
         };
+        if let Some(token) = replaces {
+            let summary = self.take_back(token).await?;
+            self.memory.borrow_mut().forget();
+            if run.as_ref().is_some_and(Vec::is_empty) {
+                return Ok(Outcome {
+                    completed: shown.len() as u32,
+                    summary,
+                    undo: 0,
+                    failed: None,
+                    value: Value::None,
+                });
+            }
+        }
+        let steps = run.unwrap_or(shown);
         let actions = self.hub.actions.client().await;
         let actions = actions.map_err(|_| IntentError::Failed)?;
         let mut allowed: Vec<String> = steps.iter().map(|step| step.action.clone()).collect();
@@ -273,13 +314,188 @@ impl Client {
         }
         let tokens: Vec<u64> = undo.into_iter().filter(|token| *token != 0).collect();
         info!("{} steps done", steps.len());
+        let undo_token = self.remember(tokens);
+        self.note_done(steps, &results, undo_token);
         Outcome {
             completed: steps.len() as u32,
             summary: summaries.join(" "),
-            undo: self.remember(tokens),
+            undo: undo_token,
             failed: None,
             value: results.pop().unwrap_or_default(),
         }
+    }
+
+    /// What a later goal can refer to.
+    fn note_done(&self, steps: &[Step], results: &[Value], undo: u64) {
+        let catalogue = self.hub.world.catalogue(self.locale().language);
+        let objects = subjects(steps, results, &catalogue);
+        if objects.is_empty() && undo == 0 {
+            return;
+        }
+        let done = Done {
+            objects,
+            steps: steps.to_vec(),
+            undo,
+        };
+        self.memory.borrow_mut().remember(done, clock());
+    }
+
+    /// Lends the world to a dialogue.
+    fn view(&self, language: synordel_i18n::Language) -> View<'_> {
+        View {
+            world: &self.hub.world,
+            catalogue: self.hub.world.catalogue(language),
+        }
+    }
+
+    /// The first words of a note or text.
+    async fn preview(&self, id: ObjectId) -> String {
+        let is_text = self
+            .hub
+            .world
+            .index()
+            .get(id)
+            .is_some_and(|entry| entry.kind.starts_with("text/"));
+        match is_text {
+            true => self.hub.world.text(id, PREVIEW).await,
+            false => String::new(),
+        }
+    }
+
+    /// Turns what a dialogue says into a reply.
+    async fn reply(&self, turn: Turn, goal: &Goal<'_>) -> Reply {
+        let mut reply = Reply::default();
+        match turn {
+            Turn::Plans(mut plans) => {
+                for plan in &mut plans {
+                    if plan
+                        .check(&self.hub.world.catalogue(goal.locale.language), goal.locale)
+                        .is_err()
+                    {
+                        warn!("rules proposed something impossible");
+                        reply.reason = Texts::new(goal.locale).failed_unreachable().into();
+                        return reply;
+                    }
+                    self.describe_outside(plan).await;
+                }
+                reply.plans = plans
+                    .into_iter()
+                    .map(|plan| self.keep(plan, Rules.name()))
+                    .collect();
+            }
+            Turn::Replace { shown, run, undo } => {
+                let plan = self.keep(shown, Rules.name());
+                let mut plans = self.plans.borrow_mut();
+                if let Some(stored) = plans.iter_mut().find(|stored| stored.id == plan.id) {
+                    stored.replaces = Some(undo);
+                    stored.run = Some(run);
+                }
+                drop(plans);
+                reply.plans = alloc::vec![plan];
+            }
+            Turn::Question(question) => {
+                let mut choices = Vec::new();
+                for choice in &question.choices {
+                    let preview = match choice.object {
+                        Some(object) => self.preview(object).await,
+                        None => String::new(),
+                    };
+                    choices.push(Choice {
+                        title: choice.title.clone(),
+                        detail: choice.detail.clone(),
+                        preview,
+                        icon: choice.icon.into(),
+                    });
+                }
+                let id = random::u64().max(1);
+                reply.question = Some(Question {
+                    id,
+                    text: question.text.clone(),
+                    choices,
+                    free: question.free,
+                });
+                *self.asked.borrow_mut() = Some(Asked {
+                    id,
+                    question,
+                    focus: goal.focus,
+                });
+            }
+            Turn::Not(why) => {
+                let (reason, suggestions) =
+                    self.with_world(goal.locale.language, |world| advise(goal, world, &why));
+                reply.reason = reason;
+                reply.suggestions = suggestions;
+            }
+            Turn::Cancelled => {}
+        }
+        reply
+    }
+
+    async fn talk(&self, text: &str, focus: Option<ObjectId>) -> Reply {
+        let goal = self.goal(text, focus);
+        *self.asked.borrow_mut() = None;
+        if text.len() > MAX_TEXT {
+            return self
+                .reply(Turn::Not(Misunderstanding::TooLong), &goal)
+                .await;
+        }
+        self.hub.world.settle().await;
+        let view = self.view(goal.locale.language);
+        let memory = self.memory.borrow().clone();
+        let turn = converse(&Rules, &view, &goal, &memory, clock()).await;
+        self.reply(turn, &goal).await
+    }
+
+    async fn answered(
+        &self,
+        id: u64,
+        choice: Option<u32>,
+        words: &str,
+    ) -> Result<Reply, IntentError> {
+        let asked = {
+            let mut asked = self.asked.borrow_mut();
+            match asked.take() {
+                Some(known) if known.id == id => known,
+                other => {
+                    *asked = other;
+                    return Err(IntentError::Expired);
+                }
+            }
+        };
+        if words.len() > MAX_TEXT {
+            return Err(IntentError::NotUnderstood);
+        }
+        self.hub.world.settle().await;
+        let locale = self.locale();
+        let view = self.view(locale.language);
+        let next = view.look(|index, catalogue| {
+            let world = synordel_interpreter::World {
+                index,
+                catalogue,
+                searches: &Default::default(),
+            };
+            answer(&asked.question, choice.map(|c| c as usize), words, &world)
+        });
+        let (turn, text) = match next {
+            Next::Plans(plans) => (Turn::Plans(plans), String::from(words)),
+            Next::Cancel => (Turn::Cancelled, String::new()),
+            Next::Read(text, given) => {
+                let goal = self.goal(&text, asked.focus);
+                let turn = understand(&Rules, &view, &goal, &given).await;
+                (turn, text)
+            }
+            // Perhaps a new goal instead of an answer; else ask again.
+            Next::Other => {
+                let goal = self.goal(words, asked.focus);
+                let turn = understand(&Rules, &view, &goal, &Given::default()).await;
+                match turn {
+                    Turn::Not(_) => (Turn::Question(asked.question.clone()), words.into()),
+                    turn => (turn, words.into()),
+                }
+            }
+        };
+        let goal = self.goal(&text, asked.focus);
+        Ok(self.reply(turn, &goal).await)
     }
 
     async fn step(
@@ -519,6 +735,43 @@ impl intent::Server for Client {
             self.locale(),
             from as usize,
         ))
+    }
+
+    async fn converse(&self, _: &Context, text: String, focus: Option<ObjectId>) -> Reply {
+        self.talk(&text, focus).await
+    }
+
+    async fn answer(
+        &self,
+        _: &Context,
+        question: u64,
+        choice: Option<u32>,
+        text: String,
+    ) -> Result<Reply, IntentError> {
+        self.answered(question, choice, &text).await
+    }
+
+    async fn dismiss(&self, _: &Context, question: u64) {
+        let mut asked = self.asked.borrow_mut();
+        if asked.as_ref().is_some_and(|known| known.id == question) {
+            *asked = None;
+        }
+    }
+
+    async fn done(&self, _: &Context, plan: u64) {
+        let steps = {
+            let mut plans = self.plans.borrow_mut();
+            let index = plans.iter().position(|known| known.id == plan);
+            index.map(|index| plans.remove(index).steps)
+        };
+        // Done outside: nothing to take back, but to refer to.
+        if let Some(steps) = steps {
+            self.note_done(&steps, &[], 0);
+        }
+    }
+
+    async fn moved_on(&self, _: &Context) {
+        self.memory.borrow_mut().move_on();
     }
 
     async fn set_locale(&self, _: &Context, locale: String) {

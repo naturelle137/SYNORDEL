@@ -3,6 +3,7 @@
 
 use alloc::collections::BTreeSet;
 use alloc::rc::Rc;
+use alloc::string::String;
 use alloc::vec::Vec;
 use core::cell::{Cell, RefCell};
 use core::time::Duration;
@@ -11,6 +12,7 @@ use synordel_contracts::CallError;
 use synordel_contracts::actions::Actions;
 use synordel_contracts::common::ObjectId;
 use synordel_contracts::content::query_all;
+use synordel_contracts::storage::object_store::Access;
 use synordel_contracts::storage::object_store::{self, Event};
 use synordel_contracts::storage::{ObjectStore, Query, StoreError};
 use synordel_i18n::Language;
@@ -61,6 +63,27 @@ impl World {
 
     pub fn catalogue(&self, language: Language) -> Rc<Catalogue> {
         self.catalogues[language as usize].borrow().clone()
+    }
+
+    /// The first `most` characters of the content, on one line.
+    pub async fn text(&self, id: ObjectId, most: usize) -> String {
+        let Ok(store) = self.storage.client().await else {
+            return String::new();
+        };
+        let access = Access {
+            read: true,
+            ..Access::default()
+        };
+        let Ok(data) = store.open(id, access, "intent").await else {
+            return String::new();
+        };
+        let data = data.into_client();
+        let bytes = data.read(0, 4 * most as u32).await.unwrap_or_default();
+        // The last character may be cut off.
+        let text = String::from_utf8_lossy(&bytes);
+        let text = text.trim_end_matches(char::REPLACEMENT_CHARACTER);
+        let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        line.chars().take(most).collect()
     }
 
     pub fn index(&self) -> core::cell::Ref<'_, Index> {

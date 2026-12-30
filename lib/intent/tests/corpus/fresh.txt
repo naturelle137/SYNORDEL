@@ -77,7 +77,7 @@ Verschiebe den Termin auf Montag => -
 Benenne mich um => -
 Erstelle ein Bild von einer Katze => -
 Mach Kaffee => -
-Was steht in Einkauf? => -
+Was steht in Einkauf? => object.open(object=Einkauf)
 Wecke mich um sieben => -
 Make me a note called Packing => object.create_note(name="Packing")
 Start a new note => object.create_note()
