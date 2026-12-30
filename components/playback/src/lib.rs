@@ -11,6 +11,7 @@ pub mod deck;
 use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::vec;
+use alloc::vec::Vec;
 use core::cell::RefCell;
 use core::time::Duration;
 
@@ -51,6 +52,8 @@ struct Piece {
     artist: String,
     data: Memory,
     length: u64,
+    /// What a new decoder needs to open the file without checking it again.
+    index: Vec<u8>,
 }
 
 struct Player {
@@ -122,22 +125,33 @@ impl Player {
         self.now()
     }
 
-    /// A decoder with the file open.
+    /// A new decoder and the file for it.
+    async fn connect(&self, data: &Memory) -> Result<(audio_decoder::Client, Memory), Refused> {
+        let decoder = self.startup.connect::<AudioDecoder>("decoder").await;
+        let Ok(decoder) = decoder else {
+            return Err(Refused::Decoder);
+        };
+        let Ok(copy) = data.duplicate(SHARED) else {
+            return Err(Refused::File(Trouble::TooLarge));
+        };
+        Ok((decoder, copy))
+    }
+
+    /// A decoder with the file open and checked as a whole, once for each
+    /// load: damage must not show after the piece has replaced another one.
     async fn open(
         &self,
         data: &Memory,
         length: u64,
-    ) -> Result<(audio_decoder::Client, Info), Refused> {
+    ) -> Result<(audio_decoder::Client, Info, Vec<u8>), Refused> {
         for _ in 0..ATTEMPTS {
-            let decoder = self.startup.connect::<AudioDecoder>("decoder").await;
-            let Ok(decoder) = decoder else {
-                return Err(Refused::Decoder);
+            let (decoder, copy) = self.connect(data).await?;
+            let checked = async {
+                let info = decoder.open(copy, length).await?;
+                Ok((info, decoder.check().await?))
             };
-            let Ok(copy) = data.duplicate(SHARED) else {
-                return Err(Refused::File(Trouble::TooLarge));
-            };
-            match decoder.open(copy, length).await {
-                Ok(info) => return Ok((decoder, info)),
+            match checked.await {
+                Ok((info, index)) => return Ok((decoder, info, index)),
                 Err(CallError::Service(error)) => return Err(Refused::File(trouble(error))),
                 Err(error) => warn!("the decoder is gone: {error}"),
             }
@@ -163,9 +177,11 @@ impl Player {
             artist: String::new(),
             data,
             length,
+            index: Vec::new(),
         };
         match opened {
-            Ok((decoder, info)) => {
+            Ok((decoder, info, index)) => {
+                piece.index = index;
                 piece.title = info.title;
                 piece.artist = info.artist;
                 let piece = Rc::new(piece);
@@ -216,10 +232,19 @@ impl Player {
         {
             return Ok(decoder.clone());
         }
-        let (decoder, _) = self.open(&piece.data, piece.length).await?;
-        info!("playback: the decoder is back");
-        self.decoder.replace(Some((piece.clone(), decoder.clone())));
-        Ok(decoder)
+        for _ in 0..ATTEMPTS {
+            let (decoder, copy) = self.connect(&piece.data).await?;
+            match decoder.reopen(copy, piece.length, &piece.index).await {
+                Ok(()) => {
+                    info!("playback: the decoder is back");
+                    self.decoder.replace(Some((piece.clone(), decoder.clone())));
+                    return Ok(decoder);
+                }
+                Err(CallError::Service(error)) => return Err(Refused::File(trouble(error))),
+                Err(error) => warn!("the decoder is gone: {error}"),
+            }
+        }
+        Err(Refused::Decoder)
     }
 
     /// Keeps the deck filled.

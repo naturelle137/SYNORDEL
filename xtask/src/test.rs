@@ -450,7 +450,12 @@ impl Runner<'_> {
         let (alone, together): (Vec<Script>, Vec<Script>) = jobs.into_iter().partition(|script| {
             matches!(
                 script.name.as_str(),
-                "import" | "speed" | "sound-load" | "player-load" | "player-ten-minutes"
+                "import"
+                    | "speed"
+                    | "sound-load"
+                    | "player-load"
+                    | "player-load-flac"
+                    | "player-ten-minutes"
             )
         });
         self.scripts(together, self.machines());

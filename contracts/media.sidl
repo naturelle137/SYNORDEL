@@ -35,6 +35,12 @@ contract synordel.media.AudioDecoder version 1 {
     /// Loudest sample of each of `columns` equal parts, 0 to 255; at most 4096
     /// columns. Reads the whole piece, so damage anywhere is found.
     method waveform(columns: u32) -> list<u8> ! DecodeError;
+    /// After `open`: looks for damage anywhere, which may take seconds, and
+    /// answers what `reopen` needs. A piece that fails is closed.
+    method check() -> list<u8> ! DecodeError;
+    /// Opens a file that has passed `check` in another decoder, reading only
+    /// its headers; `index` is the answer of `check`.
+    method reopen(data: memory, length: u64, index: list<u8>) ! DecodeError;
 }
 
 /// The one piece that is played. It goes on without any window.

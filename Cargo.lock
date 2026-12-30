@@ -1086,6 +1086,7 @@ dependencies = [
 name = "synordel-testsuite"
 version = "0.1.0"
 dependencies = [
+ "rusty_flac",
  "synordel-contracts",
  "synordel-rt",
 ]

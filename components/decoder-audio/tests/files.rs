@@ -136,7 +136,11 @@ fn what_is_no_music_is_refused() {
 #[test]
 fn a_lossless_file_that_is_cut_off_or_damaged_is_refused_at_once() {
     let file = tone::flac(&piece(3, 44_100));
-    let refused = |file: Vec<u8>| Piece::open(file).err();
+    let refused = |file: Vec<u8>| {
+        Piece::open(file)
+            .and_then(|mut piece| piece.check())
+            .err()
+    };
     // Anywhere, also between two frames, where nothing but the length tells.
     let second = (1..file.len())
         .rev()
@@ -153,6 +157,48 @@ fn a_lossless_file_that_is_cut_off_or_damaged_is_refused_at_once() {
     tagged.extend_from_slice(b"TAG");
     tagged.resize(tagged.len() + 125, 0);
     assert_eq!(refused(tagged), None);
+}
+
+#[test]
+fn a_checked_file_is_opened_again_without_decoding_it() {
+    // More frames than the index names.
+    for (format, file) in all(110, 44_100) {
+        let mut first = Piece::open(file.clone()).expect("a sound file");
+        let index = first.check().expect("a sound file");
+        assert!(index.len() <= 8 + 16 * 1024, "{format}: {}", index.len());
+        let mut again = Piece::reopen(file, &index).expect("a checked file");
+        assert_eq!(again.frames(), first.frames(), "{format}");
+        let end = first.frames();
+        for from in [end - 70_000, 5, 2_000_000, end - 9] {
+            for at in (from..).step_by(10_000).take(8) {
+                assert_eq!(
+                    read(&mut again, at, 10_000),
+                    read(&mut first, at, 10_000),
+                    "{format} from {at}"
+                );
+            }
+        }
+    }
+    // Damage in the middle of the file does not show: nothing there is read.
+    let file = tone::flac(&piece(3, 44_100));
+    let index = Piece::open(file.clone()).expect("sound").check();
+    let index = index.expect("sound");
+    let mut broken = file.clone();
+    broken[file.len() / 2] ^= 1;
+    let mut again = Piece::reopen(broken, &index).expect("only the headers are read");
+    assert_eq!(read(&mut again, 0, 100).len(), 100);
+    // An index that does not belong to a file is refused or ends in an error.
+    for at in 0..index.len() {
+        let mut wrong = index.clone();
+        wrong[at] ^= 0x55;
+        if let Ok(mut piece) = Piece::reopen(file.clone(), &wrong) {
+            let from = piece.frames().saturating_sub(100).min(100_000);
+            let _ = piece.read(from, 100, &mut Vec::new());
+        }
+    }
+    for length in 0..index.len() {
+        let _ = Piece::reopen(file.clone(), &index[..length]);
+    }
 }
 
 #[test]
@@ -184,6 +230,10 @@ fn broken_files_never_panic() {
             continue;
         };
         let frames = piece.frames();
+        // A lying header can promise hours.
+        if frames < 100 * u64::from(RATE) {
+            let _ = piece.check();
+        }
         let mut out = Vec::new();
         let _ = piece.read(random() % frames.max(1), 4_000, &mut out);
         let _ = piece.read(0, 4_000, &mut out);

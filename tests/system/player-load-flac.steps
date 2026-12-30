@@ -1,0 +1,8 @@
+# The last minute of 40 minutes of hi-res FLAC while all processors are busy
+# and the decoder ends twice a second. Checking the whole file takes much longer
+# than that (the test player fails if not), so a decoder that comes back must
+# not do it again: the piece plays to its end and the recording has no hole.
+#! with system/test-player-flac.toml
+wait-line "playback: the decoder is back" 180s
+wait-line "player: done" 180s
+heard 59.9s 60.1s 11 13 60s

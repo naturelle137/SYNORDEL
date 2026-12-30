@@ -14,6 +14,10 @@ pub(crate) fn is_flac(file: &[u8]) -> bool {
         .is_some_and(|rest| rest.starts_with(b"fLaC"))
 }
 
+/// Entries of the index that [`Source::check`] gives, at most: a place is then
+/// found again after `reopen` by decoding a thousandth of the piece.
+const INDEX_MARKS: usize = 1024;
+
 /// Where a frame begins.
 #[derive(Clone, Copy)]
 struct Mark {
@@ -33,11 +37,57 @@ pub(crate) struct Flac {
     marks: Vec<Mark>,
     /// The frame decoded last: its first sample and what is in it.
     block: (u64, Vec<Frame>),
+    /// Where the frame behind `block` begins.
+    after: Option<Mark>,
     scratch: Vec<i32>,
 }
 
 impl Flac {
     pub fn open(file: Vec<u8>) -> Result<Flac, Error> {
+        let mut flac = Flac::header(file)?;
+        // The first frame tells early whether anything can be read.
+        let mut mark = flac.decode(flac.marks[0])?;
+        if flac.frames == 0 {
+            // The length is nowhere; every frame has to be looked at.
+            while mark.byte < flac.file.len() {
+                mark = flac.decode(mark)?;
+            }
+            flac.frames = mark.sample;
+        }
+        Ok(flac)
+    }
+
+    /// A file that was checked before: no frame is decoded.
+    pub fn reopen(file: Vec<u8>, index: &[u8]) -> Result<Flac, Error> {
+        let mut flac = Flac::header(file)?;
+        let (values, rest) = index.as_chunks::<8>();
+        let (&frames, pairs) = values.split_first().ok_or(Error::Damaged)?;
+        if !rest.is_empty() || pairs.len() % 2 != 0 {
+            return Err(Error::Damaged);
+        }
+        let first = flac.marks[0];
+        flac.marks.clear();
+        for pair in pairs.chunks_exact(2) {
+            let sample = u64::from_le_bytes(pair[0]);
+            let byte = usize::try_from(u64::from_le_bytes(pair[1])).map_err(|_| Error::Damaged)?;
+            let follows = match flac.marks.last() {
+                Some(last) => last.sample < sample && last.byte < byte,
+                None => sample == 0 && byte == first.byte,
+            };
+            if !follows || byte > flac.file.len() {
+                return Err(Error::Damaged);
+            }
+            flac.marks.push(Mark { sample, byte });
+        }
+        if flac.marks.is_empty() {
+            return Err(Error::Damaged);
+        }
+        flac.frames = u64::from_le_bytes(frames);
+        Ok(flac)
+    }
+
+    /// Everything in front of the first frame.
+    fn header(file: Vec<u8>) -> Result<Flac, Error> {
         let mut at = id3v2_size(&file) + 4;
         let (mut info, mut tags) = (None, Tags::default());
         loop {
@@ -64,7 +114,7 @@ impl Flac {
             return Err(Error::Unsupported);
         }
         let decoder = FrameDecoder::new(info).map_err(|_| Error::Damaged)?;
-        let mut flac = Flac {
+        Ok(Flac {
             file,
             decoder,
             bits,
@@ -77,36 +127,14 @@ impl Flac {
                 byte: at
             }],
             block: (0, Vec::new()),
+            after: None,
             scratch: Vec::new(),
-        };
-        // Every frame is decoded once, each with its checksums: a file that is
-        // cut off or damaged is refused before anything of it is heard, and
-        // no other piece has given way to it.
-        let mut at = 0;
-        while let Some(next) = flac.next_mark()
-            && (total == 0 || at < total)
-        {
-            flac.decode(next)?;
-            at = next.sample + flac.block.1.len() as u64;
-        }
-        if at < total {
-            return Err(Error::Damaged);
-        }
-        if total == 0 {
-            flac.frames = at;
-        }
-        Ok(flac)
+        })
     }
 
-    /// The frame behind the last one that is known, if the file goes on.
-    fn next_mark(&self) -> Option<Mark> {
-        let last = *self.marks.last()?;
-        (last.byte < self.file.len()).then_some(last)
-    }
-
-    /// Decodes the frame at `mark` into `block` and notes where the next one
-    /// begins.
-    fn decode(&mut self, mark: Mark) -> Result<(), Error> {
+    /// Decodes the frame at `mark` into `block`, notes where the next one
+    /// begins and returns that place.
+    fn decode(&mut self, mark: Mark) -> Result<Mark, Error> {
         let data = self.file.get(mark.byte..).ok_or(Error::Damaged)?;
         self.scratch.clear();
         let (size, used) = self
@@ -140,7 +168,8 @@ impl Flac {
             // of the file.
             self.marks.push(next);
         }
-        Ok(())
+        self.after = Some(next);
+        Ok(next)
     }
 
     /// Makes `block` the one that holds `sample`. False: there is no such.
@@ -152,15 +181,17 @@ impl Flac {
         }
         let at = self.marks.partition_point(|mark| mark.sample <= sample);
         let mut mark = self.marks[at.saturating_sub(1)];
+        // Reading on: the index of a file opened again has gaps.
+        if let Some(after) = self.after
+            && (mark.sample..=sample).contains(&after.sample)
+        {
+            mark = after;
+        }
         while mark.byte < self.file.len() {
-            self.decode(mark)?;
+            mark = self.decode(mark)?;
             if holds(&self.block) {
                 return Ok(true);
             }
-            let after = self.block.0 + self.block.1.len() as u64;
-            let at = self.marks.binary_search_by_key(&after, |m| m.sample);
-            let Ok(at) = at else { break };
-            mark = self.marks[at];
         }
         Ok(false)
     }
@@ -179,11 +210,30 @@ impl Source for Flac {
         &self.tags
     }
 
+    /// Every frame is decoded once, each with its checksums. The index is the
+    /// length and every so many frames where one begins.
+    fn check(&mut self) -> Result<Vec<u8>, Error> {
+        let mut mark = self.marks[0];
+        while mark.byte < self.file.len() && mark.sample < self.frames {
+            mark = self.decode(mark)?;
+        }
+        if mark.sample < self.frames {
+            return Err(Error::Damaged);
+        }
+        let step = self.marks.len().div_ceil(INDEX_MARKS);
+        let mut index = self.frames.to_le_bytes().to_vec();
+        for mark in self.marks.iter().step_by(step) {
+            index.extend_from_slice(&mark.sample.to_le_bytes());
+            index.extend_from_slice(&(mark.byte as u64).to_le_bytes());
+        }
+        Ok(index)
+    }
+
     fn read(&mut self, from: u64, count: usize, out: &mut Vec<Frame>) -> Result<(), Error> {
         let end = self.frames.min(from.saturating_add(count as u64));
         let mut at = from;
         while at < end {
-            // Not after `open` has read every frame.
+            // Not after `check` has read every frame.
             if !self.seek(at)? {
                 return Err(Error::Damaged);
             }

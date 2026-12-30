@@ -1,0 +1,27 @@
+# Added to system.toml for `tests/system/player-load-flac.steps`: one component that
+# plays the end of a long FLAC through `playback` while it keeps all processors
+# busy and ends the decoder.
+
+[[component]]
+id = "test-player-flac"
+program = "component/testsuite"
+label = { de = "Prüfspieler", en = "Test player" }
+memory = "384 MiB"
+autostart = true
+
+[[component.grant]]
+name = "playback"
+kind = "service"
+provider = "playback"
+contract = "synordel.media.Playback"
+
+[[component.grant]]
+name = "components"
+kind = "service"
+provider = "init"
+contract = "synordel.system.Components"
+
+[[component.grant]]
+name = "log"
+kind = "authority"
+rights = ["log"]

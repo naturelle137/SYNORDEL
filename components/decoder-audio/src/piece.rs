@@ -27,6 +27,11 @@ pub(crate) trait Source: Send {
     fn rate(&self) -> u32;
     fn frames(&self) -> u64;
     fn tags(&self) -> &Tags;
+    /// Reads everything that could turn out damaged and returns what opening
+    /// this file again needs. Nothing for formats that play what is there.
+    fn check(&mut self) -> Result<Vec<u8>, Error> {
+        Ok(Vec::new())
+    }
     /// Appends up to `count` frames from `from`; fewer only at the end.
     fn read(&mut self, from: u64, count: usize, out: &mut Vec<Frame>) -> Result<(), Error>;
 }
@@ -39,10 +44,28 @@ pub struct Piece {
 impl Piece {
     /// Recognises the format by the content.
     pub fn open(file: Vec<u8>) -> Result<Piece, Error> {
+        Piece::from(file, None)
+    }
+
+    /// The same file again, with what [`Piece::check`] returned for it: only
+    /// the headers are read, however long the piece is.
+    pub fn reopen(file: Vec<u8>, index: &[u8]) -> Result<Piece, Error> {
+        Piece::from(file, Some(index))
+    }
+
+    /// Looks for damage anywhere; a file that fails is not to be played.
+    pub fn check(&mut self) -> Result<Vec<u8>, Error> {
+        self.source.check()
+    }
+
+    fn from(file: Vec<u8>, index: Option<&[u8]>) -> Result<Piece, Error> {
         let source: Box<dyn Source> = if file.starts_with(b"RIFF") {
             Box::new(wav::Wav::open(file)?)
         } else if flac::is_flac(&file) {
-            Box::new(flac::Flac::open(file)?)
+            Box::new(match index {
+                Some(index) => flac::Flac::reopen(file, index)?,
+                None => flac::Flac::open(file)?,
+            })
         } else if mp3::is_mp3(&file) {
             Box::new(mp3::Mp3::open(file)?)
         } else if file.starts_with(b"OggS") || file.get(4..8) == Some(b"ftyp") {

@@ -55,14 +55,7 @@ impl audio_decoder::Server for Service {
             Either::Second(()) => return Err(DecodeError::NotOpen),
         };
         *slot = None;
-        let piece = thread::compute("open", move || open(&data, length)).await;
-        let piece = match piece {
-            Ok(piece) => piece?,
-            Err(error) => {
-                warn!("no thread for a piece: {error:?}");
-                return Err(DecodeError::TooLarge);
-            }
-        };
+        let piece = load(data, length, None).await?;
         let tags = piece.tags();
         let info = Info {
             title: tags.title.clone(),
@@ -71,6 +64,34 @@ impl audio_decoder::Server for Service {
         };
         *slot = Some(piece);
         Ok(info)
+    }
+
+    async fn check(&self, _: &Context) -> Result<Vec<u8>, DecodeError> {
+        let mut slot = self.piece.lock().await;
+        let mut piece = slot.take().ok_or(DecodeError::NotOpen)?;
+        let work = move || {
+            let index = piece.check();
+            (piece, index)
+        };
+        let Ok((piece, index)) = thread::compute("check", work).await else {
+            return Err(DecodeError::TooLarge);
+        };
+        let index = index.map_err(wire)?;
+        *slot = Some(piece);
+        Ok(index)
+    }
+
+    async fn reopen(
+        &self,
+        _: &Context,
+        data: Memory,
+        length: u64,
+        index: Vec<u8>,
+    ) -> Result<(), DecodeError> {
+        let mut slot = self.piece.lock().await;
+        *slot = None;
+        *slot = Some(load(data, length, Some(index)).await?);
+        Ok(())
     }
 
     async fn read(&self, _: &Context, from: u64, frames: u32) -> Result<Chunk, DecodeError> {
@@ -109,8 +130,20 @@ impl audio_decoder::Server for Service {
     }
 }
 
+/// Opens the file on a thread of its own.
+async fn load(data: Memory, length: u64, index: Option<Vec<u8>>) -> Result<Piece, DecodeError> {
+    let work = move || open(&data, length, index);
+    match thread::compute("open", work).await {
+        Ok(piece) => piece,
+        Err(error) => {
+            warn!("no thread for a piece: {error:?}");
+            Err(DecodeError::TooLarge)
+        }
+    }
+}
+
 /// A copy, because the client can change its memory at any time.
-fn open(data: &Memory, length: u64) -> Result<Piece, DecodeError> {
+fn open(data: &Memory, length: u64, index: Option<Vec<u8>>) -> Result<Piece, DecodeError> {
     if length > MAX_BYTES {
         return Err(DecodeError::TooLarge);
     }
@@ -119,7 +152,11 @@ fn open(data: &Memory, length: u64) -> Result<Piece, DecodeError> {
         .map_err(|_| DecodeError::TooLarge)?;
     file.resize(length as usize, 0);
     data.read(0, &mut file).map_err(|_| DecodeError::Damaged)?;
-    Piece::open(file).map_err(wire)
+    match index {
+        Some(index) => Piece::reopen(file, &index),
+        None => Piece::open(file),
+    }
+    .map_err(wire)
 }
 
 pub async fn run(startup: Startup) {
