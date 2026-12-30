@@ -32,7 +32,7 @@ Binding technical decisions. Source of the vision: `docs/concept/`
 applications   object-space · note · console · monitor · settings · …
 desktop        shell (bars, intent overlay) · compositor (windows, input, cursor)
 system         actions · intent · links · settings · storage · network · time ·
-               audio (mixer) · update
+               audio (mixer) · playback · update
 drivers        pci · nvme · virtio-blk · xhci (keyboard, pointer) · hda (sound) · display ·
                e1000e · exchange (virtio-9p) · display-virtio (virtio-gpu)
 init           component manager: manifest → domains, grants, supervision

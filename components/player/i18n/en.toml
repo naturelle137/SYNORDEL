@@ -1,0 +1,20 @@
+title = "Music"
+reading = "Reading the music …"
+play = "Play"
+pause = "Pause"
+waveform = "Position in the piece"
+keys = "Space plays and pauses, the arrow keys jump 5 seconds"
+try_again = "Try again"
+gone = "This piece was erased for good."
+
+[none]
+title = "No music open"
+hint = "Open a piece in the object space."
+
+[failed]
+title = "This piece cannot be played"
+format = "Synordel cannot play this format."
+damaged = "The file is damaged."
+large = "The file is too large."
+device = "This machine has no sound device."
+decoder = "The file brings the decoder down and is probably damaged."

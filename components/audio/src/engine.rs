@@ -81,6 +81,9 @@ pub struct Engine {
     played: u64,
     /// Periods since the start that are in the ring.
     rendered: u64,
+    /// Device frame after the last sound of a stream that is gone. The silence
+    /// after it has to be played as after any other.
+    dropped: u64,
     /// Factor of the limiter at the start of each period of the ring.
     limiter: Vec<u32>,
 }
@@ -96,6 +99,7 @@ impl Engine {
             running: false,
             played: 0,
             rendered: 0,
+            dropped: 0,
             limiter: Vec::new(),
         }
     }
@@ -175,14 +179,23 @@ impl Engine {
     }
 
     pub fn remove_stream(&mut self, id: u64) {
-        self.streams.remove(&id);
+        if let Some(stream) = self.streams.remove(&id) {
+            self.cut_off(stream.cursor.end());
+        }
         self.changed();
+    }
+
+    /// A sound that would have ended at frame `end` is taken away. What the
+    /// device has fetched of it is still heard.
+    fn cut_off(&mut self, end: u64) {
+        self.dropped = self.dropped.max(end.min(self.next_frame()));
     }
 
     fn end(&self) -> u64 {
         let chimes = self.chimes.iter().map(|(_, chime)| chime.end());
         let streams = self.streams.values().map(|stream| stream.cursor.end());
-        chimes.chain(streams).max().unwrap_or(0)
+        let last = chimes.chain(streams).max().unwrap_or(0);
+        last.max(self.dropped)
     }
 
     /// There is something the device has not played.
@@ -207,6 +220,7 @@ impl Engine {
         self.running = false;
         self.played = 0;
         self.rendered = 0;
+        self.dropped = 0;
         self.chimes.clear();
         for stream in self.streams.values_mut() {
             stream.cursor.detach();
@@ -397,6 +411,20 @@ mod tests {
         engine.begin_run();
         engine.fill(&ring);
         assert!(ring.0.borrow().iter().all(|&s| s == 0));
+    }
+
+    #[test]
+    fn silence_follows_a_sound_that_is_cut_off() {
+        let (mut engine, ring) = (engine(), Ring::new());
+        engine.begin_run();
+        engine.fill(&ring);
+        engine.advance(300);
+        // Cut at frame 320, then 200 frames of silence.
+        engine.cut_off(1000);
+        engine.advance(510);
+        assert!(!engine.is_over());
+        engine.advance(520);
+        assert!(engine.is_over());
     }
 
     #[test]

@@ -1,0 +1,20 @@
+title = "Musik"
+reading = "Musik wird gelesen …"
+play = "Abspielen"
+pause = "Anhalten"
+waveform = "Stelle im Stück"
+keys = "Leertaste spielt und hält an, Pfeiltasten springen 5 Sekunden"
+try_again = "Noch einmal versuchen"
+gone = "Dieses Stück wurde endgültig gelöscht."
+
+[none]
+title = "Kein Stück geöffnet"
+hint = "Öffne ein Stück im Objektraum."
+
+[failed]
+title = "Das Stück lässt sich nicht abspielen"
+format = "Dieses Format kann Synordel nicht abspielen."
+damaged = "Die Datei ist beschädigt."
+large = "Die Datei ist zu groß."
+device = "Dieser Rechner hat kein Tongerät."
+decoder = "Die Datei bringt den Decoder zu Fall und ist wohl beschädigt."

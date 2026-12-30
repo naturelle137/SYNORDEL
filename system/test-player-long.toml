@@ -1,0 +1,27 @@
+# Added to system.toml for `tests/system/player-ten-minutes.steps`: one component that
+# plays a piece through `playback` while it keeps all processors busy and ends
+# another component every second.
+
+[[component]]
+id = "test-player-long"
+program = "component/testsuite"
+label = { de = "Prüfspieler", en = "Test player" }
+memory = "128 MiB"
+autostart = true
+
+[[component.grant]]
+name = "playback"
+kind = "service"
+provider = "playback"
+contract = "synordel.media.Playback"
+
+[[component.grant]]
+name = "components"
+kind = "service"
+provider = "init"
+contract = "synordel.system.Components"
+
+[[component.grant]]
+name = "log"
+kind = "authority"
+rights = ["log"]

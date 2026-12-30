@@ -1,0 +1,8 @@
+# Ten minutes of music while all processors are busy and every second a component
+# ends, the decoder every other time: the recording has no hole. A quarter of
+# full scale at the default volume of 70 percent is a peak of 12.
+#! manual
+#! with system/test-player-long.toml
+wait-line "playback: the decoder is back" 180s
+wait-line "player: done" 900s
+heard 599.9s 600.1s 11 13 120s

@@ -12,3 +12,4 @@ test = true
 [dependencies]
 synordel-contracts.workspace = true
 synordel-rt.workspace = true
+rusty_flac = { version = "0.7", default-features = false, features = ["libm"] }

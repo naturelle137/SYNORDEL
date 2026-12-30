@@ -24,6 +24,7 @@ mod consent;
 mod export;
 mod import;
 mod mandate;
+mod media;
 mod network;
 mod objects;
 mod policy;
@@ -45,7 +46,7 @@ synordel_i18n::catalogue!(pub Texts, "i18n");
 const LAST_WORDS: Duration = Duration::from_millis(1500);
 
 /// The component. Grants: `storage`, `settings`, `components`, `exchange`,
-/// `exchange-write`.
+/// `playback`, `exchange-write`.
 pub async fn run(startup: Startup) {
     let hub = service::Hub::new(&startup);
     let audit = hub.clone();
