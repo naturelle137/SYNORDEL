@@ -136,11 +136,7 @@ fn what_is_no_music_is_refused() {
 #[test]
 fn a_lossless_file_that_is_cut_off_or_damaged_is_refused_at_once() {
     let file = tone::flac(&piece(3, 44_100));
-    let refused = |file: Vec<u8>| {
-        Piece::open(file)
-            .and_then(|mut piece| piece.check())
-            .err()
-    };
+    let refused = |file: Vec<u8>| Piece::open(file).and_then(|mut piece| piece.check()).err();
     // Anywhere, also between two frames, where nothing but the length tells.
     let second = (1..file.len())
         .rev()

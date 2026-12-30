@@ -215,9 +215,16 @@ pub async fn run(startup: &Startup) -> Outcome {
     );
     if long_flac {
         let took = asked.elapsed();
-        info!("player: {} bytes checked in {} ms", bytes.len(), took.as_millis());
+        info!(
+            "player: {} bytes checked in {} ms",
+            bytes.len(),
+            took.as_millis()
+        );
         // Else the run proves nothing about a decoder that ends.
-        check!(took > FLAC_DECODER_LIFE * 3 / 2, "checked too fast: {took:?}");
+        check!(
+            took > FLAC_DECODER_LIFE * 3 / 2,
+            "checked too fast: {took:?}"
+        );
     }
 
     let stop = Arc::new(AtomicBool::new(false));
