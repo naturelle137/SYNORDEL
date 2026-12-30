@@ -1,0 +1,81 @@
+/// Updates of the system from a file of the exchange folder, see
+/// `components/update/README.md`.
+contract synordel.system.Update version 1 {
+    enum Support {
+        Ready,
+        /// No system disk that can be written.
+        NoSystemDisk,
+        /// This system trusts no key: updates come as a new package.
+        NoKey,
+    }
+    enum Phase {
+        Idle,
+        Searching,
+        Installing,
+        /// The next start is the new version.
+        Installed,
+    }
+    /// Why a package is not installed.
+    enum Problem { None, Damaged, Signature, Older, Unreadable }
+    struct Package {
+        /// Path in the exchange folder.
+        file: string,
+        /// Empty unless the package is signed and whole.
+        version: string,
+        /// What is new, in the language of the connection.
+        notes: list<string>,
+        problem: Problem,
+    }
+    struct State {
+        support: Support,
+        /// Version that is running.
+        installed: string,
+        phase: Phase,
+        /// Percent of the installation.
+        progress: u32,
+        /// Packages of the exchange folder, newest version first, then those
+        /// that are refused.
+        packages: list<Package>,
+        /// There is an exchange folder.
+        folder: bool,
+    }
+    error UpdateError {
+        Unsupported,
+        /// Something else is under way.
+        Busy,
+        /// Not installed for the `Problem` that `state` now names.
+        Refused,
+        /// The file is not there any more.
+        Gone,
+        /// No room for a second version on the system disk.
+        NoRoom,
+        /// The system disk does not do its part.
+        Disk,
+        /// The running version has not yet proven that it starts.
+        Unconfirmed,
+    }
+
+    method state() -> State;
+    /// Reads the exchange folder anew.
+    method search() -> State;
+    /// Writes the package next to the running version. Answers when the next
+    /// start is the new one.
+    method install(file: string) ! UpdateError;
+    oneway set_locale(locale: string);
+    event changed(state: State);
+}
+
+/// For whoever can tell that a start has succeeded.
+contract synordel.system.Start version 1 {
+    enum Outcome {
+        Nothing,
+        /// The first successful start of a new version.
+        Updated,
+        /// The new version did not start; the previous one runs.
+        Reverted,
+    }
+
+    /// Says that the running version has reached the desktop. Answers each
+    /// outcome once.
+    method confirm() -> (outcome: Outcome, version: string);
+}

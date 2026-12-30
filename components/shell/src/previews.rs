@@ -6,7 +6,10 @@
 
 use alloc::rc::Rc;
 use alloc::string::String;
+use alloc::vec::Vec;
 use core::time::Duration;
+
+use synordel_action_kit::tasks;
 
 use synordel_appkit::contracts::common::{ObjectId, Size, Value};
 use synordel_appkit::contracts::storage::object_store::Access;
@@ -70,10 +73,25 @@ pub enum Content {
     Note {
         text: Rc<str>,
         tasks: Option<(i64, i64)>,
+        /// The task each line of `text` stands for, to tick it.
+        open: Rc<[Option<Task>]>,
     },
     /// A line for each.
     Members(Rc<str>),
     Failed,
+}
+
+/// A task as `task.tick` wants it named: its line in the note and its words.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Task {
+    pub line: u32,
+    pub words: String,
+}
+
+pub struct Excerpt {
+    pub text: String,
+    pub tasks: Option<(i64, i64)>,
+    pub open: Vec<Option<Task>>,
 }
 
 /// What is known about the content of an object.
@@ -84,7 +102,7 @@ pub struct Preview {
 
 /// The lines of a note a tile shows, and its tasks. `whole` if `text` is all
 /// of it.
-fn excerpt_of(text: &str, whole: bool) -> (String, Option<(i64, i64)>) {
+fn excerpt_of(text: &str, whole: bool) -> Excerpt {
     let (mut done, mut open) = (0, 0);
     for line in text.lines() {
         match markup::line(line).kind {
@@ -94,10 +112,21 @@ fn excerpt_of(text: &str, whole: bool) -> (String, Option<(i64, i64)>) {
         }
     }
     let has_tasks = done + open > 0;
-    let is_open = |line: &&str| markup::line(line).kind == markup::Kind::Task(false);
+    let is_open = |line: &(usize, &str)| markup::line(line.1).kind == markup::Kind::Task(false);
     let mut out = String::new();
-    let lines = text.lines().filter(|line| !has_tasks || is_open(line));
-    for line in lines.take(LINES) {
+    let mut open_tasks = Vec::new();
+    let lines = text.lines().enumerate();
+    let lines = lines.filter(|line| !has_tasks || is_open(line));
+    for (number, line) in lines.take(LINES) {
+        if has_tasks {
+            // A box without words is no task.
+            let words = tasks::line_of(line).map(|task| tasks::shown(&line[task.text..]));
+            let words = words.filter(|words| !words.is_empty());
+            open_tasks.push(words.map(|words| Task {
+                line: number as u32 + 1,
+                words,
+            }));
+        }
         // A tile shows what links say.
         let line = links::plain(line);
         if !out.is_empty() {
@@ -111,7 +140,11 @@ fn excerpt_of(text: &str, whole: bool) -> (String, Option<(i64, i64)>) {
     }
     // A count of the beginning only would be wrong.
     let tasks = (has_tasks && whole).then_some((done, done + open));
-    (out, tasks)
+    Excerpt {
+        text: out,
+        tasks,
+        open: open_tasks,
+    }
 }
 
 /// The key the preview of a tile should have, if it has one.
@@ -170,9 +203,14 @@ impl Shell {
             let old = state.previews.get(&id).map(|preview| &preview.content);
             match (old, &new.content) {
                 (Some(Content::Members(a)), Content::Members(b)) => a == b,
-                (Some(Content::Note { text, tasks }), Content::Note { text: b, tasks: c }) => {
-                    text == b && tasks == c
-                }
+                (
+                    Some(Content::Note { text, tasks, open }),
+                    Content::Note {
+                        text: b,
+                        tasks: c,
+                        open: d,
+                    },
+                ) => text == b && tasks == c && open == d,
                 _ => false,
             }
         };
@@ -279,7 +317,7 @@ impl Shell {
                 false => key.picture,
             };
             let limit = Size { width, height };
-            let decoded = content::decode(&self.links.decoder, &data, None, Some(limit));
+            let decoded = content::decode(&self.links.decoders, &data, None, Some(limit));
             return Some(Content::Picture(decoded.await.ok()?.picture));
         }
         let mut text = content::beginning(&data, TEXT).await.ok()?;
@@ -291,10 +329,11 @@ impl Shell {
         {
             (text, whole) = typed;
         }
-        let (text, tasks) = excerpt_of(&text, whole);
+        let excerpt = excerpt_of(&text, whole);
         Some(Content::Note {
-            text: text.into(),
-            tasks,
+            text: excerpt.text.into(),
+            tasks: excerpt.tasks,
+            open: excerpt.open.into(),
         })
     }
 
@@ -326,19 +365,43 @@ mod tests {
 
     #[test]
     fn tasks_are_counted_and_the_open_ones_kept() {
-        let text = "# Umzug\n- [x] Kisten\n- [ ] Strom\nText\n  - [ ] Wasser";
-        let (shown, tasks) = excerpt_of(text, true);
-        assert_eq!(shown, "- [ ] Strom\n  - [ ] Wasser");
-        assert_eq!(tasks, Some((1, 3)));
-        assert_eq!(excerpt_of(text, false).1, None);
-        assert_eq!(excerpt_of("- [x] a", true), (String::new(), Some((1, 1))));
-        assert_eq!(excerpt_of("# A\n\nB", true), ("# A\n\nB".into(), None));
+        let text = "# Umzug\n- [x] Kisten\n- [ ] Strom\nText\n  - [ ] [[Wasser]]\r\n- [ ] ";
+        let found = excerpt_of(text, true);
+        assert_eq!(found.text.lines().count(), 3);
+        assert_eq!(found.tasks, Some((1, 4)));
+        let task = |line, words: &str| {
+            Some(Task {
+                line,
+                words: words.into(),
+            })
+        };
+        // Named as `task.tick` finds them: by line and the words as shown.
+        assert_eq!(found.open[0], task(3, "Strom"));
+        assert_eq!(found.open[1].as_ref().map(|t| t.line), Some(5));
+        assert_eq!(found.open[2], None);
+        let shown = tasks::of_text(text).filter(|t| !t.done);
+        let shown: Vec<Task> = shown
+            .map(|t| Task {
+                line: t.line,
+                words: t.text,
+            })
+            .collect();
+        assert_eq!(
+            found.open.iter().flatten().cloned().collect::<Vec<_>>(),
+            shown
+        );
+        assert_eq!(excerpt_of(text, false).tasks, None);
+        let all = excerpt_of("- [x] a", true);
+        assert_eq!((all.text.as_str(), all.tasks), ("", Some((1, 1))));
+        let plain = excerpt_of("# A\n\nB", true);
+        assert_eq!((plain.text.as_str(), plain.tasks), ("# A\n\nB", None));
+        assert!(plain.open.is_empty());
     }
 
     #[test]
     fn a_hostile_text_is_cut() {
         let text = "ä".repeat(10_000) + &"\nx".repeat(10_000);
-        let (shown, _) = excerpt_of(&text, false);
+        let shown = excerpt_of(&text, false).text;
         assert_eq!(shown.lines().count(), LINES);
         assert_eq!(shown.lines().next().map(|l| l.chars().count()), Some(LINE));
     }

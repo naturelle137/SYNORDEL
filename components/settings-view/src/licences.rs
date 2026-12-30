@@ -36,6 +36,7 @@ pub const SOFTWARE: &[Work] = works![
     "constant_time_eq" "MIT-0" "../licences/constant_time_eq.txt",
     "core_maths" "MIT" "../licences/core_maths.txt",
     "cpufeatures" "MIT" "../licences/cpufeatures.txt",
+    "ed25519-compact" "MIT" "../licences/ed25519-compact.txt",
     "hash32" "MIT" "../licences/hash32.txt",
     "heapless" "MIT" "../licences/heapless.txt",
     "libm" "MIT" "../licences/libm.txt",
@@ -54,6 +55,8 @@ pub const SOFTWARE: &[Work] = works![
     "uguid" "MIT" "../licences/uguid.txt",
     "unicode-normalization" "MIT AND Unicode-3.0" "../licences/unicode-normalization.txt",
     "unicode-segmentation" "MIT" "../licences/unicode-segmentation.txt",
+    "zune-core" "MIT" "../licences/zune-core.txt",
+    "zune-jpeg" "MIT" "../licences/zune-jpeg.txt",
 ];
 
 #[cfg(test)]
@@ -66,9 +69,11 @@ mod tests {
         "autocfg",
         "cc",
         "crc32fast",
+        "fatfs",
         "fdeflate",
         "flate2",
         "find-msvc-tools",
+        "jpeg-encoder",
         "libc",
         "png",
         "proc-macro2",

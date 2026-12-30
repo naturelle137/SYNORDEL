@@ -13,8 +13,8 @@ use synordel_contracts::block::block::{self, AllocateBufferResult, BlockError, I
 use synordel_contracts::{Connection, ServeError};
 use synordel_rt::sync::Notify;
 
+use crate::Controller;
 use crate::buffers::Buffer;
-use crate::controller::{CommandError, Controller};
 
 /// Transfer memory of one client.
 const MAX_CLIENT: u64 = 16 << 20;
@@ -70,11 +70,11 @@ impl Drop for Client {
 
 /// Serves one client until it is gone and its last request is finished. The
 /// order of the calls counts, not that in which the futures run.
-pub fn serve(
-    controller: &Rc<Controller>,
+pub fn serve<C: Controller>(
+    controller: &Rc<C>,
     clients: &Rc<Clients>,
     connection: Connection<Block>,
-) -> impl Future<Output = Result<(), ServeError>> + use<> {
+) -> impl Future<Output = Result<(), ServeError>> + use<C> {
     let service = Service {
         controller: controller.clone(),
         client: clients.enter(&connection),
@@ -84,14 +84,14 @@ pub fn serve(
     block::serve(connection, service)
 }
 
-struct Service {
-    controller: Rc<Controller>,
+struct Service<C> {
+    controller: Rc<C>,
     client: Client,
     buffers: RefCell<BTreeMap<u32, (Rc<Buffer>, u64)>>,
     next: Cell<u32>,
 }
 
-impl Service {
+impl<C: Controller> Service<C> {
     async fn transfer(
         &self,
         write: bool,
@@ -115,20 +115,11 @@ impl Service {
         if blocks == 0 {
             return Ok(());
         }
-        let transfer = self.controller.transfer(write, lba, blocks, data);
-        transfer.await.map_err(convert)
+        self.controller.transfer(write, lba, blocks, data).await
     }
 }
 
-fn convert(error: CommandError) -> BlockError {
-    match error {
-        CommandError::Device(status) if status.is_out_of_range() => BlockError::OutOfRange,
-        CommandError::Device(status) if status.is_not_ready() => BlockError::NotReady,
-        CommandError::Device(_) | CommandError::NoAnswer => BlockError::Device,
-    }
-}
-
-impl block::Server for Service {
+impl<C: Controller> block::Server for Service<C> {
     async fn info(&self, _: &block::Context) -> Info {
         self.controller.info()
     }
@@ -143,7 +134,7 @@ impl block::Server for Service {
         if size > MAX_CLIENT.saturating_sub(used) {
             return Err(BlockError::BadBuffer);
         }
-        let (own, buffer) = self.controller.pool.lend(size).await?;
+        let (own, buffer) = self.controller.pool().lend(size).await?;
         let mut buffers = self.buffers.borrow_mut();
         let mut id = self.next.get();
         while buffers.contains_key(&id) {
@@ -183,6 +174,6 @@ impl block::Server for Service {
     }
 
     async fn flush(&self, _: &block::Context) -> Result<(), BlockError> {
-        self.controller.flush().await.map_err(convert)
+        self.controller.flush().await
     }
 }

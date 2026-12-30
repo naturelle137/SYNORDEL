@@ -17,7 +17,7 @@ crate and tested on the host: `cargo test -p synordel-boot --lib`.
 ```
 
 `boot.conf`, always exactly 512 bytes (one sector, padded with newlines), so
-that the loader and a later update service can rewrite it in place:
+that the loader and `components/update` rewrite it in place:
 
 ```text
 default=2
@@ -31,6 +31,9 @@ cmdline=lang=de video=1920x1080
   `fallback`. A generation confirms itself by setting `tries=confirmed`.
 - If the default generation is missing or damaged, `fallback` starts at once.
 - Without a fallback the default is always tried.
+
+A new generation is written next to the running one, `boot.conf` last
+(`lib/update/src/system.rs`). The loader itself is never replaced.
 
 `manifest.txt`: first line `synordel-generation <n>`, then
 `<name> <size> <blake3 hex>` for `core.elf` and `system.bundle`.

@@ -129,6 +129,8 @@ pub struct Machine {
     /// Every write to the data disk is also recorded in this file, in the
     /// format of the Linux target `dm-log-writes`.
     pub data_log: Option<PathBuf>,
+    /// The same for the system disk.
+    pub system_log: Option<PathBuf>,
     /// Sectors of the data disk that cannot be read.
     pub unreadable: Vec<u64>,
     /// Further NVMe disks: file and properties of the device.
@@ -215,7 +217,10 @@ impl Machine {
             true => "none,discard=unmap",
             false => "none,discard=unmap,cache=unsafe",
         };
-        command.args(["-drive", &drive("system", &self.system, disk)?]);
+        match &self.system_log {
+            None => command.args(["-drive", &drive("system", &self.system, disk)?]),
+            Some(log) => command.args(["-blockdev", &recorded("system", &self.system, log)?]),
+        };
         // Not NVMe: on a busy host the firmware often ends in an endless loop
         // while it asks such a disk for its namespaces. It connects only the
         // disk it starts from, so the data disk is left alone.
@@ -229,16 +234,7 @@ impl Machine {
                     command.args(["-blockdev", &unreadable(data, &self.unreadable)?])
                 }
                 None => command.args(["-drive", &drive("data", data, disk)?]),
-                Some(log) => command.args([
-                    "-blockdev",
-                    &format!(
-                        "driver=blklogwrites,node-name=data,\
-                         file.driver=file,file.filename={},file.cache.no-flush=on,\
-                         log.driver=file,log.filename={},log.cache.no-flush=on",
-                        option_path(data)?,
-                        option_path(log)?
-                    ),
-                ]),
+                Some(log) => command.args(["-blockdev", &recorded("data", data, log)?]),
             };
             command.args(["-device", "nvme,drive=data,serial=SYNORDEL-DATA"]);
         }
@@ -341,6 +337,17 @@ impl Machine {
 fn drive(id: &str, file: &Path, interface: &str) -> Result<String> {
     let file = option_path(file)?;
     Ok(format!("id={id},format=raw,file={file},if={interface}"))
+}
+
+/// A disk behind QEMU's `blklogwrites`: every write and flush is recorded.
+fn recorded(node: &str, file: &Path, log: &Path) -> Result<String> {
+    Ok(format!(
+        "driver=blklogwrites,node-name={node},\
+         file.driver=file,file.filename={},file.cache.no-flush=on,\
+         log.driver=file,log.filename={},log.cache.no-flush=on",
+        option_path(file)?,
+        option_path(log)?
+    ))
 }
 
 const VIRTIO_VGA: &str = "virtio-vga";

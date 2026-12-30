@@ -1,0 +1,14 @@
+[[component]]
+id = "decoder-jpeg"
+label = { de = "JPEG-Decoder", en = "JPEG decoder" }
+icon = "image"
+# The largest file, its coefficients and its pixels twice.
+memory = "768 MiB"
+restart = "always"
+provides = ["synordel.media.ImageDecoder"]
+
+[[component.grant]]
+name = "log"
+kind = "authority"
+rights = ["log"]
+description = { de = "Ins Systemprotokoll schreiben", en = "Write to the system log" }

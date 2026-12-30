@@ -13,7 +13,8 @@ use synordel_contracts::block::block::BlockError;
 use synordel_contracts::pci::pci_function;
 use synordel_rt::{Lease, Memory, Rights, warn};
 
-use crate::registers::PAGE;
+/// Page size of x86-64.
+const PAGE: usize = 4096;
 
 /// Largest single buffer.
 pub const MAX_BUFFER: u64 = 4 << 20;

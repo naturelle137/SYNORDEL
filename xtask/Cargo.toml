@@ -13,6 +13,7 @@ synordel-idl.workspace = true
 synordel-netpeer.workspace = true
 synordel-semantics.workspace = true
 synordel-store.workspace = true
+synordel-update.workspace = true
 anyhow = "1"
 blake3 = { version = "1.8", features = ["pure"] }
 clap = { version = "4.6", features = ["derive"] }

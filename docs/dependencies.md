@@ -10,8 +10,11 @@
 | unicode-segmentation | `lib/gfx`, `lib/ui`, `lib/semantics` | MIT or Apache-2.0 | caret steps and words after UAX #29; graphemes for the character map of the model's tokenizer |
 | png | `tools/assets`, `lib/appkit` (feature `testing`), tests | MIT or Apache-2.0 | contact sheets and reference pictures on the host; not in the system |
 | miniz_oxide | `components/decoder-png` | MIT, Zlib or Apache-2.0 | unpacks the pixels of PNG files; safe, without `std` |
+| zune-jpeg, zune-core | `components/decoder-jpeg` | MIT, Apache-2.0 or Zlib | decodes JPEG files; without `std`, fallible allocation, SIMD behind `unsafe` inside of the crate, which is why it runs without permissions |
+| jpeg-encoder | tests of `components/decoder-jpeg` and applications | (MIT or Apache-2.0) and IJG | makes the JPEG files of the tests; not in the system |
 | smoltcp | `components/network`, `tools/netpeer` | 0BSD | IPv4, DHCP, DNS, TCP, UDP without `std` |
 | managed, byteorder, heapless, hash32, stable_deref_trait, bitflags, cfg-if | parts of smoltcp | 0BSD; MIT or Apache-2.0; byteorder MIT or Unlicense | required by smoltcp |
+| ed25519-compact | `lib/update` (`components/update`, `xtask`) | MIT | signature of update packages; small, without `std` |
 | uefi | `boot` | MIT or Apache-2.0 | typed access to the firmware interfaces |
 | blake3 (portable) | `boot` | CC0-1.0 or Apache-2.0 | checks kernel and bundle before the start |
 | clap, anyhow, serde, serde_json, toml | `xtask` | MIT or Apache-2.0 | command line, messages, configuration and QMP on the host; not in the system |

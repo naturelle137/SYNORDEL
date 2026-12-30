@@ -17,9 +17,9 @@ use synordel_rt::exec::{block_on, join, yield_now};
 use synordel_rt::time::sleep;
 use synordel_teststore::TestStore;
 
-/// First tile of the first context, and the one below.
+/// Names of the first two tiles of the first context.
 const TILE: (i32, i32) = (180, 96);
-const SECOND: (i32, i32) = (180, 176);
+const SECOND: (i32, i32) = (500, 96);
 
 #[test]
 fn the_first_start() {
@@ -82,7 +82,7 @@ fn the_menu_of_a_tile_beside_a_window() {
         let world = World::new().await;
         world.open(TILE.0, TILE.1).await;
         let window = world.windows().await[0].frame;
-        world.drag((window.x + 200, window.y + 18), (400, 74)).await;
+        world.drag((window.x + 200, window.y + 18), (920, 74)).await;
         world.settle().await;
         world.right_click(SECOND.0, SECOND.1).await;
         world.shot("menu-above-window").await;
@@ -580,7 +580,7 @@ fn the_overview() {
             .await;
         world.key("ctrl+alt+2").await;
         world.settle().await;
-        world.open(560, 136).await;
+        world.open(600, 216).await;
         world.settle().await;
         world.key("super").await;
         world.shot("overview").await;
@@ -752,6 +752,10 @@ fn the_desktop_by_keyboard_only() {
             .until("another name", async || {
                 world.object("text/note", "Mein Name").await.is_some()
                     || world.object("image/png", "Mein Name").await.is_some()
+                    || world
+                        .object("system/collection", "Mein Name")
+                        .await
+                        .is_some()
             })
             .await;
         world.key("ctrl+alt+tab").await;
@@ -794,23 +798,23 @@ fn a_tile_is_resized_and_stays_so() {
                 .until(wanted, async || place(world, context, note).await == wanted)
                 .await;
         };
-        is(&world, "32 32").await;
-        // Its corner lies at 327, 123 of the screen.
+        is(&world, "32 32 296 296").await;
+        // Its corner lies at 383, 363 of the screen.
         world.drag((TILE.0, TILE.1), (TILE.0 + 400, TILE.1)).await;
-        is(&world, "432 32").await;
-        world.drag((726, 122), (726 + 160, 122 + 200)).await;
-        is(&world, "432 32 400 256").await;
+        is(&world, "432 32 296 296").await;
+        world.drag((782, 362), (782 + 160, 362 + 200)).await;
+        is(&world, "432 32 456 496").await;
         world.shot("resized").await;
         world.key("ctrl+z").await;
-        is(&world, "432 32").await;
-        // By keyboard, and no smaller than it was.
+        is(&world, "432 32 296 296").await;
+        // By keyboard, in steps of the grid.
         world.key("ctrl+shift+down").await;
-        is(&world, "432 32 240 64").await;
+        is(&world, "432 32 296 304").await;
         world.key("ctrl+shift+left").await;
         world.key("ctrl+shift+right").await;
-        is(&world, "432 32 248 64").await;
+        is(&world, "432 32 296 304").await;
         world.key("ctrl+z").await;
-        is(&world, "432 32 240 64").await;
+        is(&world, "432 32 288 304").await;
         // From the menu.
         world.right_click(600, 96).await;
         world.shot("size-menu").await;
@@ -989,5 +993,244 @@ fn a_draft_is_on_the_tile_at_once() {
         assert!(taken < Duration::from_secs(1), "{taken:?}");
         world.shot("draft-on-tile").await;
         assert_eq!(world.store.info(tasks).await.unwrap().head, head);
+    });
+}
+
+/// A JPEG is seen on its tile, small and large, the way up the camera held it.
+#[test]
+fn a_photo_is_on_its_tile() {
+    block_on(async {
+        // Stored lying, red at the left; held upright, red is at the top.
+        let (width, height) = (480, 320);
+        let mut pixels = Vec::new();
+        for _ in 0..height {
+            for x in 0..width {
+                pixels.extend(if x < width / 2 {
+                    [200, 30, 30]
+                } else {
+                    [30, 160, 60]
+                });
+            }
+        }
+        let mut file = Vec::new();
+        let mut encoder = jpeg_encoder::Encoder::new(&mut file, 90);
+        // Exif with the orientation 6 alone.
+        let exif = b"Exif\0\0MM\0*\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0\x06\0\0\0\0\0\0";
+        encoder.add_app_segment(1, exif).unwrap();
+        let color = jpeg_encoder::ColorType::Rgb;
+        encoder.encode(&pixels, width, height, color).unwrap();
+
+        let store = TestStore::new().await;
+        let client = store.client();
+        let origin = Origin::User;
+        let photo = client.create("image/jpeg", "Foto", &file, &[], origin, "test");
+        let photo = photo.await.unwrap().id;
+        let id = synordel_appkit::values::object_id(&photo);
+        let properties = [
+            Property {
+                name: "tiles".into(),
+                value: Value::Bytes(format!("1\n{id} 200 100 384 360").into_bytes()),
+            },
+            Property {
+                name: "active".into(),
+                value: Value::Time(i64::MAX),
+            },
+        ];
+        let kind = "system/context";
+        let created = client.create(kind, "Fotos", &[], &properties, origin, "test");
+        let context = created.await.unwrap().id;
+        store.contain(context, photo).await;
+        let setup = Setup {
+            greeted: false,
+            ..Setup::default()
+        };
+        let world = World::on(store, setup).await;
+
+        // Red above green, both wide.
+        let rows = |channel: fn(u32) -> bool| {
+            let screen = &world.screen;
+            let found = (0..800).filter(|&y| {
+                let line = (0..1280).filter(|&x| channel(screen.at(x, y)));
+                line.count() > 100
+            });
+            found.collect::<Vec<u32>>()
+        };
+        let red: fn(u32) -> bool = |pixel| {
+            let [r, g, b] = [pixel >> 16 & 0xFF, pixel >> 8 & 0xFF, pixel & 0xFF];
+            r > 180 && g < 60 && b < 60
+        };
+        let green: fn(u32) -> bool = |pixel| {
+            let [r, g, b] = [pixel >> 16 & 0xFF, pixel >> 8 & 0xFF, pixel & 0xFF];
+            r < 60 && g > 140 && b < 90
+        };
+        world
+            .until("the photo on its tile", async || {
+                !rows(red).is_empty() && !rows(green).is_empty()
+            })
+            .await;
+        world.shot("photo-tile").await;
+        let (red, green) = (rows(red), rows(green));
+        assert!(red.last() < green.first(), "{red:?} {green:?}");
+        assert!(red.len() > 60 && green.len() > 60);
+    });
+}
+
+/// The text of the newest version.
+async fn text_of(world: &World, object: ObjectId) -> String {
+    let access = Access {
+        read: true,
+        ..Access::default()
+    };
+    let client = world.store.client();
+    let opened = client.open(object, access, "test").await.unwrap();
+    let data = opened.into_client();
+    String::from_utf8(data.read(0, 32 << 10).await.unwrap()).unwrap()
+}
+
+/// The boxes of the first two open tasks on the tile of the showcase.
+const BOX: (i32, i32) = (107, 158);
+const NEXT_BOX: (i32, i32) = (107, 179);
+
+async fn showcased() -> (World, ObjectId) {
+    let store = TestStore::new().await;
+    let tasks = showcase(&store).await;
+    let setup = Setup {
+        greeted: false,
+        ..Setup::default()
+    };
+    let world = World::on(store, setup).await;
+    world.settle().await;
+    (world, tasks)
+}
+
+async fn until_text(world: &World, note: ObjectId, wanted: &str) {
+    world
+        .until(wanted, async || text_of(world, note).await.contains(wanted))
+        .await;
+    world.settle().await;
+}
+
+#[test]
+fn a_task_is_ticked_on_its_tile_with_one_click() {
+    block_on(async {
+        let (world, note) = showcased().await;
+        let before = places(&world, "Schaufenster").await;
+        world.click(BOX.0, BOX.1).await;
+        until_text(&world, note, "- [x] Strom ummelden").await;
+        world.shot("ticked-on-tile").await;
+        assert!(text_of(&world, note).await.contains("- [ ] Internet"));
+        // Neither moved nor opened.
+        assert_eq!(places(&world, "Schaufenster").await, before);
+        assert!(world.windows().await.is_empty());
+        world.key("ctrl+z").await;
+        until_text(&world, note, "- [ ] Strom ummelden").await;
+    });
+}
+
+#[test]
+fn a_double_click_on_a_box_ticks_one_task_and_opens_nothing() {
+    block_on(async {
+        let (world, note) = showcased().await;
+        world.double_click(BOX.0, BOX.1).await;
+        until_text(&world, note, "- [x] Strom ummelden").await;
+        sleep(Duration::from_millis(300)).await;
+        let text = text_of(&world, note).await;
+        assert!(text.contains("- [ ] Zählerstände"), "{text}");
+        assert!(world.windows().await.is_empty());
+        // Beside the boxes the tile opens as ever.
+        world.open(300, 340).await;
+    });
+}
+
+#[test]
+fn a_box_dragged_leaves_the_tile_where_it_is() {
+    block_on(async {
+        let (world, _) = showcased().await;
+        let before = places(&world, "Schaufenster").await;
+        world
+            .drag(NEXT_BOX, (NEXT_BOX.0 + 200, NEXT_BOX.1 + 200))
+            .await;
+        world.settle().await;
+        assert_eq!(places(&world, "Schaufenster").await, before);
+    });
+}
+
+#[test]
+fn tasks_on_a_tile_are_ticked_by_keyboard() {
+    block_on(async {
+        let (world, note) = showcased().await;
+        // The first tile, into its list, one down and ticked.
+        world.key("right").await;
+        world.key("space").await;
+        world.key("down").await;
+        world.shot("task-by-keyboard").await;
+        world.key("space").await;
+        until_text(&world, note, "- [x] Zählerstände").await;
+        assert!(text_of(&world, note).await.contains("- [ ] Strom"));
+        world.key("ctrl+z").await;
+        until_text(&world, note, "- [ ] Zählerstände").await;
+        // Enter still opens the tile.
+        world.key("enter").await;
+        world
+            .until("the note", async || world.windows().await.len() == 1)
+            .await;
+    });
+}
+
+#[test]
+fn a_tick_keeps_what_is_being_typed() {
+    block_on(async {
+        let (world, note) = showcased().await;
+        let head = world.store.info(note).await.unwrap().head;
+        let draft = Draft {
+            base: head,
+            change: Change {
+                range: 0..0,
+                text: "Gerade getippt\n".into(),
+            },
+        };
+        let access = Access {
+            write: true,
+            ..Access::default()
+        };
+        let client = world.store.client();
+        let opened = client.open(note, access, "note").await.unwrap();
+        let opened = opened.into_client();
+        opened.set_property(&draft.property()).await.unwrap();
+        world.settle().await;
+        // The typed line is no task, so the first box stays where it was.
+        world.click(BOX.0, BOX.1).await;
+        until_text(&world, note, "- [x] Strom ummelden").await;
+        let text = text_of(&world, note).await;
+        assert!(text.starts_with("Gerade getippt\n# Umzug"), "{text}");
+    });
+}
+
+#[test]
+fn tidying_up_takes_sizes_along_and_is_taken_back() {
+    block_on(async {
+        let (world, _) = showcased().await;
+        let before = places(&world, "Schaufenster").await;
+        world.right_click(900, 650).await;
+        world.settle().await;
+        for key in ["down", "down", "down", "enter"] {
+            world.key(key).await;
+        }
+        world
+            .until("new places", async || {
+                places(&world, "Schaufenster").await != before
+            })
+            .await;
+        world.shot("tidied").await;
+        world.key("ctrl+z").await;
+        let old = |mut lines: Vec<String>| {
+            lines.sort();
+            lines
+        };
+        world
+            .until("the old places", async || {
+                old(places(&world, "Schaufenster").await) == old(before.clone())
+            })
+            .await;
     });
 }
