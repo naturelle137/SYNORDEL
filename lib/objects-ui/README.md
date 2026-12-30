@@ -7,8 +7,8 @@ On top of `lib/appkit`; the module list is in `src/lib.rs`.
   so a tile lies at the same place on the desktop and in the object space.
   Objects without a place get a free one; nothing is stored until something is
   moved.
-- **Pictures:** `content::decode` sends the bytes to `decoder-png` and checks
-  what comes back. A picture that ends the decoder is not sent again.
+- **Pictures:** `content::decode` sends the bytes to `decoder-png` or
+  `decoder-jpeg`, whichever they begin like, and checks what comes back. A picture that ends the decoder is not sent again.
 - **Versions:** `Versions::load` numbers them over all branches;
   `timeline(…)` shows them with the branches as lanes.
 - **Structure in notes** is plain text (`markup`): `# `, `## `, `### `, `- `,

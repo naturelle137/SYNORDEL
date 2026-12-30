@@ -12,7 +12,7 @@ use synordel_appkit::contracts::image::image_decoder::{DecodeError, ImageInfo};
 use synordel_appkit::contracts::storage::{StoreError, VersionId, data_object};
 use synordel_appkit::ui::Picture;
 use synordel_appkit::ui::gfx::Image;
-use synordel_appkit::{Explain, Link};
+use synordel_appkit::{Explain, Kit, Link};
 use synordel_i18n::Locale;
 use synordel_idl::CallError;
 use synordel_rt::Memory;
@@ -97,7 +97,33 @@ pub async fn beginning(object: &data_object::Client, length: u32) -> Result<Stri
     }
 }
 
-/// A picture the decoder has read.
+/// The decoders of an application, its grants `decoder` and `decoder-jpeg`.
+#[derive(Clone)]
+pub struct Decoders {
+    png: Link<ImageDecoder>,
+    jpeg: Link<ImageDecoder>,
+}
+
+impl Decoders {
+    pub fn new(kit: &Kit) -> Decoders {
+        Decoders {
+            png: kit.link("decoder"),
+            jpeg: kit.link("decoder-jpeg"),
+        }
+    }
+
+    /// By what the file begins with, not by the kind of the object: a name can
+    /// be wrong.
+    fn of(&self, file: &Memory) -> &Link<ImageDecoder> {
+        let mut start = [0; 2];
+        match file.read(0, &mut start) {
+            Ok(()) if start == [0xFF, 0xD8] => &self.jpeg,
+            _ => &self.png,
+        }
+    }
+}
+
+/// A picture a decoder has read.
 #[derive(Clone, Debug)]
 pub struct Decoded {
     pub picture: Picture,
@@ -114,7 +140,7 @@ impl Decoded {
 
 /// Has a picture decoded, made smaller to fit into `limit` device pixels.
 pub async fn decode(
-    decoder: &Link<ImageDecoder>,
+    decoders: &Decoders,
     object: &data_object::Client,
     version: Option<VersionId>,
     limit: Option<Size>,
@@ -122,7 +148,8 @@ pub async fn decode(
     let (data, size) = fetch(object, version, MAX_FILE).await?;
     let data = data.ok_or(Problem::TooLarge)?;
     // Not repeated: a picture that ends the decoder would do it again.
-    let client = decoder.client().await.ok_or(Problem::Decoder)?;
+    let client = decoders.of(&data).client().await;
+    let client = client.ok_or(Problem::Decoder)?;
     let answer = client.decode(data, size, limit).await;
     let decoded = answer.map_err(|error| match error {
         CallError::Service(DecodeError::Unsupported) => Problem::Unsupported,
