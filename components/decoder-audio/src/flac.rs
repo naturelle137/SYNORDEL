@@ -67,7 +67,7 @@ impl Flac {
         }
         let first = flac.marks[0];
         flac.marks.clear();
-        for pair in pairs.chunks_exact(2) {
+        for pair in pairs.as_chunks::<2>().0 {
             let sample = u64::from_le_bytes(pair[0]);
             let byte = usize::try_from(u64::from_le_bytes(pair[1])).map_err(|_| Error::Damaged)?;
             let follows = match flac.marks.last() {
