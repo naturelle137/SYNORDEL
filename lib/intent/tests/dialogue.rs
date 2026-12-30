@@ -881,6 +881,9 @@ fn a_noun_with_a_description_of_its_own_keeps_its_goal() {
         "lösche die erste Notiz in Reisen",
         "lösche die neueste Notiz von gestern",
         "lösche die erste Notiz Pflanzplan",
+        "lösche die ersten zwei Notizen ohne Schlagwort",
+        "lösche die neueste Notiz älter als eine Woche",
+        "verschiebe die drei größten Objekte und die Notizen ohne Schlagwort nach Archiv",
     ];
     let alone: Vec<Turn> = goals.iter().map(|text| talk.say(text)).collect();
     listed(&mut talk, &["Flight Plan", "Meeting Protokoll"]);

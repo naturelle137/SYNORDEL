@@ -129,7 +129,7 @@ description of its own is about the last result, however the rest is worded:
 resolved within it and shown first, else not understood. Unshown, only a plan
 that looks or changes no object goes on. A description of its own is a kind the
 last result does not hold, a time or part (`Zeile`, `Version`), `aus` / `from` /
-`in` and a collection, `von` / `seit` and a time, a noun before an exception
+`in` and a collection, `von` / `seit` and a time, a tag or age condition, a noun before an exception
 (`alle Notizen bis auf …`), or a word of an object's name. Such a word counts
 only if it is no function word (`für`, `den`) and all the plan changes has it.
 Without a result that counts, nothing changes. Words that only point (`die anderen`, `davon die Bilder`)

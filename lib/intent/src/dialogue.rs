@@ -18,6 +18,7 @@ use crate::index::{COLLECTION, Entry, Index};
 use crate::moments::{self, Clock};
 use crate::reference::{ARTICLES, Missing, kind_word};
 use crate::rules::{MAX_STEPS, describe_steps, strongest};
+use crate::sets::{NEWER, OLDER, TAG_WORDS, THAN, UNTAGGED};
 use crate::words::{Kind, Token, key, no_name, tokens};
 use crate::{Goal, Interpreter, Knowledge, Misunderstanding, Proposal, Texts, World, step_of};
 
@@ -745,6 +746,13 @@ fn said_of(
             is(at, &["in"]) && !is(at + 1, TO) && collection(what)
         }
     };
+    // `ohne Schlagwort`, `mit dem Schlagwort X`, `älter als eine Woche`
+    let condition = |at: usize| {
+        let what = at + 1 + usize::from(is(at + 1, ARTICLES));
+        is(at, UNTAGGED)
+            || is(at, &["ohne", "without", "mit", "with"]) && is(what, TAG_WORDS)
+            || (is(at, OLDER) || is(at, NEWER)) && is(at + 1, THAN)
+    };
     let mut names = Vec::new();
     let mut said = None;
     for at in 0..words.len() {
@@ -783,7 +791,11 @@ fn said_of(
         } else {
             next..next + 1
         };
-        if noun(next) || noun(next + 1) || shared || excepted(&words, at) || after.clone().any(from)
+        if noun(next)
+            || noun(next + 1)
+            || shared
+            || excepted(&words, at)
+            || after.clone().any(|i| from(i) || condition(i))
         {
             return Some(Said::Described);
         }
