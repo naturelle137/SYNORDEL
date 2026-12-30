@@ -784,7 +784,7 @@ fn everything_is_described_in_both_languages() {
         user.set_locale("en-US").unwrap();
         let english = user.list().await.unwrap();
         assert_eq!(german.len(), english.len());
-        let mut size = 0;
+        let (mut german_size, mut english_size) = (0, 0);
         for (de, en) in german.iter().zip(&english) {
             assert_eq!(de.id, en.id);
             for action in [de, en] {
@@ -810,10 +810,13 @@ fn everything_is_described_in_both_languages() {
                 }
             }
             assert_ne!(de.description, en.description, "{}", de.id);
-            size += synordel_rt::idl::wire::to_bytes(en.clone()).unwrap().len();
+            german_size += synordel_rt::idl::wire::to_bytes(de.clone()).unwrap().len();
+            english_size += synordel_rt::idl::wire::to_bytes(en.clone()).unwrap().len();
         }
-        // The list goes through one message, with room for others.
+        // The list goes through one message of 64 KiB, with room for what
+        // components register.
+        let size = german_size.max(english_size);
         println!("{} actions, {size} bytes", german.len());
-        assert!(size < 44 << 10, "{size}");
+        assert!(size < 48 << 10, "{size}");
     });
 }

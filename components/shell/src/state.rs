@@ -24,6 +24,7 @@ use synordel_i18n::Locale;
 use synordel_rt::sync::Notify;
 
 use crate::layout::{Tile, View};
+use crate::music::Music;
 use crate::previews::Preview;
 use crate::view::plane;
 
@@ -204,6 +205,8 @@ pub struct State {
     pub medium: Option<Medium>,
     /// Volume and device, once the mixer has said.
     pub sound: Option<audio_control::State>,
+    /// The piece that plays or is paused.
+    pub music: Option<Music>,
     /// Counts the presses of a volume key; each one shows the volume.
     pub volume_shown: u64,
     /// `None` until the services have answered.

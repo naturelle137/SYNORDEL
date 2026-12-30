@@ -61,6 +61,9 @@ requests = { one = "{count} Anfrage wartet auf dich", other = "{count} Anfragen 
 keymap = "Tastaturbelegung"
 calendar = "Kalender"
 volatile = "Objekte liegen nur im Arbeitsspeicher"
+pause = "Musik anhalten"
+play = "Musik fortsetzen"
+music = "Zum Stück"
 
 [rail]
 power = "Ausschalten und neu starten"

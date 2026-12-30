@@ -41,6 +41,7 @@ use crate::consent::Consents;
 use crate::export::Export;
 use crate::import::Import;
 use crate::mandate::{Node, Refusal};
+use crate::media::Media;
 use crate::network::Network;
 use crate::objects::Objects;
 use crate::policy;
@@ -69,6 +70,7 @@ pub struct Hub {
     export: Export,
     tasks: Tasks,
     network: Network,
+    media: Media,
     registry: Registry,
     audit: Audit,
     /// What `system.undo` could not take back: who asked, 0 for the user, and
@@ -91,6 +93,7 @@ enum Source {
     Export,
     Tasks,
     Network,
+    Media,
     Undo,
     Provider(Rc<Provider>),
 }
@@ -130,6 +133,10 @@ impl Hub {
                 components: components.clone(),
                 control: startup.service("network"),
                 activity: startup.service("activity"),
+            },
+            media: Media {
+                storage: storage.clone(),
+                playback: startup.service("playback"),
             },
             storage,
             components,
@@ -213,6 +220,8 @@ impl Hub {
             Source::Tasks
         } else if action.starts_with("network.") {
             Source::Network
+        } else if action.starts_with("media.") {
+            Source::Media
         } else if action.starts_with("system.") || action.starts_with("component.") {
             Source::System
         } else {
@@ -640,6 +649,7 @@ impl Client {
             Source::Export => self.hub.export.invoke(&checked.call).await,
             Source::Tasks => self.hub.tasks.invoke(&checked.call).await,
             Source::Network => self.hub.network.invoke(&checked.call).await,
+            Source::Media => self.hub.media.invoke(&checked.call).await,
             Source::Provider(provider) => provider.invoke(&checked.call).await,
             Source::Undo => self.undo_last(&texts).await,
         };

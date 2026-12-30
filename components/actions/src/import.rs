@@ -101,6 +101,9 @@ pub fn read_as(path: &str, mut content: Vec<u8>) -> (&'static str, Vec<u8>) {
         "gif" => "image/gif",
         "webp" => "image/webp",
         "pdf" => "application/pdf",
+        "wav" => "audio/wav",
+        "flac" => "audio/flac",
+        "mp3" => "audio/mpeg",
         _ => "application/octet-stream",
     };
     (kind, content)
@@ -187,9 +190,13 @@ impl Known {
             if info.recovery {
                 continue;
             }
+            // Music that came as a file of no kind, before there was a player,
+            // does not count: imported again it can be played.
+            let silent = info.kind == "application/octet-stream"
+                && read_as(&info.name, Vec::new()).0.starts_with("audio/");
             if is_container(&info.kind) {
                 containers.insert((info.name, info.kind, info.created), info.id);
-            } else if !own {
+            } else if !own && !silent {
                 let found = (info.id, info.name, info.kind);
                 by_size.entry(info.size).or_default().push(found);
             }
@@ -889,6 +896,9 @@ mod tests {
         }
         assert_eq!(read_as("a.csv", windows.clone()).1, windows);
         assert_eq!(read_as("f.jpeg", Vec::new()).0, "image/jpeg");
+        assert_eq!(read_as("a.WAV", Vec::new()).0, "audio/wav");
+        assert_eq!(read_as("a.flac", Vec::new()).0, "audio/flac");
+        assert_eq!(read_as("a.mp3", Vec::new()).0, "audio/mpeg");
         let jpeg = [JPEG, b"rest"].concat();
         assert_eq!(read_as("IMG_1", jpeg.clone()), ("image/jpeg", jpeg));
     }

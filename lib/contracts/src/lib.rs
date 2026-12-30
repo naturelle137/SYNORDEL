@@ -69,6 +69,7 @@ contracts! {
     intent "intent.sidl",
     links "links.sidl",
     manifest "manifest.sidl",
+    media "media.sidl",
     network "network.sidl",
     pci "pci.sidl",
     settings "settings.sidl",

@@ -24,7 +24,7 @@ the reference VM.
 - The display follows the size of the window (virtio-gpu behind
   `contracts/display.sidl`), text clipboard with the host.
 - Sound: driver, mixer with deadline class, system sounds off by default,
-  playback of audio objects.
+  playback of audio objects (WAV, FLAC, MP3).
 - Updates inside of the system: generations with confirmation and automatic
   return to the last good one (loader support exists).
 

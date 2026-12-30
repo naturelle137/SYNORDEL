@@ -1,0 +1,151 @@
+# Imported music is heard: by a goal without a window, paused by a goal, in the
+# window by keys and pointer, on after the window is closed, held from the bar.
+# A broken file gives one sentence and leaves the music alone.
+#! share
+wait-line "synordel: desktop ready" 60s
+settle
+key esc
+settle
+put-tone "Abendlied.flac" 90
+put-tone "Morgenhummel.mp3" 30
+put-tone "Glockenschlag.wav" 8
+put "kaputt.mp3" "das ist keine Musik"
+put-cut-tone "Abgebrochen.flac" 30
+key ctrl+space
+type "importiere alle Dateien"
+wait 1500ms
+key enter
+wait 2s
+key enter
+wait-line "import: 5 new" 30s
+wait 1s
+key esc
+settle
+
+# ---- the goals
+listen
+key ctrl+space
+type "spiele Abendlied"
+wait 1s
+key enter
+wait-line "playback: a piece of 4320000 frames"
+wait 4s
+screenshot 01-bar-playing
+key ctrl+space
+type "Pause"
+wait 500ms
+key enter
+wait 2s
+screenshot 02-paused
+heard 3s 30s 3 30
+
+# ---- the window: waveform, title and artist; space, arrows and a press
+key ctrl+space
+type "öffne Abendlied"
+wait 500ms
+key enter
+wait-line "shows a piece"
+settle
+screenshot 03-window
+listen
+key space
+wait 3s
+key right
+key right
+wait 1s
+click 640 400
+wait 1s
+screenshot 04-position
+# Closed, it goes on.
+key alt+f4
+wait 3s
+screenshot 05-closed
+listen
+wait 3s
+# The pause button of the bar.
+click 943 17
+wait 2s
+heard 2s 30s 3 30
+screenshot 06-bar-paused
+listen
+wait 2s
+silent
+# And on again; its title leads back to the window.
+click 943 17
+wait 2s
+click 994 17
+# While it plays the waveform moves: the picture never settles.
+wait-line "shows a piece"
+wait 1s
+screenshot 07-from-the-bar
+key alt+f4
+wait 1s
+
+# ---- broken: one sentence, in the window and for the goal
+key ctrl+space
+type "öffne kaputt"
+wait 500ms
+key enter
+wait-line "a piece cannot be shown"
+wait 1s
+screenshot 08-broken-window
+key alt+f4
+wait 1s
+listen
+key ctrl+space
+type "spiele kaputt"
+wait 500ms
+key enter
+wait-line "playback: a file cannot be played"
+wait 2s
+screenshot 09-broken-goal
+# Escape leads back to the plan first, then closes.
+key esc
+key esc
+wait 1s
+# A download that broke off is as broken, although its beginning is sound.
+key ctrl+space
+type "spiele Abgebrochen"
+wait 500ms
+key enter
+wait-line "playback: a file cannot be played"
+wait 2s
+screenshot 09b-cut-goal
+key esc
+key esc
+wait 1s
+# Abendlied still plays: only then can it be paused.
+key ctrl+space
+type "Pause"
+wait 500ms
+key enter
+wait-line "1 steps done"
+wait 1s
+heard 2s 80s 3 30
+listen
+wait 2s
+silent
+
+# ---- the other formats
+listen
+key ctrl+space
+type "spiele Glockenschlag"
+wait 500ms
+key enter
+wait-line "playback: a piece of 384000 frames"
+# Eight seconds, and then the bar lets it go.
+heard 7.9s 8.1s 3 30 30s
+screenshot 10-ended
+key ctrl+space
+type "spiele Morgenhummel"
+wait 500ms
+key enter
+wait 4s
+screenshot 11-mp3
+key ctrl+space
+type "öffne Morgenhummel"
+wait 500ms
+key enter
+wait-line "shows a piece"
+wait 1s
+screenshot 12-mp3-window

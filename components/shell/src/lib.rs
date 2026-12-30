@@ -24,6 +24,7 @@ mod contexts;
 mod goal;
 mod health;
 mod layout;
+mod music;
 mod offers;
 mod preferences;
 mod previews;
@@ -93,6 +94,7 @@ pub async fn run(startup: Startup) -> Result<(), Failure> {
         spawn(shell.clone().follow_preferences()),
         spawn(shell.clone().follow_store()),
         spawn(shell.clone().follow_loudness()),
+        spawn(shell.clone().follow_music()),
         spawn(shell.clone().follow_components()),
         spawn(shell.clone().follow_network()),
         spawn(shell.clone().follow_time()),

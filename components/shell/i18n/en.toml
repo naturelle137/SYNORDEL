@@ -61,6 +61,9 @@ requests = { one = "{count} request is waiting for you", other = "{count} reques
 keymap = "Keyboard layout"
 calendar = "Calendar"
 volatile = "Objects are in memory only"
+pause = "Pause music"
+play = "Resume music"
+music = "Show the piece"
 
 [rail]
 power = "Shut down and restart"
