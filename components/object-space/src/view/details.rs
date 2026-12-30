@@ -123,7 +123,14 @@ fn buttons(space: &ObjectSpace, info: &Rc<ObjectInfo>, cx: &Cx) -> Element<Messa
                 .icon("view")
                 .on_press(Message::Open(info.id))
         });
-        row![].push_some(open).push(button(t.actions()).menu(more))
+        let export = Call::new(crate::act::EXPORT, [objects(&[info.id])]);
+        let export = icon_button("export", t.export())
+            .on_press(Message::Do(export))
+            .tooltip(t.export());
+        row![]
+            .push_some(open)
+            .push(button(t.actions()).menu(more))
+            .push(export)
     };
     line.gap(8).padding_each(16, 0, 16, 8)
 }

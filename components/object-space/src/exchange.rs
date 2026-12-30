@@ -7,7 +7,8 @@ use alloc::vec::Vec;
 
 use synordel_appkit::contracts::common::{Property, Value};
 use synordel_appkit::contracts::exchange::Exchange;
-use synordel_appkit::contracts::exchange::exchange::{ExchangeError, Problem, SharedFile};
+use synordel_appkit::contracts::exchange::ExchangeError;
+use synordel_appkit::contracts::exchange::exchange::{Problem, SharedFile};
 use synordel_appkit::contracts::{IMPORT_MARK, LARGEST_IMPORT, import_mark};
 use synordel_appkit::ui::Selection;
 use synordel_idl::CallError;

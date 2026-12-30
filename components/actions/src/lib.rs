@@ -5,7 +5,8 @@
 //! | Module | Content |
 //! |---|---|
 //! | `catalogue` | descriptors and phrases of the system's own actions |
-//! | `objects`, `system`, `import`, `tasks` | carry them out |
+//! | `objects`, `system`, `import`, `export`, `tasks` | carry them out |
+//! | `side`, `restore` | the side file of an export, and what an import takes from it |
 //! | `registry` | actions of other components |
 //! | `mandate`, `policy` | who may do what |
 //! | `consent` | the user's word on irreversible actions |
@@ -20,6 +21,7 @@ mod audit;
 mod call;
 pub mod catalogue;
 mod consent;
+mod export;
 mod import;
 mod mandate;
 mod media;
@@ -27,7 +29,9 @@ mod network;
 mod objects;
 mod policy;
 mod registry;
+mod restore;
 mod service;
+mod side;
 mod system;
 mod tasks;
 mod undo;
@@ -42,7 +46,7 @@ synordel_i18n::catalogue!(pub Texts, "i18n");
 const LAST_WORDS: Duration = Duration::from_millis(1500);
 
 /// The component. Grants: `storage`, `settings`, `components`, `exchange`,
-/// `playback`.
+/// `playback`, `exchange-write`.
 pub async fn run(startup: Startup) {
     let hub = service::Hub::new(&startup);
     let audit = hub.clone();

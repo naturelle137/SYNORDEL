@@ -17,7 +17,7 @@
 # (SYNORDEL_SIZE sets one instead).
 #
 # Files in ~/Synordel-Austausch (SYNORDEL_SHARE) can be imported in Synordel;
-# the machine cannot change them.
+# and Synordel exports into it, replacing a file there only when asked to.
 set -euo pipefail
 
 home=${SYNORDEL_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/synordel-vm}
