@@ -13,7 +13,7 @@
 | smoltcp | `components/network`, `tools/netpeer` | 0BSD | IPv4, DHCP, DNS, TCP, UDP without `std` |
 | managed, byteorder, heapless, hash32, stable_deref_trait, bitflags, cfg-if | parts of smoltcp | 0BSD; MIT or Apache-2.0; byteorder MIT or Unlicense | required by smoltcp |
 | nanomp3-core | `components/decoder-audio` | MIT or Apache-2.0 | MP3; safe port of minimp3, `no_std`, no allocation |
-| rusty_flac | `components/decoder-audio`; tests and `xtask` (encoder) | Apache-2.0 | FLAC; `no_std`, no dependencies, `unsafe` only in the encoder |
+| rusty_flac | `components/decoder-audio`; `components/testsuite`, tests and `xtask` (encoder) | Apache-2.0 | FLAC; `no_std`, no dependencies, `unsafe` only in the encoder |
 | ed25519-compact | `lib/update` (`components/update`, `xtask`) | MIT | signature of update packages; small, without `std` |
 | uefi | `boot` | MIT or Apache-2.0 | typed access to the firmware interfaces |
 | blake3 (portable) | `boot` | CC0-1.0 or Apache-2.0 | checks kernel and bundle before the start |
