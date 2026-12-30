@@ -194,6 +194,29 @@ key esc
 wait 500ms
 key esc
 wait 500ms
+# the same position in other words: within the list and shown, or refused
+key ctrl+space
+wait 300ms
+type "lösche die erste jetzt"
+wait 500ms
+key enter
+wait 2000ms
+screenshot 12-first-now
+key esc
+wait 500ms
+key esc
+wait 500ms
+key ctrl+space
+wait 300ms
+type "die erste kann weg"
+wait 500ms
+key enter
+wait 2000ms
+screenshot 12-first-may-go
+key esc
+wait 500ms
+key esc
+wait 500ms
 key ctrl+space
 wait 300ms
 type "lösche die anderen"

@@ -442,6 +442,58 @@ const DOING: &[&str] = &[
     "too",
     "auch",
 ];
+/// What introduces where the objects meant are from.
+const OUT_OF: &[&str] = &["aus", "von", "vom", "from"];
+/// What can stand for an article in front of a position.
+const OWNED: &[&str] = &[
+    "mein", "meine", "meinen", "meines", "diese", "diesen", "dieses", "my", "this", "that",
+    "these", "those",
+];
+/// Words for a place in a list that [`ranked`] does not count.
+const SOMEWHERE: &[&str] = &[
+    "obere",
+    "oberen",
+    "oberste",
+    "obersten",
+    "untere",
+    "unteren",
+    "unterste",
+    "untersten",
+    "vorige",
+    "vorigen",
+    "naechste",
+    "naechsten",
+    "andere",
+    "anderen",
+    "uebrige",
+    "uebrigen",
+    "restliche",
+    "restlichen",
+    "nummer",
+];
+/// Units of time: `die letzte Woche` is no position.
+const TIMES: &[&str] = &[
+    "stunde", "stunden", "tag", "tage", "tagen", "woche", "wochen", "monat", "monate", "monaten",
+    "jahr", "jahre", "jahren", "hour", "hours", "day", "days", "week", "weeks", "month", "months",
+    "year", "years",
+];
+/// What a position can count inside one object or in what was done:
+/// `die letzte Version`, `die erste Aufgabe`.
+const WITHIN: &[&str] = &[
+    "version",
+    "fassung",
+    "zeile",
+    "aufgabe",
+    "punkt",
+    "aktion",
+    "aenderung",
+    "schritt",
+    "line",
+    "task",
+    "action",
+    "change",
+    "step",
+];
 /// What a position can be followed by to say where to or how.
 const TOWARDS: &[&str] = &[
     "in", "ins", "nach", "zu", "zur", "zum", "into", "to", "onto", "mit", "with", "als", "as",
@@ -521,6 +573,11 @@ fn place_at(words: &[&Token], at: usize) -> Option<Place> {
     }
     let article = words.get(i).filter(|w| w.is_any(ARTICLE));
     i += usize::from(article.is_some());
+    // `die alle`
+    if article.is_some() && !every && is(i, EVERY) && kind(i + 1).is_none() {
+        place.count = usize::MAX;
+        return done(place, i + 1);
+    }
     // `die zwei ersten`
     let mut count = words.get(i).and_then(|w| number(&w.norm));
     i += usize::from(count.is_some());
@@ -557,37 +614,81 @@ fn position(text: &str) -> Option<Place> {
         return None;
     }
     let place = (0..words.len()).find_map(|at| place_at(&words, at))?;
-    let tail: Vec<&&Token> = words.iter().filter(|w| w.start >= place.end).collect();
+    let filler = |w: &Token| w.is_any(crate::words::FILLERS) || w.is_any(AFTER);
+    let tail: Vec<&&Token> = words
+        .iter()
+        .filter(|w| w.start >= place.end)
+        .skip_while(|w| filler(w))
+        .collect();
     let fits = match tail.first() {
         None => true,
         // `die erste Notiz in Reisen` is a description of its own.
         Some(first) if first.is_any(TOWARDS) => place.kind.is_none() || !first.is("in"),
-        Some(_) => tail.iter().all(|w| w.is_any(DOING)),
+        Some(_) => tail.iter().all(|w| w.is_any(DOING) || filler(w)),
     };
     fits.then_some(place)
 }
 
-/// Whether a goal speaks of a position without saying of what.
-fn bare_position(text: &str) -> bool {
+/// Whether a word is one of those in the name of an object, but for its ending.
+fn in_a_name(word: &str, index: &Index) -> bool {
+    let ending = |long: &str, short: &str| {
+        long.strip_prefix(short)
+            .is_some_and(|end| ["", "e", "n", "s", "en", "er"].contains(&end))
+    };
+    index
+        .entries()
+        .iter()
+        .filter(|entry| !entry.is_internal() && !entry.recovery)
+        .flat_map(|entry| entry.key().split(' '))
+        .any(|own| ending(own, word) || ending(word, own))
+}
+
+/// Whether a goal speaks of a position without saying of what: no noun and
+/// no description of its own follows. Whatever else follows, known or not,
+/// does not say which objects are meant.
+fn bare_position(text: &str, index: &Index) -> bool {
     let (all, _) = tokens(text);
     let words = words(&all);
+    let is = |at: usize, list: &[&str]| words.get(at).is_some_and(|w| w.is_any(list));
     let numbered = |at: usize| words.get(at).is_some_and(|w| number(&w.norm).is_some());
-    words.iter().enumerate().any(|(at, word)| {
-        if !(word.is_any(ARTICLE) || word.is_any(EXCEPT)) {
+    let noun = |at: usize| {
+        words
+            .get(at)
+            .is_some_and(|w| kind_word(w).is_some() || w.is_any(TIMES) || w.is_any(WITHIN))
+    };
+    let named = |at: usize| {
+        words.get(at).is_some_and(|w| {
+            let said = [DOING, TOWARDS, AFTER, BESIDE, crate::words::FILLERS];
+            !said.iter().any(|list| w.is_any(list)) && in_a_name(&w.norm, index)
+        })
+    };
+    (0..words.len()).any(|at| {
+        if !(is(at, ARTICLE) || is(at, OWNED) || is(at, EXCEPT)) {
             return false;
         }
         // `die zwei ersten`, `die ersten zwei`
         let mut next = at + 1 + usize::from(numbered(at + 1));
-        if words.get(next).is_none_or(|w| ranked(&w.norm).is_none()) {
+        let position = words
+            .get(next)
+            .is_some_and(|w| ranked(&w.norm).is_some() || w.is_any(SOMEWHERE) || w.is_any(EVERY));
+        if !position {
             return false;
         }
         next += 1;
         next += usize::from(numbered(next));
-        words.get(next).is_none_or(|next| {
-            next.is_any(&["und", "and", ",", "davon", "one", "ones"])
-                || next.is_any(DOING)
-                || next.is_any(TOWARDS)
-        })
+        // `the first one away`
+        next += usize::from(is(next, &["davon", "one", "ones"]));
+        // `die erste große Notiz`, `die erste aus Arbeit`
+        let from = is(next, OUT_OF) && {
+            let what = words.get(next + 1 + usize::from(is(next + 1, ARTICLE)));
+            what.is_some_and(|w| {
+                index
+                    .entries()
+                    .iter()
+                    .any(|entry| entry.is_collection() && !entry.recovery && entry.key() == w.norm)
+            })
+        };
+        !(noun(next) || noun(next + 1) || named(next) || from)
     })
 }
 
@@ -1251,6 +1352,16 @@ fn changing(turn: &Turn) -> bool {
         if plans.iter().any(|plan| plan.max_effect() != Effect::Observe))
 }
 
+/// Whether all that the plans do is look, or change no object.
+fn harmless(turn: &Turn) -> bool {
+    matches!(turn, Turn::Plans(plans)
+    if plans.iter().all(|plan| {
+        // A task is found by its words, in whatever note has them.
+        plan.max_effect() == Effect::Observe
+            || objects_of(plan).is_empty() && plan.steps.iter().all(|s| s.action != TICK)
+    }))
+}
+
 /// A goal about a position, read within the last result: `lösche die erste`.
 /// `None` if the goal means something else.
 async fn at_position(
@@ -1260,7 +1371,8 @@ async fn at_position(
     last: Result<&Done, Stale>,
 ) -> Option<Turn> {
     let place = position(goal.text);
-    if place.is_none() && !bare_position(goal.text) {
+    let bare = knowledge.look(|index, _| bare_position(goal.text, index));
+    if place.is_none() && !bare {
         return None;
     }
     let alone = understand(interpreter, knowledge, goal, &Given::default()).await;
@@ -1272,12 +1384,14 @@ async fn at_position(
     let done = match last {
         Ok(done) if !done.objects.is_empty() => done,
         // Never change what a position in no list happens to hit.
-        _ if named || !changing(&alone) => return None,
+        _ if named || matches!(alone, Turn::Not(_)) || harmless(&alone) => return None,
         Ok(_) => return Some(Turn::Not(Misunderstanding::Unknown)),
         Err(why) => return Some(Turn::Not(Misunderstanding::Forgotten(why))),
     };
     let Some(place) = place else {
-        return changing(&alone).then_some(Turn::Not(Misunderstanding::Unknown));
+        // Words that are not understood beside a position: nothing but what
+        // changes no object may go on from here.
+        return (!harmless(&alone)).then_some(Turn::Not(Misunderstanding::Unknown));
     };
     let meant = knowledge.look(|index, _| placed(&done.objects, &place, index))?;
     if meant.is_empty() {
@@ -1428,6 +1542,7 @@ fn shown_first(mut plans: Vec<Proposal>, last: &[ObjectId]) -> Vec<Proposal> {
 
 const UNDO: &str = "system.undo";
 const FIND: &str = "object.find";
+const TICK: &str = "task.tick";
 
 /// A search for the words of a follow-up is not what they mean.
 fn only_searches(turn: &Turn) -> bool {

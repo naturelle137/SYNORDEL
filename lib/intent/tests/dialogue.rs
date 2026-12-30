@@ -686,3 +686,100 @@ fn a_position_with_its_own_description_is_a_goal_of_its_own() {
     assert_eq!(plan.steps[0].action, "collection.add");
     assert!(plan.confidence < 90);
 }
+
+/// Positions worded with words no list has, German and English.
+const WORDED: &[&str] = &[
+    "lösche die erste jetzt",
+    "die erste kann weg",
+    "die erste soll weg",
+    "die erste muss weg",
+    "die letzte kann weg",
+    "throw the first one away",
+    "lösche die alle",
+    "lösche die erste sofort",
+    "lösche die erste endlich",
+    "die erste darf verschwinden",
+    "die erste brauche ich nimmer",
+    "die erste kannst du wegschmeißen",
+    "hau die letzte raus",
+    "schmeiß die zweite in die Tonne",
+    "die oberste kann weg",
+    "meine erste kann weg",
+    "lösche die erste aus der Liste",
+    "lösche die erste von denen",
+    "get rid of the first one right away",
+    "the first one can go",
+    "throw the last one out",
+    "chuck the second one, would you",
+    "delete the first straightaway",
+    "bin the top one",
+    "delete the all of it",
+    "hake die erste jetzt ab",
+];
+
+#[test]
+fn a_position_in_other_words_stays_in_the_list_or_is_not_understood() {
+    for language in ["de-DE", "en-US"] {
+        let mut talk = Talk::new(language);
+        for text in WORDED {
+            match talk.say(text) {
+                Turn::Not(_) => {}
+                Turn::Plans(plans) => assert!(
+                    plans
+                        .iter()
+                        .all(|plan| plan.max_effect() == Effect::Observe),
+                    "without a list: {text}: {plans:?}"
+                ),
+                turn => panic!("without a list: {text}: {turn:?}"),
+            }
+        }
+        listed(&mut talk, &LIST);
+        for text in WORDED {
+            match talk.say(text) {
+                Turn::Not(_) => {}
+                turn => {
+                    let plan = talk.plan(turn);
+                    if plan.max_effect() != Effect::Observe {
+                        assert!(plan.confidence < 90, "{text}: {plan:?}");
+                        let meant = about(&talk, &plan);
+                        let inside = meant.iter().all(|n| LIST.contains(&n.as_str()));
+                        assert!(inside, "{text}: {meant:?}");
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_filler_beside_a_position_still_means_the_list() {
+    let mut talk = Talk::new("de-DE");
+    listed(&mut talk, &LIST);
+    for (text, expected) in [
+        ("lösche die erste jetzt", &LIST[..1]),
+        ("lösche die alle", &LIST[..]),
+    ] {
+        let plan = talk.plan(talk.say(text));
+        assert_eq!(about(&talk, &plan), expected, "{text}");
+        assert!(plan.confidence < 90);
+    }
+}
+
+#[test]
+fn a_noun_after_a_position_is_a_description() {
+    let mut talk = Talk::new("de-DE");
+    let goals = [
+        "lösche die neueste Besprechung",
+        "lösche die Notizen der letzten Woche",
+        "lösche die ersten zwei Notizen aus Arbeit",
+        "mach die letzte Aktion rückgängig",
+        "hol die letzte Version von Ideen zurück",
+    ];
+    let alone: Vec<Turn> = goals.iter().map(|text| talk.say(text)).collect();
+    listed(&mut talk, &["Pflanzplan"]);
+    for (text, alone) in goals.iter().zip(alone) {
+        if matches!(alone, Turn::Plans(_)) {
+            assert_eq!(talk.say(text), alone, "{text}");
+        }
+    }
+}
