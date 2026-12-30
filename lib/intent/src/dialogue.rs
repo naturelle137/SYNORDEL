@@ -783,11 +783,7 @@ fn said_of(
         } else {
             next..next + 1
         };
-        if noun(next)
-            || noun(next + 1)
-            || shared
-            || excepted(&words, at)
-            || after.clone().any(|i| from(i) || held && part(i))
+        if noun(next) || noun(next + 1) || shared || excepted(&words, at) || after.clone().any(from)
         {
             return Some(Said::Described);
         }

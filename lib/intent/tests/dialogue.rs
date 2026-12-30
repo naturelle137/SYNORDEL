@@ -836,6 +836,8 @@ fn words_of_names_and_a_noun_alone_describe_nothing() {
         "die erste Notiz kann weg",
         "die erste Notiz kann jetzt weg",
         "die erste Notiz kann heute weg",
+        "die erste Notiz kann diese Woche weg",
+        "die erste Notiz muss noch diesen Monat weg",
         "die erste Notiz brauche ich nie mehr",
         "die erste Notiz darf für immer verschwinden",
         "lösche die erste Notiz wieder",
