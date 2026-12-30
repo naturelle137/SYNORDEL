@@ -789,3 +789,100 @@ fn a_noun_after_a_position_is_a_description() {
         }
     }
 }
+
+/// The names a new system has, function words and all.
+const SAMPLE: &[Row] = &[
+    ("Willkommen bei Synordel", "text/note", 1.0, 1.0, "", "", ""),
+    ("Tastatur im Überblick", "text/note", 1.0, 1.0, "", "", ""),
+    (
+        "Das Zeichen von Synordel",
+        "image/png",
+        1.0,
+        1.0,
+        "",
+        "",
+        "",
+    ),
+    ("Idee für den Balkon", "text/note", 1.0, 1.0, "", "", ""),
+    ("Skizze vom Balkon", "image/png", 1.0, 1.0, "", "", ""),
+    ("Jetzt oder nie", "text/note", 1.0, 1.0, "", "", ""),
+    ("Nie mehr wieder heute", "text/note", 1.0, 1.0, "", "", ""),
+];
+
+/// Nothing changes, or only what the list holds and only after a preview.
+fn stays_in(talk: &Talk, text: &str, list: &[&str]) {
+    match talk.say(text) {
+        Turn::Not(_) | Turn::Question(_) => {}
+        turn => {
+            let plan = talk.plan(turn);
+            if plan.max_effect() != Effect::Observe {
+                let meant = about(talk, &plan);
+                let inside = meant.iter().all(|n| list.contains(&n.as_str()));
+                assert!(inside && plan.confidence < 90, "{text}: {meant:?} {plan:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn words_of_names_and_a_noun_alone_describe_nothing() {
+    let mut talk = Talk::new("de-DE");
+    talk.known = Known(Fixture::with("de-DE", &[MORE, SAMPLE].concat()));
+    let texts = [
+        "lösche die erste für immer",
+        "lösche die erste im Nu",
+        "die erste den Bach runter",
+        "lösche die erste vom Fleck weg",
+        "die erste Notiz kann weg",
+        "die erste Notiz kann jetzt weg",
+        "die erste Notiz kann heute weg",
+        "die erste Notiz brauche ich nie mehr",
+        "die erste Notiz darf für immer verschwinden",
+        "lösche die erste Notiz wieder",
+        "hau die letzte Notiz raus",
+        "throw the first note away",
+        "das erste Bild kann weg",
+    ];
+    // With no list, a noun is all there is to go by.
+    for text in texts.iter().filter(|text| !text.contains("Notiz")) {
+        if !text.contains("Bild") && !text.contains("note") {
+            stays_in(&talk, text, &[]);
+        }
+    }
+    let list = ["Pflanzplan", "Strömungslehre", "Skizze vom Balkon"];
+    listed(&mut talk, &list);
+    for text in texts {
+        stays_in(&talk, text, &list);
+    }
+    for text in [
+        "lösche die erste Notiz",
+        "lösche die erste Notiz bitte",
+        "verschiebe die erste Notiz in die Sammlung Archiv",
+        "lege die erste Notiz in die Sammlung Archiv",
+    ] {
+        let plan = talk.plan(talk.say(text));
+        assert_eq!(
+            about(&talk, &plan).first().unwrap(),
+            list[0],
+            "{text} {plan:?}"
+        );
+        assert!(plan.confidence < 90, "{text}");
+    }
+}
+
+#[test]
+fn a_noun_with_a_description_of_its_own_keeps_its_goal() {
+    let mut talk = Talk::new("de-DE");
+    let goals = [
+        "lösche die ersten zwei Notizen aus Arbeit",
+        "lösche die erste Notiz aus der Sammlung Reisen",
+        "lösche die erste Notiz in Reisen",
+        "lösche die neueste Notiz von gestern",
+        "lösche die erste Notiz Pflanzplan",
+    ];
+    let alone: Vec<Turn> = goals.iter().map(|text| talk.say(text)).collect();
+    listed(&mut talk, &["Flight Plan", "Meeting Protokoll"]);
+    for (text, alone) in goals.iter().zip(alone) {
+        assert_eq!(talk.say(text), alone, "{text}");
+    }
+}

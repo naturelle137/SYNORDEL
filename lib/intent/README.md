@@ -127,9 +127,12 @@ Follow-ups, within ten minutes of the last result and in the same context:
 A position (`die erste`, `erste`, `die alle`, `the top one`) without a noun or
 description of its own is about the last result, however the rest is worded:
 resolved within it and shown first, else not understood. Unshown, only a plan
-that looks or changes no object goes on. A description of its own is a kind, a
-time, a part (`Zeile`, `Version`), a word of an object's name, `aus` / `from`
-and a collection, or a noun before an exception (`alle Notizen bis auf …`). Without a result that counts, nothing changes. Words that only point (`die anderen`, `davon die Bilder`)
+that looks or changes no object goes on. A description of its own is a kind the
+last result does not hold, a time or part (`Zeile`, `Version`), `aus` / `from` /
+`in` and a collection, `von` / `seit` and a time, a noun before an exception
+(`alle Notizen bis auf …`), or a word of an object's name. Such a word counts
+only if it is no function word (`für`, `den`) and all the plan changes has it.
+Without a result that counts, nothing changes. Words that only point (`die anderen`, `davon die Bilder`)
 are no missing name: not understood, no candidates.
 
 A change that rests on an earlier result is shown before it runs. Without a

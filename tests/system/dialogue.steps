@@ -217,6 +217,30 @@ key esc
 wait 500ms
 key esc
 wait 500ms
+# a word of a name is not enough when it only builds the sentence
+key ctrl+space
+wait 300ms
+type "lösche die erste für immer"
+wait 500ms
+key enter
+wait 2000ms
+screenshot 12-first-for-good
+key esc
+wait 500ms
+key esc
+wait 500ms
+# a noun alone points into the list
+key ctrl+space
+wait 300ms
+type "die erste Notiz kann weg"
+wait 500ms
+key enter
+wait 2000ms
+screenshot 12-first-note
+key esc
+wait 500ms
+key esc
+wait 500ms
 key ctrl+space
 wait 300ms
 type "lösche die anderen"

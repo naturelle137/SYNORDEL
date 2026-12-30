@@ -15,6 +15,7 @@ use synordel_contracts::intent::intent::Step;
 
 use crate::advice::{icon, kind_name};
 use crate::index::{COLLECTION, Entry, Index};
+use crate::moments::{self, Clock};
 use crate::reference::{ARTICLES, Missing, kind_word};
 use crate::rules::{MAX_STEPS, describe_steps, strongest};
 use crate::words::{Kind, Token, key, no_name, tokens};
@@ -442,8 +443,6 @@ const DOING: &[&str] = &[
     "too",
     "auch",
 ];
-/// What introduces where the objects meant are from.
-const OUT_OF: &[&str] = &["aus", "von", "vom", "from"];
 /// What can stand for an article in front of a position.
 const OWNED: &[&str] = &[
     "mein", "meine", "meinen", "meines", "diese", "diesen", "dieses", "my", "this", "that",
@@ -498,6 +497,25 @@ const WITHIN: &[&str] = &[
 const TOWARDS: &[&str] = &[
     "in", "ins", "nach", "zu", "zur", "zum", "into", "to", "onto", "mit", "with", "als", "as",
 ];
+
+/// Words that build a sentence. In the name of an object they describe
+/// nothing: `für immer` does not mean `Idee für den Balkon`.
+const FUNCTION: &[&str] = &[
+    "der", "die", "das", "den", "dem", "des", "ein", "eine", "einen", "einem", "einer", "eines",
+    "the", "a", "an", "fuer", "im", "in", "ins", "am", "an", "ans", "auf", "aus", "bei", "beim",
+    "bis", "durch", "gegen", "mit", "nach", "neben", "ob", "ohne", "seit", "ueber", "um", "unter",
+    "von", "vom", "vor", "zu", "zum", "zur", "zwischen", "for", "on", "at", "by", "of", "with",
+    "to", "from", "over", "under", "und", "oder", "aber", "als", "wie", "and", "or", "but", "as",
+    "ich", "du", "er", "es", "wir", "ihr", "sie", "mein", "dein", "sein", "nicht", "nie", "kein",
+    "noch", "nur", "schon", "immer", "ewig", "so", "sehr", "ganz", "mehr", "wieder", "kann",
+    "soll", "muss", "darf", "ist", "sind", "i", "you", "it", "is", "are", "not", "no", "can",
+    "may", "must",
+];
+/// What says that the collection or time after it is where the objects meant
+/// are from.
+const SINCE: &[&str] = &["aus", "von", "vom", "from", "seit", "since"];
+/// After `in` they make it say where to: `in die Sammlung Archiv`.
+const TO: &[&str] = &["die", "das", "den", "eine", "ein"];
 
 /// Position in a list by its number, `zweite`.
 fn nth(word: &str) -> Option<usize> {
@@ -640,7 +658,11 @@ fn position(text: &str) -> Option<Place> {
     let fits = match tail.first() {
         None => true,
         // `die erste Notiz in Reisen` is a description of its own.
-        Some(first) if first.is_any(TOWARDS) => place.kind.is_none() || !first.is("in"),
+        Some(first) if first.is_any(TOWARDS) => {
+            place.kind.is_none()
+                || !first.is("in")
+                || tail.get(1).is_some_and(|next| next.is_any(TO))
+        }
         Some(_) => tail.iter().all(|w| w.is_any(DOING) || filler(w)),
     };
     fits.then_some(place)
@@ -660,26 +682,72 @@ fn in_a_name(word: &str, index: &Index) -> bool {
         .any(|own| ending(own, word) || ending(word, own))
 }
 
-/// Whether a goal speaks of a position without saying of what: no noun and
-/// no description of its own follows. Whatever else follows, known or not,
-/// does not say which objects are meant.
-fn bare_position(text: &str, index: &Index) -> bool {
+/// What a goal that speaks of a position says of which objects.
+#[derive(Debug, PartialEq)]
+enum Said {
+    /// Nothing: whatever follows, known or not, does not say it.
+    Bare,
+    /// A noun, a time, a part or a collection.
+    Described,
+    /// Words of the names of objects; the plain reading has to mean one.
+    Named(Vec<String>),
+}
+
+/// What is said beside the position of a goal, `None` without one. A noun of
+/// a kind that the last result holds (`listed`) points into that result and
+/// describes nothing by itself.
+fn said_of(
+    text: &str,
+    index: &Index,
+    clock: &Clock,
+    listed: impl Fn(&str) -> bool,
+) -> Option<Said> {
     let (all, _) = tokens(text);
     let words = words(&all);
     let is = |at: usize, list: &[&str]| words.get(at).is_some_and(|w| w.is_any(list));
     let numbered = |at: usize| words.get(at).is_some_and(|w| number(&w.norm).is_some());
-    let noun = |at: usize| {
-        words
-            .get(at)
-            .is_some_and(|w| kind_word(w).is_some() || w.is_any(TIMES) || w.is_any(WITHIN))
-    };
+    let kind = |at: usize| words.get(at).and_then(|w| kind_word(w)).map(|k| k.0);
+    let part = |at: usize| is(at, TIMES) || is(at, WITHIN);
+    let noun = |at: usize| part(at) || kind(at).is_some_and(|kind| !listed(kind));
     let named = |at: usize| {
-        words.get(at).is_some_and(|w| {
-            let said = [DOING, TOWARDS, AFTER, BESIDE, crate::words::FILLERS];
+        words.get(at).filter(|w| {
+            let said = [
+                DOING,
+                TOWARDS,
+                AFTER,
+                BESIDE,
+                FUNCTION,
+                crate::words::FILLERS,
+            ];
             !said.iter().any(|list| w.is_any(list)) && in_a_name(&w.norm, index)
         })
     };
-    (0..words.len()).any(|at| {
+    let collection = |at: usize| {
+        words.get(at).is_some_and(|w| {
+            index
+                .entries()
+                .iter()
+                .any(|entry| entry.is_collection() && !entry.recovery && entry.key() == w.norm)
+        })
+    };
+    // `aus Arbeit`, `von gestern`, `in der Sammlung Reisen`, `in Reisen`
+    let from = |at: usize| {
+        let mut what = at + 1;
+        what += usize::from(is(what, &["der", "dem", "the"]));
+        what += usize::from(is(what, &["sammlung", "collection"]));
+        if is(at, SINCE) {
+            collection(what)
+                || words.get(what..).is_some_and(|rest| {
+                    let rest: Vec<Token> = rest.iter().map(|w| (*w).clone()).collect();
+                    moments::parse(&rest, clock).is_some()
+                })
+        } else {
+            is(at, &["in"]) && !is(at + 1, TO) && collection(what)
+        }
+    };
+    let mut names = Vec::new();
+    let mut said = None;
+    for at in 0..words.len() {
         let determined = is(at, ARTICLE) || is(at, OWNED) || is(at, EXCEPT);
         // `die zwei ersten`, `die ersten zwei`
         let mut next = at + usize::from(determined);
@@ -696,29 +764,60 @@ fn bare_position(text: &str, index: &Index) -> bool {
             }
         });
         if !position {
-            return false;
+            continue;
         }
         next += 1;
         next += usize::from(numbered(next));
         // `the first one away`
         next += usize::from(is(next, &["davon", "one", "ones"]));
-        // `die erste große Notiz`, `die erste aus Arbeit`
-        let from = is(next, OUT_OF) && {
-            let what = words.get(next + 1 + usize::from(is(next + 1, ARTICLE)));
-            what.is_some_and(|w| {
-                index
-                    .entries()
-                    .iter()
-                    .any(|entry| entry.is_collection() && !entry.recovery && entry.key() == w.norm)
-            })
-        };
         // `die neueste und die älteste Notiz` share the noun.
         let shared = is(next, &["und", "and", "oder", "or"]) && {
             let second = next + 1 + usize::from(is(next + 1, ARTICLE));
-            noun(second + 1)
+            let every = words.iter().any(|w| w.is_any(EVERY));
+            noun(second + 1) || every && kind(second + 1).is_some()
         };
-        !(noun(next) || noun(next + 1) || named(next) || from || shared || excepted(&words, at))
-    })
+        // A noun of the list: what follows it can still describe.
+        let held = kind(next).or_else(|| kind(next + 1)).is_some_and(&listed);
+        let after = if held {
+            next..words.len()
+        } else {
+            next..next + 1
+        };
+        if noun(next)
+            || noun(next + 1)
+            || shared
+            || excepted(&words, at)
+            || after.clone().any(|i| from(i) || held && part(i))
+        {
+            return Some(Said::Described);
+        }
+        names.extend(after.filter_map(named).map(|w| w.norm.clone()));
+        said = Some(Said::Bare);
+    }
+    if names.is_empty() {
+        said
+    } else {
+        Some(Said::Named(names))
+    }
+}
+
+/// Whether all that the plans change has one of these words in its name.
+fn means(turn: &Turn, names: &[String], index: &Index) -> bool {
+    let Turn::Plans(plans) = turn else {
+        return true;
+    };
+    plans
+        .iter()
+        .filter(|plan| plan.max_effect() != Effect::Observe)
+        .flat_map(objects_of)
+        .filter_map(|id| index.get(id))
+        .all(|entry| {
+            let own: Vec<&str> = entry.key().split(' ').collect();
+            names.iter().any(|word| {
+                own.iter()
+                    .any(|own| own.starts_with(word.as_str()) || word.starts_with(own))
+            })
+        })
 }
 
 /// The objects of the last result at a position. `None` if none of them is of
@@ -1400,11 +1499,30 @@ async fn at_position(
     last: Result<&Done, Stale>,
 ) -> Option<Turn> {
     let place = position(goal.text);
-    let bare = knowledge.look(|index, _| bare_position(goal.text, index));
-    if place.is_none() && !bare {
+    let objects = last.map_or(&[][..], |done| &done.objects);
+    let said = knowledge.look(|index, _| {
+        let clock = Clock {
+            now: goal.now,
+            zone: goal.locale.zone,
+        };
+        said_of(goal.text, index, &clock, |kind| {
+            objects
+                .iter()
+                .filter_map(|id| index.get(*id))
+                .any(|entry| kind_matches(kind, &entry.kind))
+        })
+    });
+    if place.is_none() && matches!(said, None | Some(Said::Described)) {
         return None;
     }
     let alone = understand(interpreter, knowledge, goal, &Given::default()).await;
+    let bare = match &said {
+        Some(Said::Named(names)) => !knowledge.look(|index, _| means(&alone, names, index)),
+        said => *said == Some(Said::Bare),
+    };
+    if place.is_none() && !bare {
+        return None;
+    }
     // `zeige die neuesten drei Notizen` says of what.
     let named = place.as_ref().is_some_and(|place| place.kind.is_some());
     if named && !changing(&alone) {
