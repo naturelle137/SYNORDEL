@@ -606,6 +606,20 @@ fn place_at(words: &[&Token], at: usize) -> Option<Place> {
     done(place, i)
 }
 
+/// `alle Notizen mit Ausnahme der letzten drei`: the noun stands before the
+/// exception.
+fn excepted(words: &[&Token], at: usize) -> bool {
+    let before = &words[..at];
+    before
+        .iter()
+        .position(|w| kind_word(w).is_some())
+        .is_some_and(|noun| {
+            before[noun..]
+                .iter()
+                .any(|w| w.is_any(EXCEPT) || w.is_any(&["ausnahme", "auf"]))
+        })
+}
+
 /// The one position a goal speaks of, if nothing else says which objects.
 fn position(text: &str) -> Option<Place> {
     let (all, complete) = tokens(text);
@@ -613,7 +627,10 @@ fn position(text: &str) -> Option<Place> {
     if !complete {
         return None;
     }
-    let place = (0..words.len()).find_map(|at| place_at(&words, at))?;
+    let (at, place) = (0..words.len()).find_map(|at| Some((at, place_at(&words, at)?)))?;
+    if place.kind.is_none() && excepted(&words, at) {
+        return None;
+    }
     let filler = |w: &Token| w.is_any(crate::words::FILLERS) || w.is_any(AFTER);
     let tail: Vec<&&Token> = words
         .iter()
@@ -663,14 +680,21 @@ fn bare_position(text: &str, index: &Index) -> bool {
         })
     };
     (0..words.len()).any(|at| {
-        if !(is(at, ARTICLE) || is(at, OWNED) || is(at, EXCEPT)) {
-            return false;
-        }
+        let determined = is(at, ARTICLE) || is(at, OWNED) || is(at, EXCEPT);
         // `die zwei ersten`, `die ersten zwei`
-        let mut next = at + 1 + usize::from(numbered(at + 1));
-        let position = words
-            .get(next)
-            .is_some_and(|w| ranked(&w.norm).is_some() || w.is_any(SOMEWHERE) || w.is_any(EVERY));
+        let mut next = at + usize::from(determined);
+        next += usize::from(numbered(next));
+        let position = words.get(next).is_some_and(|w| {
+            let listed = ranked(&w.norm).is_some() || w.is_any(SOMEWHERE);
+            if determined {
+                listed || w.is_any(EVERY)
+            } else {
+                // `erste kann weg`, `first one`; not the adverbs `erst`, `first`.
+                listed
+                    && (["e", "en", "es"].iter().any(|end| w.norm.ends_with(end))
+                        || is(next + 1, &["one", "ones"]))
+            }
+        });
         if !position {
             return false;
         }
@@ -688,7 +712,12 @@ fn bare_position(text: &str, index: &Index) -> bool {
                     .any(|entry| entry.is_collection() && !entry.recovery && entry.key() == w.norm)
             })
         };
-        !(noun(next) || noun(next + 1) || named(next) || from)
+        // `die neueste und die älteste Notiz` share the noun.
+        let shared = is(next, &["und", "and", "oder", "or"]) && {
+            let second = next + 1 + usize::from(is(next + 1, ARTICLE));
+            noun(second + 1)
+        };
+        !(noun(next) || noun(next + 1) || named(next) || from || shared || excepted(&words, at))
     })
 }
 

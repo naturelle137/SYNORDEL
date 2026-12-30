@@ -715,6 +715,10 @@ const WORDED: &[&str] = &[
     "bin the top one",
     "delete the all of it",
     "hake die erste jetzt ab",
+    "erste kann weg",
+    "lösche erste endlich",
+    "letzte darf verschwinden",
+    "get rid of first one now",
 ];
 
 #[test]
@@ -774,6 +778,8 @@ fn a_noun_after_a_position_is_a_description() {
         "lösche die ersten zwei Notizen aus Arbeit",
         "mach die letzte Aktion rückgängig",
         "hol die letzte Version von Ideen zurück",
+        "lösche alle Notizen mit Ausnahme der letzten drei",
+        "lösche alle bis auf die neueste und die älteste Notiz",
     ];
     let alone: Vec<Turn> = goals.iter().map(|text| talk.say(text)).collect();
     listed(&mut talk, &["Pflanzplan"]);
