@@ -282,6 +282,14 @@ impl<A: App> Stage<A> {
         self.pointer(PointerKind::Move, Button::Left, 0, (0, 0));
     }
 
+    /// Clicks once on a pixel of the picture, which logical positions cannot
+    /// all name above 100 %.
+    pub fn click_pixel(&mut self, x: i32, y: i32) {
+        self.pointer = (x, y);
+        self.pointer(PointerKind::Move, Button::Left, 0, (0, 0));
+        self.click_here(Button::Left, 1);
+    }
+
     /// Moves the pointer to the middle of a widget.
     pub fn hover(&mut self, label: &str) {
         let rect = self.rect(label);

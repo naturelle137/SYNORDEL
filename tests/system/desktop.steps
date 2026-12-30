@@ -43,10 +43,10 @@ settle
 # ---- relations, menus
 key ctrl+alt+2
 settle
-click 560 136
+click 610 224
 settle
 screenshot 09-relations
-click 560 136 right
+click 610 224 right
 settle
 screenshot 10-menu
 key esc

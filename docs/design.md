@@ -71,7 +71,9 @@ antialiasing, kerning on, tabular figures in tables and the clock.
 - **Desktop plane = object field of the context:** the objects of the current
   context as tiles on an 8 px grid over a sparse point raster. Open with a
   double click, move by dragging. Relations of the selected objects are lines
-  with their name, which go around other tiles. What is created on the desktop
+  with their name, which go around other tiles; a name stands where it covers
+  no tile and no other name, and above the tiles only if there is no such
+  place. What is created on the desktop
   appears here. An empty context says in one sentence what to do and shows the
   intent shortcut.
 - **Tiles** are resized at edges and corners (cursor shows which), with
@@ -84,6 +86,15 @@ antialiasing, kerning on, tabular figures in tables and the clock.
   names of its first objects; "no preview" if it cannot be read. Text ends
   between two lines, never through one. New tiles and "Aufräumen" leave no tile
   on another.
+- **Tasks on a tile** are ticked with one click on the box; by keyboard Space
+  goes into the list of the current tile (or Tab), Up and Down choose, Space
+  ticks. A tick never moves or opens the tile; it is reported with
+  "Rückgängig".
+- **"Aufräumen"** puts each group of related objects together, from left to
+  right along the relations, wrapped to further rows where the screen is too
+  narrow; objects without relations follow below. Sizes stay.
+- **First contexts** of a new system show notes, pictures and collections in
+  larger tiles (296 wide).
 - **Beside the bars** things open with a gap of 4, one at a time; a press
   elsewhere or Esc closes them.
 - **Windows** are views of objects: title bar with type icon, object name,
